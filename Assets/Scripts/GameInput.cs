@@ -2,15 +2,25 @@ using UnityEngine;
 
 public class GameInput : MonoBehaviour
 {
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    void Start()
+    private InputSystem_Actions playerInputActions;
+
+
+    private void Awake()
     {
-        
+        playerInputActions = new InputSystem_Actions();
+        playerInputActions.Player.Enable();
+    }
+    public Vector2 GetMovementVector()
+    {
+        Vector2 inputVector = playerInputActions.Player.Move.ReadValue<Vector2>();
+        inputVector = inputVector.normalized;
+        return inputVector;
     }
 
-    // Update is called once per frame
-    void Update()
+    public Vector2 GetCameraVector()
     {
-        
+        Vector2 inputVector = playerInputActions.Player.Look.ReadValue<Vector2>();
+        inputVector = inputVector.normalized;
+        return inputVector;
     }
 }
