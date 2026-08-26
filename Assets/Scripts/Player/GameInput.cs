@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 public class GameInput : MonoBehaviour
 {
@@ -20,7 +21,11 @@ public class GameInput : MonoBehaviour
     public Vector2 GetCameraVector()
     {
         Vector2 inputVector = playerInputActions.Player.Look.ReadValue<Vector2>();
-        inputVector = inputVector.normalized;
         return inputVector;
+    }
+
+    public bool GetJumpPressed()
+    {
+        return playerInputActions.Player.Jump.WasPressedThisFrame();
     }
 }
