@@ -1,284 +1,216 @@
+using System.Threading.Tasks;
 using Unity.Netcode;
 using Unity.Netcode.Transports.UTP;
+using Unity.Services.Core;
+using Unity.Services.Authentication;
+using Unity.Services.Relay;
+using Unity.Services.Relay.Models;
 using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.InputSystem.UI;
-using UnityEngine.UI;
+using UnityEngine.SceneManagement;
 
-// Builds the connect UI from code at runtime so the scene needs no hand wired
-// Canvas. Drop this on an empty GameObject alongside the NetworkManager.
 public class NetworkUI : MonoBehaviour
 {
-    [SerializeField] private string defaultAddress = "127.0.0.1";
-    [SerializeField] private ushort defaultPort = 7777;
+    private string relayJoinCode = "NOT HOSTED YET";
+    private string clientInputCode = "";
 
-    private Font font;
-    private GameObject connectPanel;
-    private GameObject sessionPanel;
-    private InputField addressField;
-    private Text connectStatus;
-    private Text sessionStatus;
+    // --- FIX 1: Dedicated variable for local IP so it doesn't get reset ---
+    private string localIpInput = "127.0.0.1";
 
-    private void Awake()
+    private bool isServicesInitialized = false;
+    private bool useLocalLAN = true;
+
+    private async void Start()
     {
-        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-        EnsureEventSystem();
-        BuildCanvas();
+        try
+        {
+            await UnityServices.InitializeAsync();
+            if (!AuthenticationService.Instance.IsSignedIn)
+            {
+                await AuthenticationService.Instance.SignInAnonymouslyAsync();
+            }
+            isServicesInitialized = true;
+            Debug.Log("Unity Multiplayer Services initialized.");
+        }
+        catch (System.Exception e)
+        {
+            Debug.LogWarning($"Cloud services unavailable: {e.Message}");
+        }
     }
 
-    private void Start()
+    private void OnGUI()
     {
-        NetworkManager networkManager = NetworkManager.Singleton;
-        if (networkManager == null)
+        // --- THE FIX: Stop executing immediately if NetworkManager is being destroyed ---
+        if (NetworkManager.Singleton == null) return;
+
+        GUILayout.BeginArea(new Rect(10, 10, 300, 350));
+
+        // State 1: Disconnected Menu
+        if (!NetworkManager.Singleton.IsClient && !NetworkManager.Singleton.IsServer)
         {
-            connectStatus.text = "No NetworkManager in this scene.";
-            Refresh();
+            useLocalLAN = GUILayout.Toggle(useLocalLAN, " Test Locally (LAN Mode - Free)");
+            GUILayout.Space(10);
+
+            if (useLocalLAN)
+            {
+                StartLocalButtons();
+            }
+            else
+            {
+                StartRelayButtons();
+            }
+        }
+        // State 2: Active Connection Status Menu
+        else
+        {
+            StatusLabels();
+        }
+
+        GUILayout.EndArea();
+    }
+
+
+    private void StartLocalButtons()
+    {
+        GUILayout.Label("=== LOCAL LAN MODE ===");
+
+        if (GUILayout.Button("Host Locally", GUILayout.Height(40)))
+        {
+            GetTransport().SetConnectionData("0.0.0.0", 7777);
+            NetworkManager.Singleton.StartHost();
+        }
+
+        GUILayout.Space(10);
+        GUILayout.Label("Target Host IP:");
+
+        // --- FIX 1 CONTINUED: Captures typed keys correctly without overriding ---
+        localIpInput = GUILayout.TextField(localIpInput, 15, GUILayout.Height(30));
+
+        if (GUILayout.Button("Join Locally", GUILayout.Height(40)))
+        {
+            GetTransport().SetConnectionData(localIpInput.Trim(), 7777);
+            NetworkManager.Singleton.StartClient();
+        }
+    }
+
+    private void StartRelayButtons()
+    {
+        GUILayout.Label("=== CLOUD RELAY MODE ===");
+
+        if (!isServicesInitialized)
+        {
+            GUILayout.Label("Connecting to cloud infrastructure...");
             return;
         }
 
-        networkManager.OnClientStarted += HandleStateChanged;
-        networkManager.OnServerStarted += HandleStateChanged;
-        networkManager.OnClientStopped += HandleStateChanged;
-        networkManager.OnServerStopped += HandleStateChanged;
-        networkManager.OnClientConnectedCallback += HandleClientChanged;
-        networkManager.OnClientDisconnectCallback += HandleClientChanged;
-
-        Refresh();
-    }
-
-    private void OnDestroy()
-    {
-        NetworkManager networkManager = NetworkManager.Singleton;
-        if (networkManager == null) return;
-
-        networkManager.OnClientStarted -= HandleStateChanged;
-        networkManager.OnServerStarted -= HandleStateChanged;
-        networkManager.OnClientStopped -= HandleStateChanged;
-        networkManager.OnServerStopped -= HandleStateChanged;
-        networkManager.OnClientConnectedCallback -= HandleClientChanged;
-        networkManager.OnClientDisconnectCallback -= HandleClientChanged;
-    }
-
-    private void HandleStateChanged() => Refresh();
-    private void HandleStateChanged(bool _) => Refresh();
-    private void HandleClientChanged(ulong _) => Refresh();
-
-    // --- actions -----------------------------------------------------------
-
-    private void StartHost() => StartWith(networkManager => networkManager.StartHost(), "host");
-    private void StartClient() => StartWith(networkManager => networkManager.StartClient(), "client");
-    private void StartServer() => StartWith(networkManager => networkManager.StartServer(), "server");
-
-    private void StartWith(System.Func<NetworkManager, bool> start, string role)
-    {
-        NetworkManager networkManager = NetworkManager.Singleton;
-        if (networkManager == null) return;
-
-        ApplyConnectionData(networkManager);
-
-        connectStatus.text = start(networkManager)
-            ? "Starting " + role + "..."
-            : "Could not start " + role + ". Check the console.";
-
-        Refresh();
-    }
-
-    private void ApplyConnectionData(NetworkManager networkManager)
-    {
-        UnityTransport transport = networkManager.GetComponent<UnityTransport>();
-        if (transport == null) return;
-
-        string address = string.IsNullOrWhiteSpace(addressField.text) ? defaultAddress : addressField.text.Trim();
-        transport.SetConnectionData(address, defaultPort);
-    }
-
-    private void Disconnect()
-    {
-        NetworkManager networkManager = NetworkManager.Singleton;
-        if (networkManager != null) networkManager.Shutdown();
-        Refresh();
-    }
-
-    // --- state -------------------------------------------------------------
-
-    private void Refresh()
-    {
-        NetworkManager networkManager = NetworkManager.Singleton;
-        bool live = networkManager != null && networkManager.IsListening;
-
-        connectPanel.SetActive(!live);
-        sessionPanel.SetActive(live);
-
-        if (live)
+        if (GUILayout.Button("Host Game via Relay", GUILayout.Height(40)))
         {
-            string role = networkManager.IsHost ? "Host" : networkManager.IsServer ? "Server" : "Client";
-            sessionStatus.text = networkManager.IsServer
-                ? role + " - " + networkManager.ConnectedClientsIds.Count + " connected"
-                : role;
+            StartRelayHost();
+        }
+
+        GUILayout.Space(10);
+        GUILayout.Label("Enter 6-Digit Join Code:");
+        clientInputCode = GUILayout.TextField(clientInputCode, 6, GUILayout.Height(30)).ToUpper().Trim();
+
+        if (GUILayout.Button("Join Game via Relay", GUILayout.Height(40)))
+        {
+            JoinRelayClient(clientInputCode);
+        }
+
+        if (GUILayout.Button("Paste Code & Join", GUILayout.Height(25)))
+        {
+            clientInputCode = GUIUtility.systemCopyBuffer.Trim().ToUpper();
+            JoinRelayClient(clientInputCode);
         }
     }
 
-    // While the connect panel is up the pointer has to stay free. A Player in
-    // the scene re-locks it from its own Update, so this runs afterwards to win.
-    // Once the player is spawned by the NetworkManager instead, the panel is
-    // already hidden and the player keeps the cursor locked as normal.
-    private void LateUpdate()
+    private void StatusLabels()
     {
-        if (!connectPanel.activeSelf || Cursor.lockState == CursorLockMode.None) return;
+        string mode = NetworkManager.Singleton.IsHost ? "Host" : "Client";
+        string networkType = useLocalLAN ? "Local LAN" : "Unity Relay";
 
-        Cursor.lockState = CursorLockMode.None;
-        Cursor.visible = true;
+        GUILayout.Label($"Mode: {mode} ({networkType})");
+
+        if (NetworkManager.Singleton.IsHost && !useLocalLAN)
+        {
+            GUILayout.Label($"Your Join Code: {relayJoinCode}");
+            if (GUILayout.Button("Copy Code"))
+            {
+                GUIUtility.systemCopyBuffer = relayJoinCode;
+            }
+        }
+
+        // --- FIX 2: Completely shuts down Netcode and reloads the scene state ---
+        if (GUILayout.Button("Disconnect & Reset Scene", GUILayout.Height(30)))
+        {
+            TriggerCleanDisconnect();
+        }
     }
 
-    // --- construction ------------------------------------------------------
-
-    private void EnsureEventSystem()
+    private void TriggerCleanDisconnect()
     {
-        if (FindFirstObjectByType<EventSystem>() != null) return;
+        if (NetworkManager.Singleton != null)
+        {
+            NetworkManager.Singleton.Shutdown();
+        }
 
-        GameObject eventSystem = new GameObject("EventSystem", typeof(EventSystem));
-        eventSystem.transform.SetParent(transform, false);
-        eventSystem.AddComponent<InputSystemUIInputModule>().AssignDefaultActions();
+        relayJoinCode = "NOT HOSTED YET";
+
+        // Reloading the active scene wipes the spawned players and completely resets the UI state
+        Scene activeScene = SceneManager.GetActiveScene();
+        SceneManager.LoadScene(activeScene.name);
     }
 
-    private void BuildCanvas()
+    private UnityTransport GetTransport()
     {
-        GameObject canvasObject = new GameObject("NetworkUI Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-        canvasObject.transform.SetParent(transform, false);
-
-        Canvas canvas = canvasObject.GetComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvas.sortingOrder = 100;
-
-        CanvasScaler scaler = canvasObject.GetComponent<CanvasScaler>();
-        scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-        scaler.referenceResolution = new Vector2(1920f, 1080f);
-        scaler.matchWidthOrHeight = 0.5f;
-
-        BuildConnectPanel(canvasObject.transform);
-        BuildSessionPanel(canvasObject.transform);
+        return NetworkManager.Singleton.GetComponent<UnityTransport>();
     }
 
-    private void BuildConnectPanel(Transform parent)
+    private async void StartRelayHost()
     {
-        connectPanel = CreatePanel("Connect Panel", parent, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(460f, 400f));
+        try
+        {
+            Allocation allocation = await RelayService.Instance.CreateAllocationAsync(4);
+            relayJoinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
+            GUIUtility.systemCopyBuffer = relayJoinCode;
 
-        CreateLabel("Title", connectPanel.transform, "Submarine Game", 40, TextAnchor.MiddleCenter);
-        addressField = CreateAddressField(connectPanel.transform);
-        CreateButton("Host", connectPanel.transform, StartHost);
-        CreateButton("Client", connectPanel.transform, StartClient);
-        CreateButton("Server", connectPanel.transform, StartServer);
-        connectStatus = CreateLabel("Status", connectPanel.transform, string.Empty, 20, TextAnchor.MiddleCenter);
+            GetTransport().SetRelayServerData(
+                allocation.RelayServer.IpV4,
+                (ushort)allocation.RelayServer.Port,
+                allocation.AllocationIdBytes,
+                allocation.Key,
+                allocation.ConnectionData
+            );
+
+            NetworkManager.Singleton.StartHost();
+        }
+        catch (RelayServiceException e)
+        {
+            Debug.LogError($"Relay Host Error: {e.Message}");
+        }
     }
 
-    private void BuildSessionPanel(Transform parent)
+    private async void JoinRelayClient(string code)
     {
-        sessionPanel = CreatePanel("Session Panel", parent, new Vector2(0f, 1f), new Vector2(150f, -70f), new Vector2(260f, 140f));
+        if (string.IsNullOrEmpty(code) || code.Length != 6) return;
 
-        sessionStatus = CreateLabel("Status", sessionPanel.transform, string.Empty, 22, TextAnchor.MiddleLeft);
-        CreateButton("Disconnect", sessionPanel.transform, Disconnect);
-        sessionPanel.SetActive(false);
-    }
+        try
+        {
+            JoinAllocation joinAllocation = await RelayService.Instance.JoinAllocationAsync(code);
 
-    private GameObject CreatePanel(string name, Transform parent, Vector2 anchor, Vector2 position, Vector2 size)
-    {
-        GameObject panel = new GameObject(name, typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter));
-        panel.transform.SetParent(parent, false);
+            GetTransport().SetRelayServerData(
+                joinAllocation.RelayServer.IpV4,
+                (ushort)joinAllocation.RelayServer.Port,
+                joinAllocation.AllocationIdBytes,
+                joinAllocation.Key,
+                joinAllocation.ConnectionData,
+                joinAllocation.HostConnectionData
+            );
 
-        RectTransform rect = panel.GetComponent<RectTransform>();
-        rect.anchorMin = anchor;
-        rect.anchorMax = anchor;
-        rect.pivot = new Vector2(0.5f, 0.5f);
-        rect.anchoredPosition = position;
-        rect.sizeDelta = size;
-
-        panel.GetComponent<Image>().color = new Color(0.06f, 0.09f, 0.13f, 0.88f);
-
-        VerticalLayoutGroup layout = panel.GetComponent<VerticalLayoutGroup>();
-        layout.padding = new RectOffset(24, 24, 24, 24);
-        layout.spacing = 12f;
-        layout.childAlignment = TextAnchor.MiddleCenter;
-        layout.childControlWidth = true;
-        layout.childControlHeight = true;
-        layout.childForceExpandWidth = true;
-        layout.childForceExpandHeight = false;
-
-        panel.GetComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-
-        return panel;
-    }
-
-    private Text CreateLabel(string name, Transform parent, string content, int size, TextAnchor alignment)
-    {
-        GameObject labelObject = new GameObject(name, typeof(Text), typeof(LayoutElement));
-        labelObject.transform.SetParent(parent, false);
-
-        Text label = labelObject.GetComponent<Text>();
-        label.font = font;
-        label.fontSize = size;
-        label.alignment = alignment;
-        label.color = new Color(0.88f, 0.93f, 0.97f);
-        label.text = content;
-
-        labelObject.GetComponent<LayoutElement>().minHeight = size + 12;
-
-        return label;
-    }
-
-    private InputField CreateAddressField(Transform parent)
-    {
-        GameObject fieldObject = new GameObject("Address", typeof(Image), typeof(InputField), typeof(LayoutElement));
-        fieldObject.transform.SetParent(parent, false);
-        fieldObject.GetComponent<Image>().color = new Color(0.14f, 0.18f, 0.24f);
-        fieldObject.GetComponent<LayoutElement>().minHeight = 48f;
-
-        Text text = CreateStretchedText(fieldObject.transform, defaultAddress, 22, TextAnchor.MiddleLeft, 12f);
-        text.supportRichText = false;
-
-        InputField field = fieldObject.GetComponent<InputField>();
-        field.textComponent = text;
-        field.text = defaultAddress;
-        field.lineType = InputField.LineType.SingleLine;
-
-        return field;
-    }
-
-    private Button CreateButton(string label, Transform parent, UnityEngine.Events.UnityAction onClick)
-    {
-        GameObject buttonObject = new GameObject(label + " Button", typeof(Image), typeof(Button), typeof(LayoutElement));
-        buttonObject.transform.SetParent(parent, false);
-        buttonObject.GetComponent<Image>().color = new Color(0.16f, 0.34f, 0.54f);
-        buttonObject.GetComponent<LayoutElement>().minHeight = 52f;
-
-        CreateStretchedText(buttonObject.transform, label, 24, TextAnchor.MiddleCenter, 0f);
-
-        Button button = buttonObject.GetComponent<Button>();
-        button.targetGraphic = buttonObject.GetComponent<Image>();
-        button.onClick.AddListener(onClick);
-
-        return button;
-    }
-
-    // Child text inside a button or input field is positioned by its own anchors,
-    // not by the panel layout, so it gets no LayoutElement.
-    private Text CreateStretchedText(Transform parent, string content, int size, TextAnchor alignment, float inset)
-    {
-        GameObject textObject = new GameObject("Text", typeof(Text));
-        textObject.transform.SetParent(parent, false);
-
-        Text text = textObject.GetComponent<Text>();
-        text.font = font;
-        text.fontSize = size;
-        text.alignment = alignment;
-        text.color = new Color(0.94f, 0.96f, 0.99f);
-        text.text = content;
-
-        RectTransform rect = text.rectTransform;
-        rect.anchorMin = Vector2.zero;
-        rect.anchorMax = Vector2.one;
-        rect.offsetMin = new Vector2(inset, 0f);
-        rect.offsetMax = new Vector2(-inset, 0f);
-
-        return text;
+            NetworkManager.Singleton.StartClient();
+        }
+        catch (RelayServiceException e)
+        {
+            Debug.LogError($"Relay Client Error: {e.Message}");
+        }
     }
 }
