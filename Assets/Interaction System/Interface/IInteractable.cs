@@ -1,4 +1,8 @@
+using Unity.Netcode;
+
 public interface IInteractable
 {
-    void Interact();
+    // The server will execute this logic
+    void Interact(ulong playerId);
+    string GetInteractionPrompt();
 }
