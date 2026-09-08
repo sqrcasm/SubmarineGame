@@ -1,0 +1,11 @@
+PASS
+Role=client
+Suite=airlock-disconnect
+Unity=6000.5.9f1
+Graphics=Null
+Elapsed=6.29
+PASS: Transport starts
+PASS: Checkpoint airlock disconnect ready
+PASS: Disconnect fixture has both hatches physically closed
+PASS: Checkpoint airlock disconnect occupied
+PASS: Client shutdown completed while carrying cargo in airlock

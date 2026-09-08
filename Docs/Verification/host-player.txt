@@ -1,0 +1,16 @@
+PASS
+Role=host
+Unity=6000.5.9f1
+Elapsed=46.21
+PASS: Transport starts
+PASS: Player spawns in the vessel reference frame
+PASS: Remote/through-hull pickup is rejected
+PASS: Host moves and turns vessel, then releases into station keeping
+PASS: Airlock reserves crew and seals both hatches while cycling
+PASS: Airlock atomically changes frame and clears velocity
+PASS: Diver is outside the hull in world space
+PASS: Both real peers remain connected for cargo contention
+PASS: Competing pickups produce exactly one carrier and one cargo revision
+Cargo carrier=1
+PASS: Stored cargo has no carrier and agrees across the session
+PASS: Stored cargo is visibly attached to the vessel rack

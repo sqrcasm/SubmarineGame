@@ -1,0 +1,47 @@
+PASS
+Role=client
+Suite=stabilization
+Unity=6000.5.9f1
+Graphics=Direct3D12
+Elapsed=70.34
+PASS: Transport starts
+PASS: Checkpoint near barrier ready
+PASS: Nearby case is within interaction range and its sightline hits solid observation glass
+PASS: E through nearby solid barrier leaves case unclaimed
+PASS: Checkpoint barrier verified
+PASS: Checkpoint pier regression ready
+PASS: Exact pier regression vessel passes environment hull overlap check
+PASS: Exact reported exit capsule overlaps Keel outpost pier
+PASS: Pier cycle physically closes both hatch colliders
+PASS: Obstructed exit drains, returns to clear cabin, reopens inner hatch and releases reservation
+PASS: Checkpoint pier safe
+PASS: Checkpoint pier recovered
+PASS: Checkpoint host pilot ready
+PASS: Checkpoint host sampling
+PASS: host pilot controls translate, turn and change vessel depth on this peer
+PASS: host pilot: continuous LateUpdate cabin samples=405, maximum local presentation drift=0.000005m
+PASS: Checkpoint host pilot verified
+PASS: Checkpoint client pilot ready
+PASS: Checkpoint client sampling
+PASS: client pilot controls translate, turn and change vessel depth on this peer
+PASS: client pilot: continuous LateUpdate cabin samples=405, maximum local presentation drift=0.000003m
+PASS: Checkpoint client pilot verified
+PASS: Checkpoint translation diver ready
+PASS: Checkpoint translation start
+PASS: translation samples keep stationary diver outside authoritative hull (minimum capsule-axis distance=0.3258m)
+PASS: translation approaches then stops short of diver instead of accepting full commanded motion
+PASS: Checkpoint translation checked
+PASS: Checkpoint translation retreated
+PASS: translation obstruction permits retreat
+PASS: Checkpoint translation complete
+PASS: Checkpoint rotation diver ready
+PASS: Checkpoint rotation start
+PASS: rotation samples keep stationary diver outside authoritative hull (minimum capsule-axis distance=0.3697m)
+PASS: rotation approaches then stops short of diver instead of accepting full commanded motion
+PASS: Checkpoint rotation checked
+PASS: Checkpoint rotation retreated
+PASS: rotation obstruction permits retreat
+PASS: Checkpoint rotation complete
+PASS: Checkpoint cargo disconnect ready
+PASS: Checkpoint cargo disconnect occupied
+PASS: Client shutdown completed while carrying cargo in ocean

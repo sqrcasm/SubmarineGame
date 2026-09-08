@@ -1,0 +1,23 @@
+PASS
+Role=client
+Unity=6000.5.9f1
+Elapsed=45.27
+PASS: Transport starts
+PASS: Player spawns in the vessel reference frame
+PASS: Remote/through-hull pickup is rejected
+PASS: Stationary client's cabin position does not drift while vessel translates
+PASS: Client walks inside while host pilots (local travel=0.493m)
+PASS: Client receives translated and rotated vessel state
+PASS: Client presentation resolves crew against the displayed vessel transform
+PASS: Airlock reserves crew and seals both hatches while cycling
+PASS: Airlock atomically changes frame and clears velocity
+PASS: Diver is outside the hull in world space
+PASS: Both real peers remain connected for cargo contention
+PASS: Competing pickups produce exactly one carrier and one cargo revision
+Cargo carrier=1
+PASS: Drop and re-pickup advance the single cargo state
+PASS: Airlock reserves crew and seals both hatches while cycling
+PASS: Airlock atomically changes frame and clears velocity
+PASS: Stored cargo has no carrier and agrees across the session
+PASS: Stored cargo is visibly attached to the vessel rack
+PASS: Host departure ends the client session and exposes the menu

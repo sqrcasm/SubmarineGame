@@ -1,0 +1,32 @@
+PASS
+Role=offline
+Suite=expedition
+Unity=6000.5.9f1
+Graphics=Direct3D12
+Elapsed=60.67
+PASS: Expedition starts at Keel mooring with an unpaid available contract
+PASS: Checkpoint expedition start
+PASS: Accepted contract replicates without paying a reward
+PASS: Checkpoint empty delivery attempted
+PASS: Dispatch does not reward an undelivered case
+PASS: Wreck parking reached
+PASS: Checkpoint wreck parked
+PASS: Helm gameplay travels from Keel to a stopped wreck approach
+PASS: Reserved airlock has both hatch colliders at closed positions during cycling
+PASS: Airlock atomically changes frame and clears velocity
+PASS: Transferred crew observes the destination hatch open and the opposite hatch closed
+PASS: Diver swims to authored wreck and claims mission case through E
+PASS: Reserved airlock has both hatch colliders at closed positions during cycling
+PASS: Airlock atomically changes frame and clears velocity
+PASS: Transferred crew observes the destination hatch open and the opposite hatch closed
+PASS: Stored mission case replicates with no premature reward
+PASS: Checkpoint mission case stored
+PASS: Checkpoint remote delivery attempted
+PASS: Dispatch rejects delivery away from Keel even with stored cargo
+PASS: Keel return reached
+PASS: Checkpoint moored with case
+PASS: Vessel returns to Keel with connected crew aboard
+PASS: Checkpoint delivery ready
+PASS: Repeated dispatch interactions consume one case and pay exactly 100 session credits
+PASS: Delivered case cannot be retrieved for another payout
+PASS: Checkpoint expedition verified

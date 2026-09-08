@@ -1,0 +1,76 @@
+{
+  "package": "com.unity.ai.assistant",
+  "version": "2.19.0-pre.2",
+  "files": [
+    {
+      "path": "Modules/Unity.AI.MCP.Editor/UnityMCPBridge.cs",
+      "originalSha256": null,
+      "patchedSha256": "F44C5455CF0ECE22F7F399BAAC774DC9763BB3B79A77828CF0F6D64CF25765B1"
+    },
+    {
+      "path": "Editor/Assistant/Relay/RelayService.cs",
+      "originalSha256": null,
+      "patchedSha256": "B9AE40F9AB84A0A7E013A7C67D38207518523DCFB3047AF6AF792AB2357609AA"
+    },
+    {
+      "path": "Modules/Unity.AI.MCP.Editor/Security/ExecutableIdentityCollector.cs",
+      "originalSha256": null,
+      "patchedSha256": "BC3A20DF84E97E95BB13F7639FE4B50B121F339ECA339F40F9AE84881435B211"
+    },
+    {
+      "path": "Modules/Unity.AI.MCP.Editor/Security/WindowsSignerCertificate.cs",
+      "originalSha256": null,
+      "patchedSha256": "A8FE92671A64643562D501BF27AE5F100B818EB969C1E3B43FAD11FAFB11D545"
+    },
+    {
+      "path": "Modules/Unity.AI.MCP.Editor/Security/WindowsSignerCertificate.cs.meta",
+      "originalSha256": null,
+      "patchedSha256": "F466615B52241AE66721268C4572FAB713F8D91EB054E137F7B116F349C7B82C"
+    },
+    {
+      "path": "Modules/Unity.AI.Tracing/TraceTypes.cs",
+      "originalSha256": null,
+      "patchedSha256": "87B22FF73D8943A13BE8F057503EB386F3F71F0B92BD70979836EB51FFA486AF"
+    },
+    {
+      "path": "Modules/Unity.AI.Tracing/TraceSinkConfigManager.cs",
+      "originalSha256": null,
+      "patchedSha256": "4D1D6708B37858573A33A2DCB9645FB2F384BFA10EECA51AD28EFEE4D3D0AAB8"
+    },
+    {
+      "path": "Modules/Unity.AI.Generators.Redux/Services/ReduxException.cs",
+      "originalSha256": null,
+      "patchedSha256": "6B40DF7DF5BAD16D5A1FC8E0C11EBD1D2D3710FF3E536BC59AB46F706EAE7675"
+    },
+    {
+      "path": "Modules/Unity.AI.Generators.Redux/Toolkit/Models/ApiState.cs",
+      "originalSha256": null,
+      "patchedSha256": "92498B8DA9D98307070AE9C51F3B2092441C1A6C7006F30AF15A93C7D3B087F2"
+    },
+    {
+      "path": "Modules/Unity.AI.Animate/Utilities/AnimationClipResultExtensions.cs",
+      "originalSha256": null,
+      "patchedSha256": "5C775D106DFD6E7C5BAB57EFC56E3CD0F002EB3D4EF05D2FE6D0579C81D6FAAF"
+    },
+    {
+      "path": "Modules/Unity.AI.Generators.IO/Utilities/ModelImportConfiguration.cs",
+      "originalSha256": null,
+      "patchedSha256": "79F2B2A917993C540BFD53CBB50AC2C22AAC0A42626DE8F08020D4A6123478FE"
+    },
+    {
+      "path": "Modules/Unity.AI.Mesh/Services/Stores/Actions/GenerationResultsActions.cs",
+      "originalSha256": null,
+      "patchedSha256": "29568BB0776107AA78E4B1FF2349B7081A38F834962BAE68B7EFF35BBC9E17D9"
+    },
+    {
+      "path": "Modules/Unity.AI.Mesh/Utilities/MeshResultExtensions.cs",
+      "originalSha256": null,
+      "patchedSha256": "5BF805BA1278CD6E34D8A29B822A5032A524784FAC32BC24E3106F578DC470F6"
+    },
+    {
+      "path": "Editor/UI/Scripts/Components/ChatElements/ChatElementCheckpoint.cs",
+      "originalSha256": null,
+      "patchedSha256": "D0B8736272389A0805AF499F540F30FA6231FDD503CDFA1626C78FA613771E99"
+    }
+  ]
+}

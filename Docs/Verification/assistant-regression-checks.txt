@@ -1,0 +1,6 @@
+PASS: embedded signer matches Windows Authenticode.
+PASS: unsigned executable remains unsigned.
+PASS: relay exit scenario clean
+PASS: relay exit scenario failure
+PASS: relay exit scenario stale
+PASS: relay exit scenario stopping

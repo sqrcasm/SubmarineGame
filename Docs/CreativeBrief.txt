@@ -1,0 +1,557 @@
+Act as my Unity development partner, gameplay programmer, and technical designer. Help me build an original 3D underwater exploration, submarine survival, and horror game in Unity using C#.
+
+Treat this document as the overall creative direction. Work toward it through small, playable milestones. Make actual project changes and implement working systems rather than providing only advice.
+
+1. OVERALL VISION
+
+Create an atmospheric, semi-realistic game where a player or small crew operates a submarine, takes contracts, explores dangerous ocean environments outside the vessel, recovers valuable discoveries, encounters hostile creatures, and upgrades equipment to reach greater depths.
+
+The submarine should feel like a mobile home that players care about. Leaving it should feel exciting and vulnerable. Returning with a successful haul should feel rewarding. However, creatures can also attack the submarine, so its safety depends on how players operate and maintain it.
+
+The game must support satisfying offline singleplayer and online cooperative multiplayer.
+
+Starting assumptions:
+- Engine: Unity.
+- Language: C#.
+- Platform: Windows PC.
+- Perspective: first person.
+- Players: 1–4.
+- Input: keyboard and mouse initially.
+- Structure: persistent progression across individual expeditions.
+- Tone: exploration, industrial survival, mystery, and horror.
+- Graphics: polished, semi-realistic indie visuals.
+
+These are starting defaults. Preserve compatible work already present in the project.
+
+2. INSPIRATIONS AND ORIGINALITY
+
+The game is inspired by the Roblox games SubCargo and Saturation Diving, but it must have its own identity.
+
+Draw inspiration from SubCargo for:
+- Operating and maintaining a submarine.
+- Completing deliveries and contracts.
+- Traveling through dangerous underwater environments.
+- Sharing responsibilities with a crew.
+- Handling emergencies during a journey.
+
+Draw inspiration from Saturation Diving for:
+- Leaving a safe vessel to explore the seabed.
+- Performing physical underwater tasks.
+- Descending into increasingly dangerous environments.
+- Improving equipment to expand exploration possibilities.
+- Feeling small and exposed in deep water.
+
+Use these references for high-level player experiences. Do not reproduce their maps, submarine layouts, creatures, characters, lore, names, UI, assets, or exact mission structures.
+
+Do not assume undocumented details about either reference game. Propose original implementations where needed.
+
+The distinguishing feature of this game should be the relationship between submarine operation, hands-on diving, and creatures that threaten both divers and their vessel.
+
+3. ORIGINAL SETTING
+
+Proposed premise:
+
+In a near-future ocean frontier, an independent expedition crew works between isolated research habitats and industrial outposts. Changes in deep-ocean currents have exposed lost infrastructure, unusual ecosystems, and unexplained signals.
+
+Players earn money through deliveries, repairs, scientific surveys, and salvage while gradually discovering what is happening below.
+
+Develop an original visual identity and environmental story around this premise. Reveal the world through abandoned equipment, damaged installations, recordings, discoveries, and encounters rather than relying on long cutscenes.
+
+The central relationship is:
+- The submarine transports, shelters, and supports the crew.
+- Divers must leave it to complete valuable work.
+- Discoveries outside improve the vessel and equipment.
+- Those improvements enable deeper, more dangerous expeditions.
+
+Exploration and underwater work must be central. Cargo delivery should provide purpose and travel opportunities without becoming the only meaningful activity.
+
+4. CORE GAMEPLAY LOOP
+
+A. Prepare at an outpost:
+- Choose a contract.
+- Review distance, depth, hazards, and required equipment.
+- Load supplies and mission cargo.
+- Repair and configure the submarine.
+
+B. Travel:
+- Pilot toward the destination.
+- Use sonar and environmental landmarks.
+- Manage vessel power and condition.
+- Investigate optional discoveries or avoid danger.
+
+C. Establish a dive:
+- Park near the site.
+- Check equipment and oxygen.
+- Mark a return route or deploy a beacon.
+- Exit through a functioning airlock.
+
+D. Explore and work:
+- Search wrecks, caves, facilities, and geological formations.
+- Recover objects, scan discoveries, or repair equipment.
+- Manage oxygen, visibility, tool energy, and carrying capacity.
+- Watch for creatures and environmental hazards.
+- Decide whether another discovery is worth the risk.
+
+E. Return and recover:
+- Bring recovered objects back to the submarine.
+- Assist endangered teammates.
+- Store the haul.
+- Repair damage or escape an approaching threat.
+
+F. Complete the expedition:
+- Return to an outpost.
+- Deliver cargo and submit discoveries.
+- Receive rewards.
+- Upgrade equipment and unlock deeper routes.
+
+Initially aim for a compact expedition lasting approximately 15–25 minutes, with meaningful decisions throughout.
+
+5. SUBMARINE GAMEPLAY
+
+Build one small, memorable submarine first.
+
+Include:
+- A cockpit with readable navigation and sonar.
+- A compact equipment and maintenance area.
+- Cargo storage with visible recovered items.
+- An airlock for entering and leaving the ocean.
+- Clear indicators for depth, power, hull condition, and flooding.
+
+The submarine must actually travel through the playable environment. Players must be able to walk inside it while it moves.
+
+Start with:
+- Hull integrity.
+- Battery or power reserve.
+- Propulsion.
+- Simplified compartment flooding.
+- Repair interactions.
+- Depth hold and station keeping.
+
+Damage should create understandable problems with practical responses. A breach might introduce water, trigger an alarm, and require a repair tool.
+
+Use simplified compartment water levels rather than an expensive fluid simulation.
+
+Keep controls approachable. Avoid detailed wiring simulation and constant maintenance before the exploration loop is enjoyable.
+
+The vessel should feel heavy and believable while remaining responsive enough for navigation and emergency maneuvers.
+
+6. DIVING AND OUTSIDE EXPLORATION
+
+Diving should feel deliberate, physical, and responsive.
+
+Support:
+- Movement in three dimensions.
+- Controlled acceleration and deceleration.
+- Ascending and descending.
+- Stable movement near the seabed.
+- Close inspection and interaction.
+- Entering wreck interiors and confined spaces.
+
+Communicate underwater conditions through:
+- Depth-dependent visibility and color.
+- Suspended particles and disturbed sediment.
+- Underwater light beams.
+- Distant silhouettes and environmental sounds.
+- Recognizable landmarks and return beacons.
+
+Initial diver resources:
+- Oxygen.
+- Suit depth rating.
+- Tool battery.
+- Limited salvage capacity.
+
+Pressure should be a readable gameplay abstraction. Give clear warnings before equipment limits are exceeded. Do not introduce lengthy decompression waits or complex physiological simulation in the first version.
+
+Potential tools:
+- Scanner for discoveries and objectives.
+- Repair tool for the submarine and mission equipment.
+- Cutting tool for blocked salvage access.
+- Beacon for navigation.
+- Handheld light.
+- Limited distraction devices for creature encounters.
+
+Implement only the tools required by the current milestone.
+
+Make recovered objects tangible. Players should interact with and transport salvage instead of receiving every reward automatically through menus.
+
+7. WORLD AND MISSIONS
+
+Begin with one handcrafted region containing:
+- One safe dock or outpost.
+- A navigable route.
+- One primary wreck or abandoned installation.
+- An optional exploration area.
+- Clear environmental landmarks.
+- Suitable spaces for separate diver and submarine encounters.
+
+Use authored locations first. Later, vary contract placement, salvage, hazards, and encounters to improve replayability.
+
+Potential future environments:
+- Rocky continental shelves.
+- Kelp-covered industrial ruins.
+- Wreck fields.
+- Cold trenches.
+- Geothermal areas.
+- Unusual deep-sea habitats.
+
+Mission types should eventually include:
+- Supply deliveries.
+- Salvage recovery.
+- Scientific surveys.
+- Infrastructure repairs.
+- Black-box retrieval.
+- Investigation of unknown signals.
+
+Combine activities where useful. A delivery route might pass a wreck offering optional salvage, creating a choice between resources, danger, and potential reward.
+
+Avoid building a large empty ocean. Prioritize interesting spaces, navigation decisions, and meaningful discoveries.
+
+8. HORROR DIRECTION
+
+Horror is a core part of the experience alongside exploration and submarine survival.
+
+Create a mixture of wonder, isolation, and dread. Players may notice movement beyond their lights, hear something near the hull, or detect an unexplained sonar contact before encountering a creature.
+
+Prioritize anticipation and readable danger over frequent jumpscares.
+
+The submarine provides meaningful protection, but it can be attacked and damaged. Players should sometimes need to recover divers, maneuver away from a threat, and repair the vessel during the same emergency.
+
+Include at least two original monster types in the first complete horror vertical slice. Both monsters should be capable of harming exposed divers and damaging the submarine, with different primary roles and levels of danger.
+
+Do not copy recognizable creature designs or encounter sequences from the reference games.
+
+9. MONSTER ONE: THE SILT STALKER
+
+Working name; develop an original appearance.
+
+Primary role:
+An ambush predator that hunts divers around wrecks, rocks, and seabed structures.
+
+Behavior:
+- Patrols areas with cover.
+- Investigates nearby movement and noisy tools.
+- Reveals warning signs through sediment movement, sounds, or brief silhouettes.
+- Stalks a diver before committing to a short attack.
+- Has a recovery period after attacking.
+- Can be escaped through cover, distraction, or retreat.
+
+Interaction with the submarine:
+- May follow a returning diver.
+- Can strike the exterior near the airlock.
+- Can damage exposed lights or another repairable external component.
+- Cannot pass through a closed hull or appear inside without a valid route.
+- A closed airlock provides a reliable barrier against it.
+
+Design goal:
+Make leaving the submarine tense without turning every dive into a constant chase.
+
+10. MONSTER TWO: THE HULLBREAKER
+
+Working name; develop an original appearance.
+
+Primary role:
+A larger territorial creature that threatens the submarine and nearby divers.
+
+Behavior:
+- Responds to sustained engine noise, repeated active sonar, or close intrusion into its territory.
+- Signals its approach through distant calls, silhouettes, or intermittent sonar contacts.
+- Circles and assesses the submarine before attacking.
+- Uses clearly telegraphed charges or heavy strikes.
+- Causes localized hull damage and possible flooding.
+- Can attack exposed divers in its immediate path or territory.
+
+Counterplay:
+- Reduce noise while it is investigating.
+- Change course and leave its territory.
+- Use limited decoys.
+- Maneuver around terrain to interrupt its approach.
+- Repair damage and escape during recovery periods.
+
+Design goal:
+Create emergencies involving navigation, damage control, and diver recovery.
+
+11. ENCOUNTER AND DAMAGE RULES
+
+Every monster needs:
+- A recognizable silhouette and sound identity.
+- Clear detection rules.
+- Warning signs before major attacks.
+- Attack recovery periods.
+- Practical ways to escape or repel it.
+- Conditions under which it loses interest.
+
+Use a readable behavior structure:
+Patrol → investigate → stalk or threaten → attack → recover → disengage.
+
+Early encounters should teach these behaviors with forgiving timing.
+
+Increase difficulty through environmental conditions and combinations of problems rather than only increasing health and damage.
+
+Avoid:
+- Unavoidable attacks without warning.
+- Constant monster spawning.
+- Attacks through solid walls.
+- Creatures spawning directly in view.
+- Enemies that always know player locations.
+- Repeated airlock attacks that prevent progress.
+- Submarine destruction before players can reasonably react.
+
+Balance encounters around active crew size. Solo players need enough time to react, pilot, and repair.
+
+Keep quiet exploration between encounters. Not every distant sound should lead to an attack, and not all wildlife should be hostile.
+
+Connect attacks to existing systems:
+- Diver injury.
+- Dropped salvage.
+- Damaged external equipment.
+- Hull breaches.
+- Compartment flooding.
+- Temporary loss of a useful vessel function.
+
+Start with a small, understandable set of consequences.
+
+Combat should remain secondary. Initial defenses should focus on distraction, evasion, shelter, and repair.
+
+If practical, include a recoverable downed state for cooperative play. Solo play needs a fair failure and checkpoint flow that does not depend on another player rescuing you.
+
+12. SINGLEPLAYER
+
+Singleplayer must work fully offline without another person or an online service.
+
+Use the same core simulation and content as multiplayer.
+
+Provide:
+- Depth hold or station keeping.
+- Accessible vessel status alerts.
+- Manageable repair demands.
+- Objectives one diver can complete.
+- Forgiving early resource margins.
+- Offline pausing.
+
+Do not require AI crew in the first version. Prefer reliable automation.
+
+Avoid objectives that require simultaneous actions by multiple people. Any cooperative carrying or repair mechanic must have a viable solo alternative.
+
+Solo horror should remain tense without requiring one person to manage several urgent stations at once.
+
+13. MULTIPLAYER
+
+Build cooperative support into the architecture from the beginning.
+
+Use a host-authoritative model:
+- One player hosts and also plays.
+- The host validates shared gameplay changes.
+- Clients request interactions.
+- Shared objects and resources have one authoritative state.
+
+Synchronize:
+- Players inside and outside the moving submarine.
+- Vessel movement and important system states.
+- Doors and airlocks.
+- Cargo pickup, carrying, storage, and delivery.
+- Repairs, damage, and flooding.
+- Mission objectives and rewards.
+- Creature movement, behavior, attacks, and damage.
+
+Pay particular attention to moving reference frames. Players must remain stable inside the moving submarine and transition correctly between its interior and the ocean.
+
+The host controls creature decisions and damage. Synchronize attack warnings so clients have a fair chance to react.
+
+Validate attacks against distance, obstacles, and whether a diver is protected inside the vessel.
+
+Prevent duplicate item pickups, repeated rewards, and conflicting interactions.
+
+Let players divide responsibilities naturally without mandatory classes. Anyone can pilot, dive, navigate, or repair.
+
+For the first version:
+- Support hosting and joining.
+- Begin expeditions with the connected crew.
+- Clearly explain what happens when the host disconnects.
+- Defer host migration and mid-expedition joining.
+- Provide pings and essential shared status information.
+
+A local or LAN test is an early milestone. Working online joining is required before calling online multiplayer complete.
+
+Keep gameplay networking separate from platform-specific lobby services so session discovery or relay support can be added without rewriting the simulation.
+
+14. PROGRESSION AND SAVING
+
+Use a persistent crew campaign storing:
+- Credits.
+- Submarine upgrades.
+- Equipment unlocks.
+- Discovered locations and research.
+- Completed contracts.
+
+The host owns the cooperative campaign save. Offline play uses a local campaign save.
+
+Initially save safely at the outpost and after expedition completion. Defer arbitrary mid-expedition saving until the necessary world state is implemented and tested.
+
+Upgrades should expand capabilities:
+- Greater operating depth.
+- Better sonar.
+- Improved lights.
+- More cargo space.
+- Longer dive endurance.
+- Improved repair and cutting tools.
+- More efficient propulsion.
+- Better defensive or distraction equipment.
+
+Progression should unlock routes, tasks, and exploration opportunities rather than consist only of larger numbers.
+
+15. VISUAL AND AUDIO DIRECTION
+
+Target a coherent semi-realistic industrial style:
+- Believable human and equipment proportions.
+- Physically based materials.
+- Worn painted metal, rubber seals, glass, and condensation.
+- Strong silhouettes.
+- Readable instruments.
+- Natural underwater terrain.
+- Restrained color grading.
+
+Contrast warm, enclosed submarine interiors with colder, expansive ocean environments.
+
+Achieve good graphics through consistent art direction, lighting, materials, composition, animation, and sound.
+
+Include:
+- Depth-based fog and color absorption.
+- Scalable underwater lighting effects.
+- Appropriate shadows and local lights.
+- Subtle particles and environmental movement.
+- Clear visual separation between dry and flooded spaces.
+- Convincing creature movement.
+
+Audio must communicate atmosphere and useful information:
+- Hull creaks.
+- Engines and machinery.
+- Muffled underwater effects.
+- Breathing.
+- Sonar.
+- Distinct alarms.
+- Creature warning cues.
+- Exterior impacts heard from inside the vessel.
+
+Darkness should create tension without making routine navigation frustrating.
+
+Provide sensitivity, FOV, volume, and camera-motion settings. Avoid forced head bob and excessive camera shake.
+
+16. TECHNICAL APPROACH
+
+First inspect the existing Unity project, editor version, packages, render pipeline, and repository instructions.
+
+Preserve compatible existing work. If starting fresh, choose a supported Unity LTS release and briefly explain the rendering and networking choices.
+
+Favor an approach suitable for a small team and scalable PC performance. Define target hardware before claiming a frame-rate target has been achieved.
+
+Organize code into understandable systems:
+- Player movement and interaction.
+- Submarine movement and systems.
+- Diving and resources.
+- Inventory and cargo.
+- Creature behavior and encounters.
+- Contracts and progression.
+- Saving.
+- Networking.
+- UI and audio.
+
+Separate authoritative gameplay state from presentation. Use data-driven definitions where they help tune equipment, creatures, missions, and upgrades.
+
+Avoid overengineering a general-purpose framework.
+
+Use placeholders during prototyping, then establish one representative visual target after the core loop works.
+
+Identify external asset dependencies and whether they require a purchase. Never present placeholder art as finished visual quality.
+
+17. FIRST PLAYABLE EXPEDITION
+
+Build this complete loop:
+1. Start at a dock.
+2. Accept a salvage contract.
+3. Board and pilot the submarine to a wreck.
+4. Park and exit through the airlock.
+5. Locate and recover a mission object.
+6. Encounter a manageable threat to the diver.
+7. Return and store the object.
+8. Encounter a manageable submarine threat during departure or travel.
+9. Respond, repair if necessary, and escape.
+10. Return to the dock and complete the contract.
+11. Receive a reward, purchase one upgrade, and save.
+
+This loop must work offline solo and with a host plus one client.
+
+Implement each monster separately before combining encounters. Both creature types are required for the complete horror vertical slice, but not for the earliest movement prototype.
+
+18. DEVELOPMENT ORDER
+
+A. Inspect the project and produce a concise implementation plan.
+
+B. Prove the highest-risk technical behavior:
+- Networked moving submarine.
+- Walking inside it.
+- Entering and leaving it.
+- Shared item interaction.
+
+C. Build the basic expedition loop:
+- Contract.
+- Travel.
+- Dive.
+- Salvage.
+- Return.
+- Reward.
+
+D. Add survival systems:
+- Oxygen.
+- Damage.
+- Repair.
+- Simplified flooding.
+- Failure and recovery.
+
+E. Implement the Silt Stalker and verify diver encounters.
+
+F. Implement the Hullbreaker and verify submarine encounters.
+
+G. Add progression, saving, and online session joining.
+
+H. Polish one representative environment, submarine interior, both creatures, and audio.
+
+I. Expand content after the core experience is reliable and enjoyable.
+
+19. ACCEPTANCE CRITERIA
+
+The complete initial vertical slice is ready when:
+- Solo players can finish the expedition without assistance.
+- Two players can complete the same expedition together.
+- Players remain stable inside the moving vessel.
+- Airlock transitions preserve correct movement and network state.
+- Salvage cannot be collected or rewarded twice.
+- Both original monsters function.
+- Divers and the submarine can be attacked.
+- Warning cues and counterplay are understandable.
+- Players can escape encounters in solo and cooperative play.
+- Damage and repairs agree between host and client.
+- Creatures respect solid barriers and closed hull protection.
+- Success and failure produce clear outcomes.
+- Saved progression survives restarting the game.
+- Online joining has been tested separately from local testing.
+- Included scenes run with their required references and setup.
+- Actual verification and remaining limitations are documented.
+
+20. HOW TO WORK WITH ME
+
+Make reasonable, reversible decisions and continue building. Ask only when missing information materially affects the project or requires my action.
+
+Implement working changes rather than stopping at architecture advice.
+
+For each milestone:
+- Explain what you are building.
+- Make the code and required project changes.
+- Provide exact Unity setup steps for anything you cannot configure directly.
+- Run relevant checks available to you.
+- Report what works, what was actually tested, and what remains.
+
+Do not claim Unity compilation, playtesting, multiplayer behavior, performance, or visual quality has been verified unless you actually verified it.
+
+Do not attempt every feature at once. Keep the full vision in mind while completing each milestone.
+
+Start by inspecting the project, identifying what already exists, and implementing the first technical milestone.
