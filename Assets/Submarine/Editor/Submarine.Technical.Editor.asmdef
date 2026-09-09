@@ -1,5 +1,0 @@
-{
-  "name": "Submarine.Technical.Editor",
-  "references": ["Submarine.Technical", "Unity.Netcode.Runtime", "Unity.Networking.Transport"],
-  "includePlatforms": ["Editor"]
-}

@@ -21,8 +21,6 @@
 /[Bb]uilds/
 /[Ll]ogs/
 /[Uu]ser[Ss]ettings/
-# Generated from the pinned registry package plus Tools/UnityAssistantFixes overrides.
-/Packages/com.unity.ai.assistant/
 *.log
 
 # By default unity supports Blender asset imports, *.blend1 blender files do not need to be commited to version control.

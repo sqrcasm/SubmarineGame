@@ -1,6 +1,0 @@
-{
-  "name": "Submarine.Technical",
-  "rootNamespace": "SubmarineGame.Technical",
-  "references": ["Unity.Netcode.Runtime", "Unity.Networking.Transport", "Unity.InputSystem"],
-  "autoReferenced": true
-}
