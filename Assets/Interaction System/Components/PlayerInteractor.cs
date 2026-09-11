@@ -83,14 +83,23 @@ public class PlayerInteractor : NetworkBehaviour
     [ServerRpc]
     private void RequestInteractionServerRpc(ulong targetObjectId, ServerRpcParams rpcParams = default)
     {
-        // 1. Find the object on the server using its unique Network ID
-        if (NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetObjectId, out NetworkObject netObject))
+        // 1. Verify the object exists in Netcode's registry
+        if (!NetworkManager.Singleton.SpawnManager.SpawnedObjects.TryGetValue(targetObjectId, out NetworkObject netObject))
         {
-            // 2. Get the interactable component and run it safely on the server side
-            if (netObject.TryGetComponent(out IInteractable interactable))
-            {
-                interactable.Interact(rpcParams.Receive.SenderClientId);
-            }
+            Debug.LogError($"[ServerRpc Error] Submarine with Network ID {targetObjectId} is NOT spawned on the network!");
+            return;
+        }
+
+        // 2. Search both the root object and child hierarchy for IInteractable
+        IInteractable interactable = netObject.GetComponent<IInteractable>() ?? netObject.GetComponentInChildren<IInteractable>();
+
+        if (interactable != null)
+        {
+            interactable.Interact(rpcParams.Receive.SenderClientId);
+        }
+        else
+        {
+            Debug.LogError($"[ServerRpc Error] Found NetworkObject '{netObject.name}', but could not find an IInteractable script on it or its children!");
         }
     }
 

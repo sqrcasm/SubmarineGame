@@ -5,18 +5,12 @@ using UnityEngine;
 [RequireComponent(typeof(GameInput))]
 public class Player : NetworkBehaviour
 {
-
     [SerializeField] private float walkSpeed = 7f;
-
     [SerializeField] private float mouseSensitivity = .1f;
-
     [SerializeField] private float maxPitch = 85f;
-
     [SerializeField] private float minPitch = -85f;
-
     [SerializeField] private float gravityConstant = -9.8f;
-
-    [SerializeField] private float jumpHeight = 1.2f;  
+    [SerializeField] private float jumpHeight = 1.2f;
 
     private float verticalVelocity;
     private CharacterController characterController;
@@ -27,7 +21,11 @@ public class Player : NetworkBehaviour
     private Transform cameraTransform;
 
     private float cameraPitch;
+    private float cameraYaw;
 
+    private bool isDriving;
+    private bool isLocalDriver;
+    private Transform currentSeatPoint;
 
     private void Awake()
     {
@@ -40,8 +38,6 @@ public class Player : NetworkBehaviour
 
     private void Start()
     {
-        // No NetworkManager means we are running the scene single player, so
-        // OnNetworkSpawn never fires and this player is always ours.
         if (NetworkManager.Singleton == null)
         {
             TakeLocalControl(true);
@@ -53,8 +49,6 @@ public class Player : NetworkBehaviour
         TakeLocalControl(IsOwner);
     }
 
-    // Only the player we own reads input, drives the camera or hears the world.
-    // Everyone else's avatar is a puppet moved by the network transform.
     private void TakeLocalControl(bool isOwned)
     {
         enabled = isOwned;
@@ -70,11 +64,60 @@ public class Player : NetworkBehaviour
         }
     }
 
+    public void SetDrivingMode(bool driving, Transform seatPoint, bool localDriver)
+    {
+        isDriving = driving;
+        isLocalDriver = localDriver;
+        currentSeatPoint = seatPoint;
+
+        // Disable CharacterController while seated
+        characterController.enabled = !driving;
+
+        // Disable NetworkTransform while driving so it stops fighting the seat position
+        if (TryGetComponent(out Unity.Netcode.Components.NetworkTransform netTransform))
+        {
+            netTransform.enabled = !driving;
+        }
+
+        if (driving && seatPoint != null)
+        {
+            transform.position = seatPoint.position;
+            transform.rotation = seatPoint.rotation;
+            cameraYaw = 0f;
+            cameraPitch = 0f;
+        }
+    }
+
     private void Update()
     {
-        HandleMovement();
-        HandleCamera();
+        if (!IsOwner) return;
+
+        if (!isDriving)
+        {
+            HandleMovement();
+            HandleCamera();
+        }
+        else
+        {
+            HandleSeatedCamera();
+        }
+
         HandleCursor();
+    }
+
+    private void LateUpdate()
+    {
+        // Pin the player to the submarine seat across all clients
+        if (isDriving && currentSeatPoint != null)
+        {
+            transform.position = currentSeatPoint.position;
+
+            // Remote players orient with the seat; local player looks via HandleSeatedCamera
+            if (!IsOwner)
+            {
+                transform.rotation = currentSeatPoint.rotation;
+            }
+        }
     }
 
     private void HandleMovement()
@@ -106,7 +149,18 @@ public class Player : NetworkBehaviour
 
         cameraPitch = Mathf.Clamp(cameraPitch - inputVector.y, minPitch, maxPitch);
         cameraTransform.localRotation = Quaternion.Euler(cameraPitch, 0f, 0f);
+    }
 
+    private void HandleSeatedCamera()
+    {
+        Vector2 inputVector = gameInput.GetCameraVector();
+        inputVector *= mouseSensitivity;
+
+        cameraYaw += inputVector.x;
+        cameraPitch = Mathf.Clamp(cameraPitch - inputVector.y, minPitch, maxPitch);
+
+        transform.rotation = currentSeatPoint.rotation * Quaternion.Euler(0f, cameraYaw, 0f);
+        cameraTransform.localRotation = Quaternion.Euler(cameraPitch, 0f, 0f);
     }
 
     private void HandleCursor()
