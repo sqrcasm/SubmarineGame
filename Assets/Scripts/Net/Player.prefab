@@ -15,9 +15,9 @@ GameObject:
   - component: {fileID: 2143845719063412551}
   - component: {fileID: 8831292783043174976}
   - component: {fileID: 1038577212295723842}
-  m_Layer: 0
+  m_Layer: 6
   m_Name: Player
-  m_TagString: Untagged
+  m_TagString: Player
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -76,7 +76,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3474314444
+  GlobalObjectIdHash: 725864190
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -104,12 +104,17 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::Player
   ShowTopMostFoldoutHeaderGroup: 1
-  walkSpeed: 7
+  walkSpeed: 5
   mouseSensitivity: 0.1
   maxPitch: 85
   minPitch: -85
   gravityConstant: -9.8
-  jumpHeight: 1.2
+  jumpHeight: 0.6
+  waterAcceleration: 2
+  verticalWaterDrag: 3
+  horizontalWaterDrag: 3
+  hasSuit: 1
+  hasRope: 1
 --- !u!114 &2143845719063412551
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -164,7 +169,7 @@ MonoBehaviour:
   UseQuaternionSynchronization: 0
   UseQuaternionCompression: 0
   UseHalfFloatPrecision: 0
-  InLocalSpace: 0
+  InLocalSpace: 1
   SwitchTransformSpaceWhenParented: 0
   Interpolate: 1
   SlerpPosition: 0
@@ -180,7 +185,8 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: a803c3a49ada49a43b07309339a18252, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::PlayerInteractor
-  playerCamera: {fileID: 0}
+  ShowTopMostFoldoutHeaderGroup: 1
+  playerCamera: {fileID: 562869942755825981}
   interationDistance: 3
   interactionReference: {fileID: 1781555164194001046, guid: 052faaac586de48259a63d0c4782560b, type: 3}
 --- !u!1 &4470393300247375795
@@ -195,7 +201,7 @@ GameObject:
   - component: {fileID: 9108677588344509448}
   - component: {fileID: 4673076178369842769}
   - component: {fileID: 5688563498268618206}
-  m_Layer: 0
+  m_Layer: 6
   m_Name: Main Camera
   m_TagString: MainCamera
   m_Icon: {fileID: 0}
@@ -331,7 +337,7 @@ GameObject:
   - component: {fileID: 4035178057954483263}
   - component: {fileID: 2080400375310366656}
   - component: {fileID: 4172791332814301885}
-  m_Layer: 0
+  m_Layer: 6
   m_Name: Body
   m_TagString: Untagged
   m_Icon: {fileID: 0}

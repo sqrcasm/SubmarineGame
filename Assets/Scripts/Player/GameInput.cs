@@ -1,46 +1,55 @@
 using UnityEngine;
-using UnityEngine.InputSystem;
 
 public class GameInput : MonoBehaviour
 {
     private InputSystem_Actions playerInputActions;
 
-
     private void Awake()
     {
-        playerInputActions = new InputSystem_Actions();
+        EnsureInputInitialized();
     }
 
     private void OnEnable()
     {
-        playerInputActions.Player.Enable();
+        EnsureInputInitialized();
+        playerInputActions.Enable();
     }
 
     private void OnDisable()
     {
-        playerInputActions.Player.Disable();
+        playerInputActions?.Disable();
     }
 
-    private void OnDestroy()
+    private void EnsureInputInitialized()
     {
-        playerInputActions.Dispose();
+        if (playerInputActions == null)
+        {
+            playerInputActions = new InputSystem_Actions();
+        }
     }
 
     public Vector2 GetMovementVector()
     {
-        Vector2 inputVector = playerInputActions.Player.Move.ReadValue<Vector2>();
-        inputVector = inputVector.normalized;
-        return inputVector;
+        EnsureInputInitialized();
+        return playerInputActions.Player.Move.ReadValue<Vector2>();
     }
 
     public Vector2 GetCameraVector()
     {
-        Vector2 inputVector = playerInputActions.Player.Look.ReadValue<Vector2>();
-        return inputVector;
+        EnsureInputInitialized();
+        return playerInputActions.Player.Look.ReadValue<Vector2>();
     }
 
     public bool GetJumpPressed()
     {
-        return playerInputActions.Player.Jump.WasPressedThisFrame();
+        EnsureInputInitialized();
+        return playerInputActions.Player.Jump.triggered;
     }
+
+
+    public float GetYAxis()
+    {
+        return playerInputActions.Player.AscendDescend.ReadValue<float>();
+    }
+
 }
