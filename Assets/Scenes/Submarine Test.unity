@@ -128,8 +128,8 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 229640913}
-  - component: {fileID: 229640912}
   - component: {fileID: 229640911}
+  - component: {fileID: 229640912}
   m_Layer: 0
   m_Name: Submarine Spawner
   m_TagString: Untagged
@@ -177,7 +177,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SubmarineSpawner
   ShowTopMostFoldoutHeaderGroup: 1
-  submarinePrefab: {fileID: 0}
+  submarinePrefab: {fileID: 9122904830501965282, guid: 604f2d11c04cfd94b8e0255af76fdc47, type: 3}
 --- !u!4 &229640913
 Transform:
   m_ObjectHideFlags: 0

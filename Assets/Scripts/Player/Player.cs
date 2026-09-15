@@ -51,7 +51,8 @@ public class Player : NetworkBehaviour
 
     private void TakeLocalControl(bool isOwned)
     {
-        enabled = isOwned;
+        // Keep this script component enabled so LateUpdate() runs on remote instances.
+        // Update() already guards owner input with "if (!IsOwner) return;".
         gameInput.enabled = isOwned;
         characterController.enabled = isOwned;
         playerCamera.enabled = isOwned;

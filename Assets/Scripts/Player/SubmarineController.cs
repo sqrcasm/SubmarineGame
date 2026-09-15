@@ -76,6 +76,11 @@ public class SubmarineController : NetworkBehaviour, IInteractable
             Player prevPlayer = GetPlayerByClientId(previousDriver);
             if (prevPlayer != null)
             {
+                if (IsServer && prevPlayer.TryGetComponent(out NetworkObject prevNetObj))
+                {
+                    // Maintain parent relationship to the submarine so local NetworkTransform updates correctly
+                    prevNetObj.TrySetParent(NetworkObject, true);
+                }
                 prevPlayer.SetDrivingMode(false, null, previousDriver == NetworkManager.Singleton.LocalClientId);
             }
         }
@@ -86,6 +91,10 @@ public class SubmarineController : NetworkBehaviour, IInteractable
             Player newPlayer = GetPlayerByClientId(newDriver);
             if (newPlayer != null)
             {
+                if (IsServer && newPlayer.TryGetComponent(out NetworkObject newNetObj))
+                {
+                    newNetObj.TrySetParent(NetworkObject, true);
+                }
                 newPlayer.SetDrivingMode(true, driverSeatPoint, newDriver == NetworkManager.Singleton.LocalClientId);
             }
         }
@@ -156,4 +165,6 @@ public class SubmarineController : NetworkBehaviour, IInteractable
     {
         throw new System.NotImplementedException();
     }
+
+
 }
