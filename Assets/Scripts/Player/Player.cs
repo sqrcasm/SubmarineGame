@@ -5,7 +5,7 @@ using UnityEngine;
 [RequireComponent(typeof(GameInput))]
 public class Player : NetworkBehaviour
 {
-    [SerializeField] private float walkSpeed = 7f;
+    [SerializeField] private float walkSpeed = 5f;
     [SerializeField] private float mouseSensitivity = .1f;
     [SerializeField] private float maxPitch = 85f;
     [SerializeField] private float minPitch = -85f;
@@ -26,6 +26,27 @@ public class Player : NetworkBehaviour
     private bool isDriving;
     private bool isLocalDriver;
     private Transform currentSeatPoint;
+
+    // UNDERWATER ATTRIBUTES
+
+
+    //implemented later in HandleSwim
+
+    [SerializeField] private float waterAcceleration = 2f; // How fast you reach top swimming speed
+    [SerializeField] private float verticalWaterDrag = 3f;
+    [SerializeField] private float horizontalWaterDrag = 3f; // How quickly you coast to a stop
+
+    private Vector3 currentHorizontalMove;
+    public bool hasSuit;
+    public bool hasRope;
+    private bool swimming;
+
+    private int swimCount = 0;
+
+
+    //mass in kg
+    private float mass = 72f;
+
 
     private void Awake()
     {
@@ -95,6 +116,7 @@ public class Player : NetworkBehaviour
 
         if (!isDriving)
         {
+            if (swimming) { SwimmingMechanics(); }
             HandleMovement();
             HandleCamera();
         }
@@ -105,6 +127,7 @@ public class Player : NetworkBehaviour
 
         HandleCursor();
     }
+
 
     private void LateUpdate()
     {
@@ -121,24 +144,129 @@ public class Player : NetworkBehaviour
         }
     }
 
+    //change properties when 1st entering
+    public void HandleSwimEnter()
+    {
+        swimming = true;
+        gravityConstant = -8f;
+        walkSpeed = 3f;
+        swimCount++;
+    }
+
     private void HandleMovement()
     {
-        if (characterController.isGrounded)
+        // 1. Dry Land Gravity & Jumping
+        if (!swimming)
         {
-            verticalVelocity = -2;
-
-            if (gameInput.GetJumpPressed())
+            if (characterController.isGrounded)
             {
-                verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravityConstant);
+                verticalVelocity = -2f;
+                if (gameInput.GetJumpPressed())
+                {
+                    verticalVelocity = Mathf.Sqrt(jumpHeight * -2f * gravityConstant);
+                }
             }
         }
 
-        verticalVelocity += gravityConstant * Time.deltaTime;
-
+        // 2. Horizontal Input Calculation
         Vector2 inputVector = gameInput.GetMovementVector();
-        Vector3 horizontalMove = transform.TransformDirection(new Vector3(inputVector.x, 0f, inputVector.y)) * walkSpeed;
-        Vector3 velocity = horizontalMove + Vector3.up * verticalVelocity;
+        Vector3 targetHorizontalMove = transform.TransformDirection(new Vector3(inputVector.x, 0f, inputVector.y)) * walkSpeed;
+
+        if (swimming)
+        {
+            // Choose acceleration rate: faster ramp-up when pressing keys, smooth glide when coasting
+            float lerpRate = (targetHorizontalMove.sqrMagnitude > 0.01f) ? waterAcceleration : horizontalWaterDrag;
+
+            // Smoothly transition current horizontal speed toward the target speed
+            currentHorizontalMove = Vector3.Lerp(currentHorizontalMove, targetHorizontalMove, lerpRate * Time.deltaTime);
+        }
+        else
+        {
+            // On dry land, movement remains responsive and instant
+            currentHorizontalMove = targetHorizontalMove;
+        }
+
+        // 3. Combine and Apply Movement
+        verticalVelocity += gravityConstant * Time.deltaTime;
+        Debug.Log(currentHorizontalMove);
+        Vector3 velocity = currentHorizontalMove + Vector3.up * verticalVelocity;
         characterController.Move(velocity * Time.deltaTime);
+    }
+
+
+
+
+    private void SwimmingMechanics()
+    {
+
+
+
+
+
+        //up has to be greater than gravity constant + drag
+        float upRopeConstant = 15f;
+
+
+        float downRopeConstant = 5f;
+
+
+        // float gravityMultiplyer;
+
+        if (hasRope)
+        {
+
+            float ySpeed = gameInput.GetYAxis();
+
+            if (!(ySpeed == 0f))
+            {
+                if (characterController.isGrounded)
+                {
+                    verticalVelocity = 0f;
+                }
+
+
+                if (ySpeed < 0)
+                {
+                    verticalVelocity += ySpeed * downRopeConstant * Time.deltaTime;
+                }
+                else
+                {
+                    verticalVelocity += ySpeed * upRopeConstant * Time.deltaTime;
+                }
+            }
+            else
+            {
+                if (characterController.isGrounded)
+                {
+                    verticalVelocity = -2f;
+                }
+            }
+            // This continuously pulls verticalVelocity toward 0 at a rate proportional to current speed, allowing for drag and inertia
+            verticalVelocity = Mathf.Lerp(verticalVelocity, 0f, verticalWaterDrag * Time.deltaTime);
+        }
+    }
+
+
+    //reset properties when out of water
+    public void HandleSwimOut()
+    {
+        swimCount--;
+        if (swimCount == 0)
+        {
+            swimming = false;
+
+
+            walkSpeed = 5f;
+
+
+            mouseSensitivity = .1f;
+
+
+            gravityConstant = -9.8f;
+
+
+            jumpHeight = 0.6f;
+        }
     }
 
     private void HandleCamera()

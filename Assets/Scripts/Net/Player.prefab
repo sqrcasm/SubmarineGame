@@ -17,7 +17,7 @@ GameObject:
   - component: {fileID: 1038577212295723842}
   m_Layer: 6
   m_Name: Player
-  m_TagString: Untagged
+  m_TagString: Player
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
   m_StaticEditorFlags: 0
@@ -110,6 +110,11 @@ MonoBehaviour:
   minPitch: -85
   gravityConstant: -9.8
   jumpHeight: 0.6
+  waterAcceleration: 2
+  verticalWaterDrag: 3
+  horizontalWaterDrag: 3
+  hasSuit: 1
+  hasRope: 1
 --- !u!114 &2143845719063412551
 MonoBehaviour:
   m_ObjectHideFlags: 0

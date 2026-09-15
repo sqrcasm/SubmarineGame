@@ -165,6 +165,4 @@ public class SubmarineController : NetworkBehaviour, IInteractable
     {
         throw new System.NotImplementedException();
     }
-
-
 }

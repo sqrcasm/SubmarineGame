@@ -45,4 +45,11 @@ public class GameInput : MonoBehaviour
         EnsureInputInitialized();
         return playerInputActions.Player.Jump.triggered;
     }
+
+
+    public float GetYAxis()
+    {
+        return playerInputActions.Player.AscendDescend.ReadValue<float>();
+    }
+
 }
