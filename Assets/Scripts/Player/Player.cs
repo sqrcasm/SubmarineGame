@@ -40,6 +40,7 @@ public class Player : NetworkBehaviour
     public bool hasSuit;
     public bool hasRope;
     private bool swimming;
+    public bool inCabin;
 
     private int swimCount = 0;
 
@@ -156,7 +157,7 @@ public class Player : NetworkBehaviour
     private void HandleMovement()
     {
         // 1. Dry Land Gravity & Jumping
-        if (!swimming)
+        if (!swimming||inCabin)
         {
             if (characterController.isGrounded)
             {
@@ -172,7 +173,7 @@ public class Player : NetworkBehaviour
         Vector2 inputVector = gameInput.GetMovementVector();
         Vector3 targetHorizontalMove = transform.TransformDirection(new Vector3(inputVector.x, 0f, inputVector.y)) * walkSpeed;
 
-        if (swimming)
+        if (swimming&&!inCabin)
         {
             // Choose acceleration rate: faster ramp-up when pressing keys, smooth glide when coasting
             float lerpRate = (targetHorizontalMove.sqrMagnitude > 0.01f) ? waterAcceleration : horizontalWaterDrag;
@@ -188,7 +189,6 @@ public class Player : NetworkBehaviour
 
         // 3. Combine and Apply Movement
         verticalVelocity += gravityConstant * Time.deltaTime;
-        Debug.Log(currentHorizontalMove);
         Vector3 velocity = currentHorizontalMove + Vector3.up * verticalVelocity;
         characterController.Move(velocity * Time.deltaTime);
     }
@@ -198,8 +198,7 @@ public class Player : NetworkBehaviour
 
     private void SwimmingMechanics()
     {
-
-
+        if (inCabin) return;
 
 
 
@@ -251,9 +250,9 @@ public class Player : NetworkBehaviour
     public void HandleSwimOut()
     {
         swimCount--;
-        if (swimCount == 0)
+        if (swimCount == 0 || inCabin)
         {
-            swimming = false;
+            if(swimCount == 0) swimming = false;
 
 
             walkSpeed = 5f;

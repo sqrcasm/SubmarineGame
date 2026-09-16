@@ -71,7 +71,7 @@ public class PlayerInteractor : NetworkBehaviour
 
                 if (targetNetObject != null)
                 {
-                    Debug.Log("Hit");
+                    Debug.Log("Hit " + targetNetObject);
                     RequestInteractionServerRpc(targetNetObject.NetworkObjectId);
                 }
             }

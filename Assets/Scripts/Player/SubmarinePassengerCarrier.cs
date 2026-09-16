@@ -23,7 +23,7 @@ public class SubmarinePassengerCarrier : MonoBehaviour
         {
             // Record initial local position inside submarine cabin
             localPassengerPositions[player] = transform.InverseTransformPoint(player.transform.position);
-
+            player.inCabin = true;
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
             {
                 if (other.TryGetComponent(out NetworkObject netObj) && netObj.IsPlayerObject)
@@ -38,6 +38,7 @@ public class SubmarinePassengerCarrier : MonoBehaviour
     {
         if (other.TryGetComponent(out Player player))
         {
+            player.inCabin = false;
             localPassengerPositions.Remove(player);
 
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
