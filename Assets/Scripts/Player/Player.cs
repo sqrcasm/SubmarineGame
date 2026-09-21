@@ -1,4 +1,5 @@
 using Unity.Netcode;
+using System.Collections.Generic;
 using UnityEngine;
 
 [RequireComponent(typeof(CharacterController))]
@@ -42,6 +43,10 @@ public class Player : NetworkBehaviour
     public bool hasSuit;
     public bool hasRope;
     private bool swimming;
+
+
+    private readonly HashSet<Collider> activeWaterVolumes = new HashSet<Collider>();
+    //tracks how many water colliders the player is in
     private int waterOverlapCount = 0;
 
 
@@ -230,16 +235,54 @@ public class Player : NetworkBehaviour
     }
 
     //change properties when 1st entering
-    public void HandleSwimEnter()
+    public void HandleSwimEnter(Collider waterCollider)
     {
-        waterOverlapCount++;
-        EvaluateEnvironmentState();
+        if (waterCollider != null)
+        {
+            activeWaterVolumes.Add(waterCollider);
+            waterOverlapCount = activeWaterVolumes.Count;
+            EvaluateEnvironmentState();
+        }
     }
     //reset properties when out of water
-    public void HandleSwimOut()
+    public void HandleSwimOut(Collider waterCollider)
     {
-        waterOverlapCount = Mathf.Max(0, waterOverlapCount - 1);
-        EvaluateEnvironmentState();
+        if (waterCollider != null)
+        {
+            activeWaterVolumes.Remove(waterCollider);
+            waterOverlapCount = Mathf.Max(0, activeWaterVolumes.Count);
+            EvaluateEnvironmentState();
+        }
+    }
+    //used to recheck water collision after exiting driving state
+    public void ReevaluateWaterOverlaps()
+    {
+        activeWaterVolumes.Clear();
+
+        if (TryGetComponent(out CharacterController cc))
+        {
+            Vector3 point1 = transform.position + cc.center + Vector3.up * (cc.height / 2f - cc.radius);
+            Vector3 point2 = transform.position + cc.center - Vector3.up * (cc.height / 2f - cc.radius);
+
+            // ~0 checks ALL layers, and QueryTriggerInteraction.Collide makes sure triggers are included
+            Collider[] overlaps = Physics.OverlapCapsule(
+                point1,
+                point2,
+                cc.radius,
+                ~0,
+                QueryTriggerInteraction.Collide
+            );
+
+            foreach (Collider col in overlaps)
+            {
+                // If the collider has your WaterVolume script attached, add it
+                if (col.TryGetComponent(out WaterScript water))
+                {
+                    activeWaterVolumes.Add(col);
+                }
+            }
+            waterOverlapCount = activeWaterVolumes.Count;
+        }
     }
 
     public void SetInCabin(bool insideCabin)

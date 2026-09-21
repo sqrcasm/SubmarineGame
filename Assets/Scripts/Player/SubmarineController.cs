@@ -82,6 +82,7 @@ public class SubmarineController : NetworkBehaviour, IInteractable
                     prevNetObj.TrySetParent(NetworkObject, true);
                 }
                 prevPlayer.SetDrivingMode(false, null, previousDriver == NetworkManager.Singleton.LocalClientId);
+                prevPlayer.ReevaluateWaterOverlaps();
             }
         }
 

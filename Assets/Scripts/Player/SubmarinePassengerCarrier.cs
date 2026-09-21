@@ -6,8 +6,10 @@ public class SubmarinePassengerCarrier : MonoBehaviour
 {
     [SerializeField] private NetworkObject submarineNetworkObject;
 
-    // Maps each passenger to their saved local position inside the submarine
-    private readonly Dictionary<Player, Vector3> localPassengerPositions = new Dictionary<Player, Vector3>();
+    private readonly List<Player> activePassengers = new List<Player>();
+
+    private Vector3 lastSubPosition;
+    private Quaternion lastSubRotation;
 
     private void Awake()
     {
@@ -17,14 +19,21 @@ public class SubmarinePassengerCarrier : MonoBehaviour
         }
     }
 
+    private void Start()
+    {
+        lastSubPosition = transform.position;
+        lastSubRotation = transform.rotation;
+    }
+
     private void OnTriggerEnter(Collider other)
     {
         if (other.TryGetComponent(out Player player))
         {
-            // Record initial local position inside submarine cabin
-            localPassengerPositions[player] = transform.InverseTransformPoint(player.transform.position);
-            
-            // FIX 1: Run SetInCabin on the local client so physics update properly
+            if (!activePassengers.Contains(player))
+            {
+                activePassengers.Add(player);
+            }
+
             if (player.IsOwner)
             {
                 player.SetInCabin(true);
@@ -34,7 +43,7 @@ public class SubmarinePassengerCarrier : MonoBehaviour
             {
                 if (other.TryGetComponent(out NetworkObject netObj) && netObj.IsPlayerObject)
                 {
-                    player.SetInCabin(true); // Keep for server-side state
+                    player.SetInCabin(true);
                     netObj.TrySetParent(submarineNetworkObject, true);
                 }
             }
@@ -45,9 +54,8 @@ public class SubmarinePassengerCarrier : MonoBehaviour
     {
         if (other.TryGetComponent(out Player player))
         {
-            localPassengerPositions.Remove(player);
+            activePassengers.Remove(player);
 
-            // FIX 1: Release the local client from the cabin
             if (player.IsOwner)
             {
                 player.SetInCabin(false);
@@ -57,65 +65,58 @@ public class SubmarinePassengerCarrier : MonoBehaviour
             {
                 if (other.TryGetComponent(out NetworkObject netObj) && netObj.IsPlayerObject)
                 {
-                    player.SetInCabin(false); // Keep for server-side state
+                    player.SetInCabin(false);
                     netObj.TrySetParent((Transform)null, true);
                 }
             }
         }
     }
 
-    private readonly List<Player> passengerCache = new List<Player>();
-
     private void LateUpdate()
     {
-        if (localPassengerPositions.Count == 0) return;
+        // Calculate submarine delta movement and rotation for this frame
+        Vector3 subPositionDelta = transform.position - lastSubPosition;
+        Quaternion subRotationDelta = transform.rotation * Quaternion.Inverse(lastSubRotation);
 
-        passengerCache.Clear();
-        passengerCache.AddRange(localPassengerPositions.Keys);
-
-        foreach (Player p in passengerCache)
+        if (activePassengers.Count > 0)
         {
-            if (p == null || !localPassengerPositions.ContainsKey(p)) continue;
-            if (!p.IsOwner) continue;
-
-            if (p.TryGetComponent(out CharacterController cc) && cc.enabled)
+            for (int i = activePassengers.Count - 1; i >= 0; i--)
             {
-                if (p.TryGetComponent(out GameInput gameInput))
+                Player p = activePassengers[i];
+                if (p == null)
                 {
-                    Vector2 input = gameInput.GetMovementVector();
+                    activePassengers.RemoveAt(i);
+                    continue;
+                }
 
-                    if (input.sqrMagnitude < 0.01f)
+                if (!p.IsOwner) continue;
+
+                if (p.TryGetComponent(out CharacterController cc) && cc.enabled)
+                {
+                    // 1. Rotate player with submarine turning
+                    p.transform.rotation = subRotationDelta * p.transform.rotation;
+
+                    // 2. Calculate position offset caused by submarine rotation around center
+                    Vector3 playerOffsetFromSub = p.transform.position - transform.position;
+                    Vector3 rotatedOffset = subRotationDelta * playerOffsetFromSub;
+                    Vector3 rotationVelocityDelta = rotatedOffset - playerOffsetFromSub;
+
+                    // 3. Combine sub translational movement + rotation movement
+                    Vector3 totalSubMove = subPositionDelta + rotationVelocityDelta;
+
+                    if (cc.isGrounded)
                     {
-                        Vector3 currentLocalPos = transform.InverseTransformPoint(p.transform.position);
-                        localPassengerPositions[p] = new Vector3(localPassengerPositions[p].x, currentLocalPos.y, localPassengerPositions[p].z);
-
-                        Vector3 targetWorldPos = transform.TransformPoint(localPassengerPositions[p]);
-                        Vector3 requiredOffset = targetWorldPos - p.transform.position;
-
-                        // THE FIX: Preserve ground contact!
-                        // If the player hit the floor during Player.Update(), apply a tiny downward 
-                        // nudge so this second Move() call doesn't wipe the isGrounded state to false.
-                        if (cc.isGrounded)
-                        {
-                            requiredOffset.y -= 0.02f;
-                        }
-
-                        cc.Move(requiredOffset);
+                        totalSubMove.y -= 0.02f; // Maintain grounded status for jumping
                     }
-                    else
-                    {
-                        localPassengerPositions[p] = transform.InverseTransformPoint(p.transform.position);
-                    }
+
+                    // Apply the platform's motion directly to the character controller
+                    cc.Move(totalSubMove);
                 }
             }
         }
-    }
-    
-    public void RegisterPassenger(Player player)
-    {
-        if (player != null)
-        {
-            localPassengerPositions[player] = transform.InverseTransformPoint(player.transform.position);
-        }
+
+        // Store positions for next frame
+        lastSubPosition = transform.position;
+        lastSubRotation = transform.rotation;
     }
 }

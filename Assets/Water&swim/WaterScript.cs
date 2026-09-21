@@ -3,8 +3,7 @@ using UnityEngine;
 [RequireComponent(typeof(Collider))]
 public class WaterScript : MonoBehaviour
 {
-    // Buoyancy reference threshold mass in kg
-    public static readonly float buoyantEquilibriumMass = 120f;
+    private Collider collider;
 
     private void Reset()
     {
@@ -28,6 +27,7 @@ public class WaterScript : MonoBehaviour
     {
         if (TryGetComponent<Collider>(out Collider waterCollider))
         {
+            collider = waterCollider;
             waterCollider.isTrigger = true;
         }
     }
@@ -36,7 +36,7 @@ public class WaterScript : MonoBehaviour
     {
         if (other.TryGetComponent<Player>(out Player player))
         {
-            player.HandleSwimEnter();
+            player.HandleSwimEnter(collider);
         }
     }
 
@@ -44,7 +44,7 @@ public class WaterScript : MonoBehaviour
     {
         if (other.TryGetComponent<Player>(out Player player))
         {
-            player.HandleSwimOut();
+            player.HandleSwimOut(collider);
         }
     }
 }
