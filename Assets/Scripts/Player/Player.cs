@@ -188,7 +188,6 @@ public class Player : NetworkBehaviour
 
         // 3. Combine and Apply Movement
         verticalVelocity += gravityConstant * Time.deltaTime;
-        Debug.Log(currentHorizontalMove);
         Vector3 velocity = currentHorizontalMove + Vector3.up * verticalVelocity;
         characterController.Move(velocity * Time.deltaTime);
     }
