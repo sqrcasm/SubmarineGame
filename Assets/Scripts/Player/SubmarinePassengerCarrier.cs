@@ -23,11 +23,18 @@ public class SubmarinePassengerCarrier : MonoBehaviour
         {
             // Record initial local position inside submarine cabin
             localPassengerPositions[player] = transform.InverseTransformPoint(player.transform.position);
-            player.inCabin = true;
+            
+            // FIX 1: Run SetInCabin on the local client so physics update properly
+            if (player.IsOwner)
+            {
+                player.SetInCabin(true);
+            }
+
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
             {
                 if (other.TryGetComponent(out NetworkObject netObj) && netObj.IsPlayerObject)
                 {
+                    player.SetInCabin(true); // Keep for server-side state
                     netObj.TrySetParent(submarineNetworkObject, true);
                 }
             }
@@ -38,13 +45,19 @@ public class SubmarinePassengerCarrier : MonoBehaviour
     {
         if (other.TryGetComponent(out Player player))
         {
-            player.inCabin = false;
             localPassengerPositions.Remove(player);
+
+            // FIX 1: Release the local client from the cabin
+            if (player.IsOwner)
+            {
+                player.SetInCabin(false);
+            }
 
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer)
             {
                 if (other.TryGetComponent(out NetworkObject netObj) && netObj.IsPlayerObject)
                 {
+                    player.SetInCabin(false); // Keep for server-side state
                     netObj.TrySetParent((Transform)null, true);
                 }
             }
@@ -57,7 +70,6 @@ public class SubmarinePassengerCarrier : MonoBehaviour
     {
         if (localPassengerPositions.Count == 0) return;
 
-        // Cache keys to prevent modifying the collection during iteration
         passengerCache.Clear();
         passengerCache.AddRange(localPassengerPositions.Keys);
 
@@ -72,23 +84,33 @@ public class SubmarinePassengerCarrier : MonoBehaviour
                 {
                     Vector2 input = gameInput.GetMovementVector();
 
-                    // If player is NOT actively walking, lock them to their saved local cabin position
                     if (input.sqrMagnitude < 0.01f)
                     {
+                        Vector3 currentLocalPos = transform.InverseTransformPoint(p.transform.position);
+                        localPassengerPositions[p] = new Vector3(localPassengerPositions[p].x, currentLocalPos.y, localPassengerPositions[p].z);
+
                         Vector3 targetWorldPos = transform.TransformPoint(localPassengerPositions[p]);
                         Vector3 requiredOffset = targetWorldPos - p.transform.position;
+
+                        // THE FIX: Preserve ground contact!
+                        // If the player hit the floor during Player.Update(), apply a tiny downward 
+                        // nudge so this second Move() call doesn't wipe the isGrounded state to false.
+                        if (cc.isGrounded)
+                        {
+                            requiredOffset.y -= 0.02f;
+                        }
+
                         cc.Move(requiredOffset);
                     }
                     else
                     {
-                        // Player is walking: update local stored coordinate to new cabin location
                         localPassengerPositions[p] = transform.InverseTransformPoint(p.transform.position);
                     }
                 }
             }
         }
     }
-    // Call this or update localPassengerPositions when a player stops driving
+    
     public void RegisterPassenger(Player player)
     {
         if (player != null)

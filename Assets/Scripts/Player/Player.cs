@@ -25,6 +25,8 @@ public class Player : NetworkBehaviour
 
     private bool isDriving;
     private bool isLocalDriver;
+
+    private bool inCabin;
     private Transform currentSeatPoint;
 
     // UNDERWATER ATTRIBUTES
@@ -40,9 +42,7 @@ public class Player : NetworkBehaviour
     public bool hasSuit;
     public bool hasRope;
     private bool swimming;
-    public bool inCabin;
-
-    private int swimCount = 0;
+    private int waterOverlapCount = 0;
 
 
     //mass in kg
@@ -117,7 +117,7 @@ public class Player : NetworkBehaviour
 
         if (!isDriving)
         {
-            if (swimming) { SwimmingMechanics(); }
+            if (swimming && !inCabin) { SwimmingMechanics(); }
             HandleMovement();
             HandleCamera();
         }
@@ -127,6 +127,7 @@ public class Player : NetworkBehaviour
         }
 
         HandleCursor();
+        Debug.Log(waterOverlapCount);
     }
 
 
@@ -144,20 +145,10 @@ public class Player : NetworkBehaviour
             }
         }
     }
-
-    //change properties when 1st entering
-    public void HandleSwimEnter()
-    {
-        swimming = true;
-        gravityConstant = -8f;
-        walkSpeed = 3f;
-        swimCount++;
-    }
-
     private void HandleMovement()
     {
         // 1. Dry Land Gravity & Jumping
-        if (!swimming||inCabin)
+        if (!swimming)
         {
             if (characterController.isGrounded)
             {
@@ -173,7 +164,7 @@ public class Player : NetworkBehaviour
         Vector2 inputVector = gameInput.GetMovementVector();
         Vector3 targetHorizontalMove = transform.TransformDirection(new Vector3(inputVector.x, 0f, inputVector.y)) * walkSpeed;
 
-        if (swimming&&!inCabin)
+        if (swimming)
         {
             // Choose acceleration rate: faster ramp-up when pressing keys, smooth glide when coasting
             float lerpRate = (targetHorizontalMove.sqrMagnitude > 0.01f) ? waterAcceleration : horizontalWaterDrag;
@@ -196,19 +187,12 @@ public class Player : NetworkBehaviour
 
 
 
+
     private void SwimmingMechanics()
     {
-        if (inCabin) return;
-
-
-
         //up has to be greater than gravity constant + drag
         float upRopeConstant = 15f;
-
-
         float downRopeConstant = 5f;
-
-
         // float gravityMultiplyer;
 
         if (hasRope)
@@ -245,29 +229,70 @@ public class Player : NetworkBehaviour
         }
     }
 
-
+    //change properties when 1st entering
+    public void HandleSwimEnter()
+    {
+        waterOverlapCount++;
+        EvaluateEnvironmentState();
+    }
     //reset properties when out of water
     public void HandleSwimOut()
     {
-        swimCount--;
-        if (swimCount == 0 || inCabin)
-        {
-            if(swimCount == 0) swimming = false;
-
-
-            walkSpeed = 5f;
-
-
-            mouseSensitivity = .1f;
-
-
-            gravityConstant = -9.8f;
-
-
-            jumpHeight = 0.6f;
-        }
+        waterOverlapCount = Mathf.Max(0, waterOverlapCount - 1);
+        EvaluateEnvironmentState();
     }
 
+    public void SetInCabin(bool insideCabin)
+    {
+        inCabin = insideCabin;
+
+        // Reset velocities on transition to avoid PhysX snagging on floor colliders
+        if (inCabin)
+        {
+            verticalVelocity = 0f;
+            currentHorizontalMove = Vector3.zero;
+        }
+
+        EvaluateEnvironmentState();
+    }
+
+    private void EvaluateEnvironmentState()
+    {
+        // Seated / Driving takes top priority
+        if (isDriving)
+        {
+            ForceExitSwim();
+            return;
+        }
+
+        // Cabin volume overrides surrounding water triggers
+        if (inCabin)
+        {
+            swimming = false;
+            walkSpeed = 5f;
+            gravityConstant = -9.8f;
+            return;
+        }
+
+        // Submerged in water and outside the cabin -> Enable swim physics
+        if (waterOverlapCount > 0)
+        {
+            swimming = true;
+            gravityConstant = -8f;
+            walkSpeed = 3f;
+            return;
+        }
+
+        // Default: Dry land
+        ForceExitSwim();
+    }
+
+    public void ForceExitSwim()
+    {
+        swimming = false;
+        walkSpeed = 5f;
+        gravityConstant = -9.8f;
+    }
     private void HandleCamera()
     {
         Vector2 inputVector = gameInput.GetCameraVector();
