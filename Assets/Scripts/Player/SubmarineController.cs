@@ -58,19 +58,33 @@ public class SubmarineController : NetworkBehaviour, IInteractable
 
     public void Interact(ulong interactorClientId)
     {
+        if (!IsServer) return;
+
+        Player interactor = GetPlayerByClientId(interactorClientId);
+        if (interactor == null) return;
+
         if (currentDriverId.Value == ulong.MaxValue)
         {
-            currentDriverId.Value = interactorClientId;
+            // Only allow driving if player is inside cabin
+            if (interactor.GetIncabin())
+            {
+                currentDriverId.Value = interactorClientId;
+            }
+            else
+            {
+                Debug.Log("[SubmarineController] Cannot drive from outside the cabin!");
+            }
         }
         else if (currentDriverId.Value == interactorClientId)
         {
+            // Driver is stepping down
             currentDriverId.Value = ulong.MaxValue;
         }
     }
 
     private void OnDriverStateChanged(ulong previousDriver, ulong newDriver)
     {
-        // Unseat previous driver on all clients
+        // Unseat previous driver on ALL clients
         if (previousDriver != ulong.MaxValue)
         {
             Player prevPlayer = GetPlayerByClientId(previousDriver);
@@ -78,7 +92,6 @@ public class SubmarineController : NetworkBehaviour, IInteractable
             {
                 if (IsServer && prevPlayer.TryGetComponent(out NetworkObject prevNetObj))
                 {
-                    // Maintain parent relationship to the submarine so local NetworkTransform updates correctly
                     prevNetObj.TrySetParent(NetworkObject, true);
                 }
                 prevPlayer.SetDrivingMode(false, null, previousDriver == NetworkManager.Singleton.LocalClientId);
@@ -86,15 +99,22 @@ public class SubmarineController : NetworkBehaviour, IInteractable
             }
         }
 
-        // Seat new driver on all clients
+        // Seat new driver on ALL clients
         if (newDriver != ulong.MaxValue)
         {
             Player newPlayer = GetPlayerByClientId(newDriver);
             if (newPlayer != null)
             {
-                if (IsServer && newPlayer.TryGetComponent(out NetworkObject newNetObj))
+                if (IsServer)
                 {
-                    newNetObj.TrySetParent(NetworkObject, true);
+                    // Zero out any depenetration impulses triggered on entry
+                    submarineRigidbody.linearVelocity = Vector3.zero;
+                    submarineRigidbody.angularVelocity = Vector3.zero;
+
+                    if (newPlayer.TryGetComponent(out NetworkObject newNetObj))
+                    {
+                        newNetObj.TrySetParent(NetworkObject, true);
+                    }
                 }
                 newPlayer.SetDrivingMode(true, driverSeatPoint, newDriver == NetworkManager.Singleton.LocalClientId);
             }
@@ -105,7 +125,6 @@ public class SubmarineController : NetworkBehaviour, IInteractable
     {
         if (NetworkManager.Singleton == null || NetworkManager.Singleton.SpawnManager == null) return null;
 
-        // Search NetworkManager's synced SpawnedObjects dictionary, which IS accessible on clients
         foreach (var netObj in NetworkManager.Singleton.SpawnManager.SpawnedObjects.Values)
         {
             if (netObj.IsPlayerObject && netObj.OwnerClientId == clientId)
@@ -130,18 +149,13 @@ public class SubmarineController : NetworkBehaviour, IInteractable
             Vector2 moveVector = gameInput.GetMovementVector();
 
             float vertical = 0f;
-            if (Input.GetKey(KeyCode.E) || Input.GetKey(KeyCode.Space)) vertical = 1f;
-            if (Input.GetKey(KeyCode.Q) || Input.GetKey(KeyCode.LeftControl)) vertical = -1f;
+            if (Input.GetKey(KeyCode.Space)) vertical = 1f;
+            if (Input.GetKey(KeyCode.LeftControl)) vertical = -1f;
 
             UpdateInputServerRpc(new Vector3(moveVector.x, vertical, moveVector.y));
         }
-        if (IsClient && !IsServer)
-        {
-            Debug.Log($"[Client Submarine Pos] {transform.position}");
-        }
     }
 
-    // Replace: [ServerRpc(RequireOwnership = false)]
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
     private void UpdateInputServerRpc(Vector3 input)
     {

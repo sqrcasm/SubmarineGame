@@ -28,6 +28,10 @@ public class Player : NetworkBehaviour
     private bool isLocalDriver;
 
     private bool inCabin;
+    public bool GetIncabin()
+    {
+        return inCabin;
+    }
     private Transform currentSeatPoint;
 
     // UNDERWATER ATTRIBUTES
@@ -132,7 +136,6 @@ public class Player : NetworkBehaviour
         }
 
         HandleCursor();
-        Debug.Log(waterOverlapCount);
     }
 
 
