@@ -15,6 +15,7 @@ GameObject:
   - component: {fileID: 2143845719063412551}
   - component: {fileID: 8831292783043174976}
   - component: {fileID: 1038577212295723842}
+  - component: {fileID: -1238374467037859168}
   m_Layer: 6
   m_Name: Player
   m_TagString: Player
@@ -76,7 +77,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 3474314444
+  GlobalObjectIdHash: 725864190
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -189,6 +190,18 @@ MonoBehaviour:
   playerCamera: {fileID: 562869942755825981}
   interationDistance: 3
   interactionReference: {fileID: 1781555164194001046, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+--- !u!114 &-1238374467037859168
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1598649617625549378}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 18eab53360cab644ba27e8f9841041c6, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::PlayerInventory
 --- !u!1 &4470393300247375795
 GameObject:
   m_ObjectHideFlags: 0
