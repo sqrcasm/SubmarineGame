@@ -28,6 +28,7 @@ public class PlayerInventory : MonoBehaviour
         }
     }
 
+
     public bool HasItem(ItemData item)
     {
         return items.Contains(item);
