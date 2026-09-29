@@ -1,0 +1,112 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1001 &4191856665316029903
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 0}
+    m_Modifications:
+    - target: {fileID: 2786083922524164816, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_Name
+      value: Cube_Small_Red Variant
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 1.4775723
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0.49999994
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: -0.12621118
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 3306196539907147882, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents:
+    - targetCorrespondingSourceObject: {fileID: 2786083922524164816, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 464730495175619734}
+    - targetCorrespondingSourceObject: {fileID: 2786083922524164816, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 6043547250813763992}
+  m_SourcePrefab: {fileID: 100100000, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+--- !u!1 &2055435822487381791 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 2786083922524164816, guid: 0edca547f980d6349ae7426b5ade00d8, type: 3}
+  m_PrefabInstance: {fileID: 4191856665316029903}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &464730495175619734
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2055435822487381791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
+  GlobalObjectIdHash: 4274880386
+  InScenePlacedSourceGlobalObjectIdHash: 0
+  m_InScenePlacedDisabledByDefault: 0
+  DeferredDespawnTick: 0
+  Ownership: 1
+  AlwaysReplicateAsRoot: 0
+  SynchronizeTransform: 1
+  m_InScenePlaced: 0
+  ActiveSceneSynchronization: 0
+  SceneMigrationSynchronization: 1
+  SpawnWithObservers: 1
+  DontDestroyWithOwner: 0
+  AutoObjectParentSync: 1
+  SyncOwnerTransformWhenParented: 1
+  AllowOwnerToParent: 0
+--- !u!114 &6043547250813763992
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2055435822487381791}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c8c30b16f6cc59042aaa05ccc64a0d54, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::BoxScript
+  ShowTopMostFoldoutHeaderGroup: 1
+  boxItemData: {fileID: 11400000, guid: 001e1dcc32eb3c149b704591a55ccfc0, type: 2}
+  boxPrefab: {fileID: 2055435822487381791}

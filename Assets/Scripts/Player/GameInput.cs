@@ -49,7 +49,14 @@ public class GameInput : MonoBehaviour
 
     public float GetYAxis()
     {
+        EnsureInputInitialized();
         return playerInputActions.Player.AscendDescend.ReadValue<float>();
+    }
+
+    public bool GetInventorytoggled()
+    {
+        EnsureInputInitialized();
+        return playerInputActions.Player.Inventory.triggered;
     }
 
 }

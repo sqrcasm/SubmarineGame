@@ -17,6 +17,7 @@ public class PlayerInventory : MonoBehaviour
 
         items.Add(item);
         Debug.Log($"Picked up: {item.itemName}");
+        Debug.Log(item.ToString());
         return true;
     }
 
