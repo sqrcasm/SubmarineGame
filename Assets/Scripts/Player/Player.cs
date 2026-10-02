@@ -1,6 +1,7 @@
 using Unity.Netcode;
 using System.Collections.Generic;
 using UnityEngine;
+using Unity.Services.Vivox;
 
 [RequireComponent(typeof(CharacterController))]
 [RequireComponent(typeof(GameInput))]
@@ -36,9 +37,6 @@ public class Player : NetworkBehaviour
 
     // UNDERWATER ATTRIBUTES
 
-
-    //implemented later in HandleSwim
-
     [SerializeField] private float waterAcceleration = 2f; // How fast you reach top swimming speed
     [SerializeField] private float verticalWaterDrag = 3f;
     [SerializeField] private float horizontalWaterDrag = 3f; // How quickly you coast to a stop
@@ -56,6 +54,8 @@ public class Player : NetworkBehaviour
 
     //mass in kg
     private float mass = 72f;
+
+   
 
 
     private void Awake()
@@ -136,6 +136,7 @@ public class Player : NetworkBehaviour
         }
 
         HandleCursor();
+
     }
 
 

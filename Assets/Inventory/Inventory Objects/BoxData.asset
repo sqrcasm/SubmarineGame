@@ -14,5 +14,6 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemData
   id: 1
   itemName: Box
-  icon: {fileID: 0}
+  icon: {fileID: 21300000, guid: ba9cabd05b70aff42b9b0fa546be50c1, type: 3}
   prefab: {fileID: 2055435822487381791, guid: b51c9ad0e134ac84bafd283785b37b67, type: 3}
+  description: A big red fucking box
