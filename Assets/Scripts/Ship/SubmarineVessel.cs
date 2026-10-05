@@ -30,6 +30,8 @@ namespace SubGame
         private readonly NetworkVariable<bool> sonarOn = new NetworkVariable<bool>(true);
         private readonly NetworkVariable<sbyte> throttleVisual = new NetworkVariable<sbyte>();
         private readonly NetworkVariable<sbyte> verticalVisual = new NetworkVariable<sbyte>();
+        private readonly NetworkVariable<sbyte> yawVisual = new NetworkVariable<sbyte>();
+        private readonly NetworkVariable<sbyte> pitchVisual = new NetworkVariable<sbyte>();
 
         private SubmarineMotor motor;
         private SubmarineStatsDefinition definition;
@@ -69,6 +71,8 @@ namespace SubGame
         public SubDoor OuterHatch => outerHatch;
         public float ThrottleVisual => throttleVisual.Value / 100f;
         public float VerticalVisual => verticalVisual.Value / 100f;
+        public float YawVisual => yawVisual.Value / 100f;
+        public float PitchVisual => pitchVisual.Value / 100f;
         public float ForwardSpeed => Vector3.Dot(smoothedVelocity, transform.forward);
         public float Depth => WaterWorld.Instance != null ? WaterWorld.Instance.DepthAt(transform.position) : -transform.position.y;
 
@@ -310,10 +314,16 @@ namespace SubGame
                 if (!Mathf.Approximately(s.State.subHull, hull.Value)) hull.Value = s.State.subHull;
             }
 
-            sbyte tv = (sbyte)Mathf.RoundToInt(Mathf.Clamp(motor.Throttle, -1f, 1f) * 100f);
-            sbyte vv = (sbyte)Mathf.RoundToInt(Mathf.Clamp(motor.Vertical, -1f, 1f) * 100f);
-            if (Mathf.Abs(tv - throttleVisual.Value) > 2 || (tv == 0 && throttleVisual.Value != 0)) throttleVisual.Value = tv;
-            if (Mathf.Abs(vv - verticalVisual.Value) > 2 || (vv == 0 && verticalVisual.Value != 0)) verticalVisual.Value = vv;
+            SetVisual(throttleVisual, motor.Throttle);
+            SetVisual(verticalVisual, motor.Vertical);
+            SetVisual(yawVisual, docked.Value ? 0f : pilotInput.Yaw);
+            SetVisual(pitchVisual, docked.Value ? 0f : pilotInput.Pitch);
+        }
+
+        private static void SetVisual(NetworkVariable<sbyte> variable, float value)
+        {
+            sbyte v = (sbyte)Mathf.RoundToInt(Mathf.Clamp(value, -1f, 1f) * 100f);
+            if (Mathf.Abs(v - variable.Value) > 2 || (v == 0 && variable.Value != 0)) variable.Value = v;
         }
 
         private void OnCollisionEnter(Collision collision)
