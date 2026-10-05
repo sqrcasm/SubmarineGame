@@ -77,3 +77,27 @@ Running log of what was done, what was decided, and why. Newest entries at the b
 - **Unity import:** `ArtImportPostprocessor` sets metric import, keeps Blender normals, remaps materials by name to
   `Assets/Art/Materials` (URP Lit library built by `MaterialLibraryBuilder`), turns `*_COL` children into MeshColliders,
   and generates lightmap UVs only for static geometry.
+
+## 2026-10-05 — Phase 2: Player rig and animation
+
+- **Mixamo was not used:** it needs an Adobe login and I won't use anyone's credentials. The fallback was fully
+  scripted (`rig_diver.py`, `anim_diver.py`) and made a standard Mixamo-named skeleton, so Mixamo/Quaternius clips
+  can be retargeted onto it later.
+- SCAPH is normalized to 2.0 m (matching the existing prefab and CharacterController). Joint positions are **measured from
+  the mesh** (horizontal slices find the crotch, knees and boots; PCA on arm vertices finds the 40° A-pose arm axis; cuff
+  radius finds the wrist), not guessed. The skeleton has 22 bones with Unity-Humanoid-compatible names.
+- Blender automatic (heat) weights, plus a pass that rigidly binds 130 vertices the solver missed (the helmet valve), limited
+  to 4 influences and normalized. The A-pose bind was converted to a **T-pose rest** by posing the arms and applying, which
+  is the cleanest reference for Unity's avatar and muscle limits. Stress poses (deep squat, 110° elbows, reach) were
+  rendered and look clean at the shoulders, elbows, hips and knees.
+- **17 procedural clips** from a small FK/IK pose solver with analytic 2-bone IK for legs and arms:
+  - Locomotion with heel-strike / toe-off foot roll around real heel and ball pivots: Idle, Walk F/B/L/R, Run.
+  - Jump_Start / Fall / Land, Interact (right-hand press), PickUp (squat and two-hand reach), Flinch (shield the faceplate).
+  - Death → Downed, Swim_Idle / Swim_Forward, and Sit_Pilot with hands IK'd onto the throttle and ballast levers.
+  - Stride speeds are exported to `SK_Diver_clips.json` so the controller can match playback rate to ground speed,
+    which avoids foot sliding.
+- **Design fix found while animating:** the cockpit levers were out of arm's reach (0.9 m from the seat). Throttle and ballast
+  moved to pedestals beside the seat, which is also a classic sub layout.
+- Unity import (`DiverImportSetup`): Humanoid, explicit bone map, avatar valid, faces +Z, all clips in-place with root
+  motion baked into pose. Armatures export *without* Blender's Apply Transform (known broken for armatures). Unity's
+  conversion lands correctly.

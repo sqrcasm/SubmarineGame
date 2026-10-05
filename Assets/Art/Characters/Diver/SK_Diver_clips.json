@@ -1,0 +1,75 @@
+{
+  "Idle": {
+    "duration": 4.0,
+    "loop": true
+  },
+  "Walk_F": {
+    "duration": 1.1,
+    "loop": true,
+    "speed": 1.2
+  },
+  "Walk_B": {
+    "duration": 1.1,
+    "loop": true,
+    "speed": 1.2
+  },
+  "Walk_L": {
+    "duration": 1.0,
+    "loop": true,
+    "speed": 0.84
+  },
+  "Walk_R": {
+    "duration": 1.0,
+    "loop": true,
+    "speed": 0.84
+  },
+  "Run_F": {
+    "duration": 0.72,
+    "loop": true,
+    "speed": 2.917
+  },
+  "Jump_Start": {
+    "duration": 0.3,
+    "loop": false
+  },
+  "Fall": {
+    "duration": 0.8,
+    "loop": true
+  },
+  "Land": {
+    "duration": 0.45,
+    "loop": false
+  },
+  "Interact": {
+    "duration": 1.0,
+    "loop": false
+  },
+  "PickUp": {
+    "duration": 1.4,
+    "loop": false
+  },
+  "Flinch": {
+    "duration": 0.9,
+    "loop": false
+  },
+  "Death": {
+    "duration": 2.4,
+    "loop": false
+  },
+  "Downed": {
+    "duration": 3.0,
+    "loop": true
+  },
+  "Swim_Idle": {
+    "duration": 3.0,
+    "loop": true
+  },
+  "Swim_Forward": {
+    "duration": 1.6,
+    "loop": true
+  },
+  "Sit_Pilot": {
+    "duration": 4.0,
+    "loop": true
+  }
+}
