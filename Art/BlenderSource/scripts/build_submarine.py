@@ -599,12 +599,18 @@ def build_cockpit(parent):
     mesh_at("Screen_Sonar", panel @ trs((0, 0.03, 0.026)), screen, parent=parent, weighted=False)
     # levers on the console flanks (rotate around local X)
     # levers on the console wings beside the instrument panel (they rotate around local X)
-    levers = {"Lever_Ballast": (-1.32, BLACK, 0.32), "Lever_Clamps": (-1.15, RED, 0.26), "Lever_Throttle": (1.3, BLACK, 0.32),
-              "Switch_Lights": (1.13, "M_Emit_Amber", 0.14)}
+    levers = {"Lever_Clamps": (-1.2, RED, 0.26), "Switch_Lights": (1.2, "M_Emit_Amber", 0.14)}
     for name, (x, knob, length) in levers.items():
         base = (x, FLOOR + 0.78, cz + 0.05)
         mb.box((x, FLOOR + 0.77, cz + 0.05), (0.1, 0.04, 0.24), BRASS, bevel=0.01)
         lever_obj(name, base, (0, 0, 0), length, knob, parent)
+    # throttle (right) and ballast (left) on pedestals beside the seat, where the seated pilot's hands rest
+    for name, x, knob in (("Lever_Throttle", 0.5, BLACK), ("Lever_Ballast", -0.5, BLACK)):
+        mb.cylinder((x, FLOOR, 8.2), (x, FLOOR + 0.6, 8.2), 0.06, IRON, segments=10)
+        mb.cylinder((x, FLOOR, 8.2), (x, FLOOR + 0.04, 8.2), 0.14, IRON, segments=12)
+        mb.box((x, FLOOR + 0.63, 8.2), (0.12, 0.06, 0.3), BRASS, bevel=0.012)
+        lever_obj(name, (x, FLOOR + 0.66, 8.2), (0, 0, 0), 0.3, knob, parent)
+        col_box("Cockpit", (x, FLOOR + 0.33, 8.2), (0.16, 0.66, 0.3))
     # side panels: speaking tube, clock, valves, cockpit lamp
     for sx in (-1, 1):
         x = sx * 2.02
