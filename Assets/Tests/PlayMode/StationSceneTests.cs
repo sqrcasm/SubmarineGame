@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using NUnit.Framework;
@@ -19,7 +20,7 @@ namespace SubGame.Tests
     {
         private const string SceneName = "RestStation_Start";
 
-        private readonly System.Collections.Generic.List<string> errors = new System.Collections.Generic.List<string>();
+        private readonly List<string> errors = new List<string>();
 
         private void OnLog(string message, string stackTrace, LogType type)
         {
@@ -209,6 +210,170 @@ namespace SubGame.Tests
             Assert.Greater(Vector3.Distance(player.LocalPositionInSubmarine, local0), 0.5f, "diver should walk inside the sub");
             Assert.Less(maxStep, 4.5f, "walking speed inside the sub spiked (jitter)");
             yield return CaptureInSub("Sub_Interior_Moving", new Vector3(-0.3f, 0.75f, 0.2f), new Vector3(0.1f, -0.1f, 1f));
+        }
+
+        /// <summary>
+        /// Handling numbers for the feel review, logged as "[AGENT] feel ..." lines, plus a broad design envelope:
+        /// - Diver on deck: start-up time, top walking speed, stop time.
+        /// - Sub: time to 50%/90% of full-throttle speed, coast-down time and distance, full-rudder yaw rate and turning
+        ///   circle, ballast dive rate.
+        /// </summary>
+        [UnityTest]
+        public IEnumerator Feel_SubmarineAndDiverHandlingMetrics()
+        {
+            // ---- diver: walk forward on the deck for 1.6 s, then release
+            var trail = new List<(float t, Vector3 p)>();
+            float clock = 0f;
+            player.DebugSetMoveInput(new Vector2(0f, 1f));
+            while (clock < 1.6f)
+            {
+                yield return null;
+                clock += Time.deltaTime;
+                trail.Add((clock, player.Position));
+            }
+
+            float releaseAt = clock;
+            Vector3 releasePos = player.Position;
+            player.DebugSetMoveInput(Vector2.zero);
+            while (clock < releaseAt + 1f)
+            {
+                yield return null;
+                clock += Time.deltaTime;
+                trail.Add((clock, player.Position));
+            }
+
+            float walkTop = 0f;
+            for (int i = 0; i < trail.Count; i++)
+                if (trail[i].t > 1.0f && trail[i].t <= releaseAt) walkTop = Mathf.Max(walkTop, PlanarSpeed(trail, i));
+            float walkUp = FirstTime(trail, i => trail[i].t <= releaseAt && PlanarSpeed(trail, i) >= 0.9f * walkTop);
+            float walkStop = FirstTime(trail, i => trail[i].t > releaseAt && PlanarSpeed(trail, i) < 0.05f * walkTop) - releaseAt;
+            Vector3 rest = player.Position;
+            float walkSlide = new Vector2(rest.x - releasePos.x, rest.z - releasePos.z).magnitude;
+            Debug.Log($"[AGENT] feel diver: walk {walkTop:0.00} m/s, 90% after {walkUp:0.00} s, stops {walkStop:0.00} s / {walkSlide:0.00} m after release");
+
+            // ---- sub: undock and sink clear of the station. The seabed is about 24 m down and boulders reach about 10 m up
+            // from it, so the speed and turning runs happen near -9 m, and the dive test comes last.
+            session.DebugBuyFuel(200f);
+            yield return new WaitForSeconds(0.3f);
+            sub.DebugUndock();
+            yield return Drive(0f, 0f, 0f, -1f, 4f);
+            yield return Drive(0f, 0f, 0f, 0f, 3f);
+            float hull0 = sub.Hull;
+            Debug.Log($"[AGENT] feel sub runs start at y {sub.Position.y:0.0}");
+
+            // Acceleration: full throttle from (near) rest for 25 s.
+            var run = new List<(float t, float v)>();
+            clock = 0f;
+            while (clock < 25f)
+            {
+                sub.DebugSetPilotInput(1f, 0f, 0f, 0f);
+                yield return null;
+                clock += Time.deltaTime;
+                run.Add((clock, sub.Velocity.magnitude));
+            }
+
+            float top = run[run.Count - 1].v;
+            float t50 = -1f, t90 = -1f;
+            foreach ((float t, float v) r in run)
+            {
+                if (t50 < 0f && r.v >= 0.5f * top) t50 = r.t;
+                if (t90 < 0f && r.v >= 0.9f * top) t90 = r.t;
+            }
+
+            // Coast-down: throttle to zero.
+            Vector3 coastFrom = sub.Position;
+            float coast10 = -1f;
+            clock = 0f;
+            while (clock < 30f && coast10 < 0f)
+            {
+                sub.DebugSetPilotInput(0f, 0f, 0f, 0f);
+                yield return null;
+                clock += Time.deltaTime;
+                if (sub.Velocity.magnitude < 0.1f * top) coast10 = clock;
+            }
+
+            float coastDist = Vector3.Distance(sub.Position, coastFrom);
+            Debug.Log($"[AGENT] feel sub speed: top {top:0.00} m/s, 50% after {t50:0.0} s, 90% after {t90:0.0} s; coast to 10% in {coast10:0.0} s over {coastDist:0.0} m");
+
+            // Turning: full throttle and full rudder; steady yaw rate over the last 8 s of 22 s.
+            clock = 0f;
+            float yawStart = 0f, speedSum = 0f;
+            int speedSamples = 0;
+            while (clock < 22f)
+            {
+                sub.DebugSetPilotInput(1f, 1f, 0f, 0f);
+                yield return null;
+                clock += Time.deltaTime;
+                if (clock >= 14f)
+                {
+                    if (speedSamples == 0) yawStart = sub.Rotation.eulerAngles.y;
+                    speedSum += sub.Velocity.magnitude;
+                    speedSamples++;
+                }
+            }
+
+            float yawRate = Mathf.Abs(Mathf.DeltaAngle(yawStart, sub.Rotation.eulerAngles.y)) / 8f;
+            float turnSpeed = speedSum / Mathf.Max(1, speedSamples);
+            float circle = yawRate > 0.01f ? 2f * turnSpeed / (yawRate * Mathf.Deg2Rad) : float.PositiveInfinity;
+            Debug.Log($"[AGENT] feel sub turn: {yawRate:0.0} deg/s at {turnSpeed:0.00} m/s, turning circle {circle:0} m");
+            yield return Drive(0f, 0f, 0f, 0f, 4f);
+
+            // Dive: full ballast for 3 s from a hover, then let go and measure how far it keeps sinking.
+            float y0 = sub.Position.y, diveTop = 0f, dive90 = -1f;
+            clock = 0f;
+            var dives = new List<(float t, float v)>();
+            while (clock < 3f)
+            {
+                sub.DebugSetPilotInput(0f, 0f, 0f, -1f);
+                yield return null;
+                clock += Time.deltaTime;
+                dives.Add((clock, -sub.Velocity.y));
+                diveTop = Mathf.Max(diveTop, -sub.Velocity.y);
+            }
+
+            foreach ((float t, float v) d in dives)
+                if (dive90 < 0f && d.v >= 0.9f * diveTop) dive90 = d.t;
+            float yRelease = sub.Position.y;
+            clock = 0f;
+            while (clock < 10f && (clock < 0.5f || Mathf.Abs(sub.Velocity.y) > 0.05f))
+            {
+                sub.DebugSetPilotInput(0f, 0f, 0f, 0f);
+                yield return null;
+                clock += Time.deltaTime;
+            }
+
+            float overshoot = yRelease - sub.Position.y;
+            Debug.Log($"[AGENT] feel sub dive: {diveTop:0.00} m/s, 90% after {dive90:0.0} s, sank {y0 - yRelease:0.0} m in 3 s, then {overshoot:0.0} m more in {clock:0.0} s after release");
+            Debug.Log($"[AGENT] feel sub hull before/after runs: {hull0:0.0} / {sub.Hull:0.0}, fuel {sub.Fuel:0.0}, end y {sub.Position.y:0.0}");
+
+            // Design envelope: heavy and deliberate, but never sluggish to the point of frustration.
+            Assert.That(walkTop, Is.InRange(1.2f, 2.2f), "diver walking speed");
+            Assert.Less(walkUp, 0.5f, "diver takes too long to reach walking speed");
+            Assert.Less(walkStop, 0.45f, "diver slides too long after releasing the stick");
+            Assert.That(t90, Is.InRange(3f, 16f), "sub time to 90% speed");
+            Assert.Less(coastDist, 45f, "sub coasts too far");
+            Assert.Less(circle, 70f, "sub turning circle too wide");
+            Assert.That(diveTop, Is.InRange(0.6f, 3f), "sub dive rate");
+            Assert.Less(overshoot, 5f, "sub keeps sinking too far after the ballast control is released");
+            Assert.AreEqual(hull0, sub.Hull, 0.01f, "the handling runs hit something; the numbers are not clean");
+        }
+
+        private static float PlanarSpeed(List<(float t, Vector3 p)> trail, int i)
+        {
+            // Speed over a ~0.1 s window ending at sample i (frame-to-frame deltas are too noisy).
+            int j = i;
+            while (j > 0 && trail[i].t - trail[j].t < 0.1f) j--;
+            float dt = trail[i].t - trail[j].t;
+            if (dt <= 1e-4f) return 0f;
+            Vector3 d = trail[i].p - trail[j].p;
+            return new Vector2(d.x, d.z).magnitude / dt;
+        }
+
+        private static float FirstTime(List<(float t, Vector3 p)> trail, System.Func<int, bool> condition)
+        {
+            for (int i = 0; i < trail.Count; i++)
+                if (condition(i)) return trail[i].t;
+            return float.NaN;
         }
 
         private IEnumerator Drive(float throttle, float yaw, float pitch, float vertical, float seconds)

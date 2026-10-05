@@ -49,16 +49,41 @@ namespace SubGame
         public bool IsReady => state != null;
         public int Money => state != null ? state.money : 0;
 
+        // Read every frame by the HUD, ruin markers and the threat director: cached, and looked up again only when the
+        // id string in the state is a different instance (every state change or snapshot replaces it).
+        private string cachedDifficultyId, cachedMapId;
+        private DifficultyDefinition cachedDifficulty;
+        private MapDefinition cachedMap;
+
         public DifficultyDefinition Difficulty
         {
             get
             {
                 if (state == null || config == null) return null;
-                return config.FindDifficulty(state.difficultyId) ?? config.DefaultDifficulty;
+                if (cachedDifficulty == null || !ReferenceEquals(cachedDifficultyId, state.difficultyId))
+                {
+                    cachedDifficultyId = state.difficultyId;
+                    cachedDifficulty = config.FindDifficulty(state.difficultyId) ?? config.DefaultDifficulty;
+                }
+
+                return cachedDifficulty;
             }
         }
 
-        public MapDefinition SelectedMap => state != null && config != null ? config.FindMap(state.selectedMapId) : null;
+        public MapDefinition SelectedMap
+        {
+            get
+            {
+                if (state == null || config == null) return null;
+                if (!ReferenceEquals(cachedMapId, state.selectedMapId))
+                {
+                    cachedMapId = state.selectedMapId;
+                    cachedMap = config.FindMap(state.selectedMapId);
+                }
+
+                return cachedMap;
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()

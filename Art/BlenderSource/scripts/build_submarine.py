@@ -524,10 +524,34 @@ def emergency_light(mb, pos, facing):
     mb.box(p, (0.12, 0.05, 0.06), REDBULB, bevel=0.01)
 
 
-def gauge(mb, center, rot, radius):
+# Cells of the printed dial atlas T_Gauge_Dials_BC (build_gauges.py): 4x2, row-major from the top.
+DIAL_CELLS = {"Depth": 0, "Fuel": 1, "Hull": 2, "Speed": 3, "Pressure": 4, "Amperes": 5, "Oil": 6, "Ballast": 7}
+DIAL_COLS, DIAL_ROWS = 4, 2
+
+
+def gauge(mb, center, rot, radius, cell, static_value=None):
+    """Brass bezel and printed face. Decorative gauges (static_value 0..1) get a fixed needle. The helm gauges'
+    needles are separate objects that SubInstruments animates over the same -135..+135 degree sweep."""
     m = trs(center, rot)
     mb.ring((0, 0, 0.02), (0, 0, 1), radius, radius * 0.86, 0.05, BRASS, segments=20, m=m)
-    mb.cylinder((0, 0, -0.02), (0, 0, 0.01), radius * 0.88, FACE, segments=20, m=m)
+    rf = radius * 0.88
+    mb.cylinder((0, 0, -0.02), (0, 0, 0.01), rf, FACE, segments=24, caps=False, m=m)
+    # Printed face mapped onto its atlas cell. The face looks along +Z, so a viewer in front has +X on their left:
+    # U runs from +X to -X.
+    col, row = cell % DIAL_COLS, cell // DIAL_COLS
+    pts, uvs = [], []
+    for k in range(24):
+        a = 2 * math.pi * k / 24
+        x, y = rf * math.cos(a), rf * math.sin(a)
+        pts.append((x, y, 0.01))
+        uvs.append(((col + 0.5 - 0.5 * x / rf) / DIAL_COLS, 1.0 - (row + 0.5 - 0.5 * y / rf) / DIAL_ROWS))
+    mb.poly(pts, FACE, normal_u=(0, 0, 1), m=m, uvs=uvs)
+    if static_value is not None:
+        # A positive Z rotation reads clockwise to someone facing the dial (same as the animated needles).
+        length = radius * 0.78
+        nm = m @ trs((0, 0, 0.015), (0, 0, -135.0 + 270.0 * static_value))
+        mb.box((0, length * 0.4, 0.012), (length * 0.07, length, 0.006), RED, m=nm)
+        mb.cylinder((0, 0, 0.0), (0, 0, 0.022), length * 0.1, BRASS, segments=8, m=nm)
 
 
 def needle_obj(name, center, rot, length, parent):
@@ -586,7 +610,7 @@ def build_cockpit(parent):
     rot_panel = (-35, 180, 0)
     for name, x in gauges.items():
         c = panel @ Vector((x, 0.02, 0.0))
-        gauge(mb, tuple(c), rot_panel, 0.13)
+        gauge(mb, tuple(c), rot_panel, 0.13, DIAL_CELLS[name])
         needle_obj(f"Needle_{name}", tuple(panel @ Vector((x, 0.02, 0.035))), rot_panel, 0.105, parent)
     # sonar CRT in the middle
     mb.box((0, 0.03, 0.0), (0.46, 0.38, 0.04), GREEN, bevel=0.02, m=panel)
@@ -615,7 +639,7 @@ def build_cockpit(parent):
     for sx in (-1, 1):
         x = sx * 2.02
         mb.box((x, 0.25, 8.0), (0.08, 0.7, 0.9), GREEN, bevel=0.02)
-        gauge(mb, (x - sx * 0.05, 0.4, 7.85), (0, -90 * sx, 0), 0.1)
+        gauge(mb, (x - sx * 0.05, 0.4, 7.85), (0, -90 * sx, 0), 0.1, DIAL_CELLS["Pressure" if sx < 0 else "Ballast"], 0.62 if sx < 0 else 0.4)
         mb.torus((x - sx * 0.12, 0.05, 8.25), (sx, 0, 0), 0.09, 0.012, RED, seg_major=14, seg_minor=4)
         mb.cylinder((x, 0.05, 8.25), (x - sx * 0.12, 0.05, 8.25), 0.025, BRASS, segments=8)
     mb.tube([(-1.95, 1.4, 7.6), (-1.8, 0.95, 7.9), (-1.65, 0.8, 8.15)], 0.03, BRASS, segments=8, bend=0.2)
@@ -721,7 +745,7 @@ def build_mid(parent):
     for (x, mat) in ((AIR_X - 0.06, REDBULB), (AIR_X + 0.06, REDBULB)):
         mb.box((x, 1.62, 0.3), (0.05, 0.08, 0.16), IRON)
         mb.box((x - 0.01 if x < AIR_X else x + 0.01, 1.62, 0.3), (0.03, 0.06, 0.12), mat)
-    gauge(mb, (AIR_X - 0.05, 0.85, 1.6), (0, -90, 0), 0.11)
+    gauge(mb, (AIR_X - 0.05, 0.85, 1.6), (0, -90, 0), 0.11, DIAL_CELLS["Pressure"], 0.9)   # airlock still near sea pressure
     mb.torus((AIR_X - 0.13, 0.25, 1.9), (1, 0, 0), 0.13, 0.016, RED, seg_major=16, seg_minor=5)
     mb.cylinder((AIR_X - 0.04, 0.25, 1.9), (AIR_X - 0.13, 0.25, 1.9), 0.03, BRASS, segments=8)
     for z in (-0.9, 1.6):    # grab handles inside the airlock
@@ -801,12 +825,12 @@ def build_engine(parent):
         mb.lathe([(0, 0), (0.36, 0), (0.38, 0.05), (0.38, 1.5), (0.3, 1.62), (0, 1.66)], OCHRE, segments=18, m=trs((tx, FLOOR, tz)))
         for y in (0.3, 1.2):
             mb.lathe([(0.38, y - 0.03), (0.4, y - 0.02), (0.4, y + 0.02), (0.38, y + 0.03)], BRASS, segments=18, m=trs((tx, FLOOR, tz)))
-        gauge(mb, (tx - sx * 0.39, FLOOR + 1.0, tz), (0, -90 * sx, 0), 0.09)
+        gauge(mb, (tx - sx * 0.39, FLOOR + 1.0, tz), (0, -90 * sx, 0), 0.09, DIAL_CELLS["Oil" if sx < 0 else "Amperes"], 0.55 if sx < 0 else 0.7)
         mb.tube([(tx, FLOOR + 1.62, tz), (tx * 0.6, 2.0, tz - 0.4), (sx * 0.4, FLOOR + 1.2, ez + 0.5)], 0.035, BRASS, segments=8, bend=0.25)
         col_box("Engine", (tx, FLOOR + 0.83, tz), (0.8, 1.66, 0.8))
     # engine telegraph by the door
     mb.lathe([(0, 0), (0.12, 0), (0.08, 0.9), (0.12, 0.95), (0, 0.95)], BRASS, segments=12, m=trs((0.95, FLOOR, -6.95)))
-    gauge(mb, (0.95, FLOOR + 1.12, -6.95), (0, 180, 0), 0.16)
+    gauge(mb, (0.95, FLOOR + 1.12, -6.95), (0, 180, 0), 0.16, DIAL_CELLS["Speed"], 0.0)   # engine telegraph: STOP
     col_box("Engine", (0.95, FLOOR + 0.6, -6.95), (0.35, 1.2, 0.35))
     # dripping ceiling pipe
     mb.tube([(-1.4, 1.72, -7.6), (0.0, 1.95, -7.6), (1.4, 1.72, -7.6)], 0.06, VERD, segments=8, bend=0.4)
