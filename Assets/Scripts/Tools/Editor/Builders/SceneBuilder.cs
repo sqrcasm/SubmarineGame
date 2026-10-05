@@ -1,0 +1,792 @@
+using System.Collections.Generic;
+using System.Linq;
+using SubGame.Core;
+using Unity.Netcode;
+using Unity.Netcode.Transports.UTP;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.SceneManagement;
+using UnityEngine.UIElements;
+
+namespace SubGame.EditorTools
+{
+    /// <summary>
+    /// Generates Scenes/RestStation_Start: "Hadal Rest Station", a pressurised moon-pool hangar 40 m down. The sub
+    /// docks in the pool (deck flush with the walkway); services line the port deck; the pool opens to the sea below.
+    ///
+    /// Layout (world, 4 m kit grid): hall x [-12, 8], z [-20, 16], floor y = 0, ceiling y = 8. Pool x [-4, 4],
+    /// z [-16, 12], water y = -0.4. Dock pose (0, 0.8, 0) facing +Z; outer hatch on the port side at z = 0.3.
+    /// </summary>
+    public static class SceneBuilder
+    {
+        public const string ScenePath = "Assets/Scenes/RestStation_Start.unity";
+        private const string Kit = "Assets/Art/Kit/";
+        private const string Props = "Assets/Art/Props/";
+
+        private const StaticEditorFlags StructureFlags = StaticEditorFlags.ContributeGI | StaticEditorFlags.OccluderStatic |
+                                                         StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic;
+        private const StaticEditorFlags PropFlags = StaticEditorFlags.ContributeGI | StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic;
+
+        private static readonly Color Tungsten = new Color(1f, 0.74f, 0.47f);
+        private static readonly Color PoolTeal = new Color(0.25f, 0.85f, 0.8f);
+
+        private static Light sun;
+        private static readonly List<Light> poolLights = new List<Light>();
+
+        public static string Build()
+        {
+            poolLights.Clear();
+            Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
+
+            Transform systems = Root("Systems");
+            Transform lighting = Root("Lighting");
+            Transform station = Root("Station");
+            Transform hall = Child(station, "Hangar");
+            Transform services = Child(station, "Services");
+            Transform clutter = Child(station, "Props");
+            Transform exterior = Child(station, "Exterior");
+            Transform gameplay = Root("Gameplay");
+            Transform world = Root("OpenWater");
+
+            BuildLighting(lighting);
+            BuildHangar(hall);
+            BuildServices(services);
+            BuildClutter(clutter);
+            BuildExterior(exterior);
+            BuildGameplay(gameplay);
+            BuildOpenWater(world);
+            BuildSystems(systems);
+            ConfigureLightingSettings();
+
+            EditorSceneManager.SaveScene(scene, ScenePath);
+            AddToBuildSettings();
+            BuildUtil.Log("scene saved: " + ScenePath + " objects=" + Object.FindObjectsByType<Transform>(FindObjectsInactive.Include).Length);
+            return ScenePath;
+        }
+
+        // ------------------------------------------------------------------ helpers
+
+        private static Transform Root(string name) => new GameObject(name).transform;
+
+        private static Transform Child(Transform parent, string name)
+        {
+            var t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            return t;
+        }
+
+        private static GameObject Place(string path, Transform parent, Vector3 pos, float yaw, StaticEditorFlags flags, Vector3? scale = null, string name = null)
+        {
+            var prefab = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+            if (prefab == null)
+            {
+                Debug.LogWarning("[AGENT] missing " + path);
+                return null;
+            }
+
+            var go = (GameObject)PrefabUtility.InstantiatePrefab(prefab, parent);
+            go.transform.SetPositionAndRotation(pos, Quaternion.Euler(0f, yaw, 0f));
+            if (scale.HasValue) go.transform.localScale = scale.Value;
+            if (name != null) go.name = name;
+            SetFlags(go, flags);
+            return go;
+        }
+
+        private static void SetFlags(GameObject go, StaticEditorFlags flags)
+        {
+            foreach (Transform t in go.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, flags);
+        }
+
+        /// <summary>Adds a box collider fitted to the renderers when the object has no collider of its own.</summary>
+        private static void EnsureCollider(GameObject go)
+        {
+            if (go == null || go.GetComponentInChildren<Collider>(true) != null) return;
+            Renderer[] rs = go.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) return;
+            Bounds b = rs[0].bounds;
+            foreach (Renderer r in rs) b.Encapsulate(r.bounds);
+            var box = go.AddComponent<BoxCollider>();
+            Matrix4x4 w2l = go.transform.worldToLocalMatrix;
+            Vector3 c = w2l.MultiplyPoint3x4(b.center);
+            Vector3 e = b.extents;
+            Vector3 size = new Vector3(
+                Mathf.Abs(w2l.m00) * e.x + Mathf.Abs(w2l.m01) * e.y + Mathf.Abs(w2l.m02) * e.z,
+                Mathf.Abs(w2l.m10) * e.x + Mathf.Abs(w2l.m11) * e.y + Mathf.Abs(w2l.m12) * e.z,
+                Mathf.Abs(w2l.m20) * e.x + Mathf.Abs(w2l.m21) * e.y + Mathf.Abs(w2l.m22) * e.z) * 2f;
+            box.center = c;
+            box.size = size;
+        }
+
+        private static void MeshColliders(GameObject go)
+        {
+            if (go == null) return;
+            foreach (MeshFilter mf in go.GetComponentsInChildren<MeshFilter>())
+            {
+                if (mf.GetComponent<Collider>() == null && mf.sharedMesh != null) mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+            }
+        }
+
+        private static Light PointLight(Transform parent, string name, Vector3 pos, Color color, float range, float intensity, LightmapBakeType mode)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.position = pos;
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.color = color;
+            l.range = range;
+            l.intensity = intensity;
+            l.lightmapBakeType = mode;
+            l.shadows = mode == LightmapBakeType.Baked ? LightShadows.Soft : LightShadows.None;
+            go.AddComponent<UniversalAdditionalLightData>();
+            return l;
+        }
+
+        private static Light SpotLight(Transform parent, string name, Vector3 pos, Vector3 euler, Color color, float range, float angle, float intensity, LightmapBakeType mode)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(pos, Quaternion.Euler(euler));
+            var l = go.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.color = color;
+            l.range = range;
+            l.spotAngle = angle;
+            l.innerSpotAngle = angle * 0.5f;
+            l.intensity = intensity;
+            l.lightmapBakeType = mode;
+            l.shadows = mode == LightmapBakeType.Baked ? LightShadows.Soft : LightShadows.None;
+            go.AddComponent<UniversalAdditionalLightData>();
+            return l;
+        }
+
+        // ------------------------------------------------------------------ hangar shell
+
+        private static void BuildHangar(Transform hall)
+        {
+            Transform floors = Child(hall, "Floors");
+            Transform rims = Child(hall, "PoolRims");
+            Transform walls = Child(hall, "Walls");
+            Transform ceiling = Child(hall, "Ceiling");
+            Transform frame = Child(hall, "Frame");
+            Transform lamps = Child(hall, "Lamps");
+
+            // Floors: port deck x[-12,-4], starboard deck x[4,8], bow z[12,16] and stern z[-20,-16] across the hall.
+            var tiles = new List<Vector3>();
+            for (float z = -14f; z <= 10f; z += 4f)
+            {
+                tiles.Add(new Vector3(-10f, 0f, z));
+                tiles.Add(new Vector3(-6f, 0f, z));
+                tiles.Add(new Vector3(6f, 0f, z));
+            }
+
+            for (float x = -10f; x <= 6f; x += 4f)
+            {
+                tiles.Add(new Vector3(x, 0f, 14f));
+                tiles.Add(new Vector3(x, 0f, -18f));
+            }
+
+            foreach (Vector3 p in tiles)
+            {
+                // Grates over the service trench along the port wall, tread plate elsewhere.
+                bool grate = Mathf.Approximately(p.x, -10f) && (p.z > -15f && p.z < -5f);
+                GameObject tile = Place(Kit + (grate ? "SM_Kit_FloorGrate_4x4.fbx" : "SM_Kit_Floor_4x4.fbx"), floors, p, 0f, StructureFlags);
+                if (tile == null) continue;
+                var box = tile.AddComponent<BoxCollider>();
+                box.center = new Vector3(0f, -0.1f, 0f);
+                box.size = new Vector3(4f, 0.2f, 4f);
+            }
+
+            // Pool rims sit 1 cm under the deck: only the hazard lip, fenders and pool walls show.
+            for (float z = -14f; z <= 10f; z += 4f)
+            {
+                Rim(rims, new Vector3(-5f, -0.01f, z), 90f);
+                Rim(rims, new Vector3(5f, -0.01f, z), -90f);
+            }
+
+            foreach (float x in new[] { -2f, 2f })
+            {
+                Rim(rims, new Vector3(x, -0.01f, 13f), 180f);
+                Rim(rims, new Vector3(x, -0.01f, -17f), 0f);
+            }
+
+            // Walls: two 4 m rows. Portholes look out into the sea; one door per long wall (sealed corridors).
+            for (int row = 0; row < 2; row++)
+            {
+                float y = row * 4f;
+                for (float z = -18f; z <= 14f; z += 4f)
+                {
+                    WallPiece(walls, new Vector3(-12f, y, z), 90f, row, z, true);
+                    WallPiece(walls, new Vector3(8f, y, z), -90f, row, z, false);
+                }
+
+                for (float x = -10f; x <= 6f; x += 4f)
+                {
+                    WallPiece(walls, new Vector3(x, y, 16f), 180f, row, x, false);
+                    WallPiece(walls, new Vector3(x, y, -20f), 0f, row, x, false);
+                }
+            }
+
+            // Ceiling with its own I-beams; extra transverse beams and pillars against the walls.
+            for (float x = -10f; x <= 6f; x += 4f)
+            {
+                for (float z = -18f; z <= 14f; z += 4f)
+                {
+                    Place(Kit + "SM_Kit_Ceiling_4x4.fbx", ceiling, new Vector3(x, 8f, z), 0f, StructureFlags);
+                }
+            }
+
+            foreach (float z in new[] { -16f, -8f, 0f, 8f })
+            {
+                for (float x = -12f; x < 8f; x += 4f)
+                {
+                    Place(Kit + "SM_Kit_Beam_4.fbx", frame, new Vector3(x, 7.55f, z), 0f, StructureFlags);
+                }
+
+                foreach (float x in new[] { -11.65f, 7.65f })
+                {
+                    Place(Kit + "SM_Kit_Pillar.fbx", frame, new Vector3(x, 0f, z), 0f, StructureFlags);
+                    Place(Kit + "SM_Kit_Pillar.fbx", frame, new Vector3(x, 4f, z), 0f, StructureFlags);
+                }
+            }
+
+            // Pipes and cable runs along the long walls at 3.4 m and 6.2 m.
+            for (float z = -20f; z < 16f; z += 4f)
+            {
+                Place(Kit + "SM_Kit_PipeBundle_4.fbx", frame, new Vector3(-11.7f, 3.4f, z), -90f, PropFlags);
+                Place(Kit + "SM_Kit_CableRun_4.fbx", frame, new Vector3(7.75f, 6.2f, z + 4f), 90f, PropFlags);
+            }
+
+            // Pendant lamps over the decks (baked) and caged wall lamps (baked).
+            var pendants = new List<Vector3>
+            {
+                new Vector3(-8f, 8f, -14f), new Vector3(-8f, 8f, -6f), new Vector3(-8f, 8f, 2f), new Vector3(-8f, 8f, 10f),
+                new Vector3(6f, 8f, -12f), new Vector3(6f, 8f, -2f), new Vector3(6f, 8f, 8f),
+                new Vector3(-4f, 8f, 14f), new Vector3(2f, 8f, 14f), new Vector3(-4f, 8f, -18f), new Vector3(2f, 8f, -18f),
+            };
+            foreach (Vector3 p in pendants)
+            {
+                Place(Kit + "SM_Kit_Lamp_Dome.fbx", lamps, p, 0f, PropFlags);
+                PointLight(lamps, "Light_Pendant", p + Vector3.down * 1.35f, Tungsten, 11f, 2.6f, LightmapBakeType.Baked);
+            }
+
+            foreach (float z in new[] { -12f, -4f, 4f, 12f })
+            {
+                Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(-11.97f, 2.7f, z), 90f, PropFlags);
+                PointLight(lamps, "Light_WallCage", new Vector3(-11.6f, 2.5f, z), Tungsten, 5f, 1.2f, LightmapBakeType.Baked);
+                Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(7.97f, 2.7f, z - 2f), -90f, PropFlags);
+                PointLight(lamps, "Light_WallCage", new Vector3(7.6f, 2.5f, z - 2f), Tungsten, 5f, 1.2f, LightmapBakeType.Baked);
+            }
+
+            // The pool glows teal from lamps under the surface; two realtime spots throw caustics onto the ceiling.
+            PointLight(lamps, "Light_PoolGlow", new Vector3(0f, -1.0f, -9f), PoolTeal, 9f, 2.2f, LightmapBakeType.Baked);
+            PointLight(lamps, "Light_PoolGlow", new Vector3(0f, -1.0f, 6f), PoolTeal, 9f, 2.2f, LightmapBakeType.Baked);
+            Light ca = SpotLight(lamps, "Light_PoolCaustics", new Vector3(0f, -1.2f, -8f), new Vector3(-90f, 0f, 0f), PoolTeal * 0.8f + Color.white * 0.2f, 13f, 125f, 1.6f, LightmapBakeType.Realtime);
+            Light cb = SpotLight(lamps, "Light_PoolCaustics", new Vector3(0f, -1.2f, 6f), new Vector3(-90f, 0f, 0f), PoolTeal * 0.8f + Color.white * 0.2f, 13f, 125f, 1.6f, LightmapBakeType.Realtime);
+            poolLights.Add(ca);
+            poolLights.Add(cb);
+
+            // Air pocket: inside this box the water surface is the pool, not the ocean 40 m up.
+            var air = new GameObject("AirPocket_Hangar") { layer = 2 };
+            air.transform.SetParent(hall, false);
+            air.transform.position = new Vector3(-2f, 2.85f, -2f);
+            var airBox = air.AddComponent<BoxCollider>();
+            airBox.isTrigger = true;
+            airBox.size = new Vector3(20f, 10.7f, 36f);
+            air.AddComponent<AirPocketVolume>();
+
+            // Reflection probes (baked, box projected), one per half of the hall.
+            Probe(hall, new Vector3(-2f, 3.5f, -8f), new Vector3(20f, 8f, 18f));
+            Probe(hall, new Vector3(-2f, 3.5f, 7f), new Vector3(20f, 8f, 18f));
+
+            // Adaptive Probe Volume around the station (the open water uses the dynamic ambient probe).
+            var apv = new GameObject("ProbeVolume_Station");
+            apv.transform.SetParent(hall, false);
+            apv.transform.position = new Vector3(-2f, 3f, -2f);
+            var pv = apv.AddComponent<ProbeVolume>();
+            pv.mode = ProbeVolume.Mode.Local;
+            pv.size = new Vector3(24f, 12f, 40f);
+        }
+
+        private static void Rim(Transform parent, Vector3 pos, float yaw)
+        {
+            GameObject rim = Place(Kit + "SM_Kit_PoolEdge_4.fbx", parent, pos, yaw, StructureFlags);
+            MeshColliders(rim);
+        }
+
+        private static void WallPiece(Transform parent, Vector3 pos, float yaw, int row, float along, bool portWall)
+        {
+            string piece = "SM_Kit_Wall_4x4.fbx";
+            int k = Mathf.RoundToInt(along / 4f);
+            if (row == 1 && (k & 1) == 0) piece = "SM_Kit_WallPorthole_4x4.fbx";
+            if (row == 0 && portWall && (k == -4 || k == 3)) piece = "SM_Kit_WallPorthole_4x4.fbx";
+            if (row == 0 && portWall && k == -1) piece = "SM_Kit_WallDoor_4x4.fbx";
+            GameObject wall = Place(Kit + piece, parent, pos, yaw, StructureFlags);
+            if (wall == null) return;
+            var box = wall.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, 2f, -0.15f);
+            box.size = new Vector3(4f, 4f, 0.3f);
+            if (piece == "SM_Kit_WallDoor_4x4.fbx")
+            {
+                // Sealed bulkhead door to the (unbuilt) crew quarters.
+                GameObject door = Place(Kit + "SM_Kit_BulkheadDoor.fbx", wall.transform, Vector3.zero, 0f, PropFlags);
+                if (door != null)
+                {
+                    door.transform.localPosition = new Vector3(-0.85f, 0.01f, -0.15f);
+                    door.transform.localRotation = Quaternion.identity;
+                }
+            }
+        }
+
+        private static void Probe(Transform parent, Vector3 center, Vector3 size)
+        {
+            var go = new GameObject("ReflectionProbe");
+            go.transform.SetParent(parent, false);
+            go.transform.position = center;
+            var rp = go.AddComponent<ReflectionProbe>();
+            rp.mode = ReflectionProbeMode.Baked;
+            rp.size = size;
+            rp.boxProjection = true;
+            rp.resolution = 128;
+            rp.hdr = true;
+            rp.importance = 1;
+        }
+
+        // ------------------------------------------------------------------ services
+
+        private static void BuildServices(Transform services)
+        {
+            // Boarding gangway from the port deck to the sub's outer hatch (deck slightly proud of the floor).
+            GameObject gangway = Place(Kit + "SM_Kit_Gangway.fbx", services, new Vector3(-5.15f, 0.015f, 0.3f), 90f, PropFlags, null, "Gangway_Hatch");
+            if (gangway != null) SetFlags(gangway, PropFlags);
+
+            // Docking clamps either side of the pool; arms swing up when the sub releases.
+            foreach (float z in new[] { -8f, 7f })
+            {
+                Clamp(services, new Vector3(-4.65f, 0f, z), 90f);
+                Clamp(services, new Vector3(4.65f, 0f, z), -90f);
+            }
+
+            var dock = new GameObject("DockingPort_Main");
+            dock.transform.SetParent(services, false);
+            dock.transform.SetPositionAndRotation(new Vector3(0f, 0.8f, 0f), Quaternion.identity);
+            dock.AddComponent<DockingPort>();
+
+            Place(Props + "SM_Prop_Crane.fbx", services, new Vector3(-6f, 0f, -12f), 0f, PropFlags);
+
+            Terminal(services, Props + "SM_Prop_FuelPump.fbx", new Vector3(-4.75f, 0f, -4.2f), -90f, TerminalKind.FuelPump, "Fuel Pump No. 2",
+                "Diesel-electric blend, metered by the litre. Payment up front.", "Use the fuel pump", new Color(1f, 0.6f, 0.25f), new Vector3(0f, 1.0f, 0.1f));
+            Terminal(services, Props + "SM_Prop_SalvageCounter.fbx", new Vector3(-9.6f, 0f, 6f), 90f, TerminalKind.Salvage, "Salvage Exchange",
+                "Old Marta weighs everything twice and pays once. Brass, copper and curiosities.", "Sell salvage", new Color(1f, 0.75f, 0.4f), new Vector3(0f, 1.2f, 0.2f));
+            Terminal(services, Props + "SM_Prop_Terminal.fbx", new Vector3(-10.8f, 0f, -1.5f), 90f, TerminalKind.Supplies, "Supply Locker",
+                "Requisitions terminal. Stores are loaded aboard before launch.", "Order supplies", new Color(0.35f, 1f, 0.8f), new Vector3(0f, 1.3f, 0.1f));
+            Terminal(services, Props + "SM_Prop_UpgradeBench.fbx", new Vector3(-11.3f, 0f, -9.5f), 90f, TerminalKind.Workshop, "Workshop",
+                "Refits, patches and questionable modifications. The submarine must be in the cradle.", "Use the workshop", new Color(1f, 0.7f, 0.35f), new Vector3(0f, 1.0f, 0.2f));
+            Terminal(services, Props + "SM_Prop_ExpeditionBoard.fbx", new Vector3(-6.5f, 0f, 15.6f), 180f, TerminalKind.ExpeditionBoard, "Expedition Board",
+                "Charts of the shelf and the trench. Pick a ruin, mind the depth, plot the course.", "Study the expedition board", new Color(1f, 0.85f, 0.6f), new Vector3(0f, 1.1f, 0.75f));
+        }
+
+        private static void Clamp(Transform parent, Vector3 pos, float yaw)
+        {
+            GameObject clamp = Place(Props + "SM_Prop_DockClamp.fbx", parent, pos, yaw, PropFlags);
+            if (clamp == null) return;
+            Transform arm = clamp.transform.Find("Arm");
+            if (arm != null) SetFlags(arm.gameObject, 0);   // moves at runtime
+            var base0 = clamp.AddComponent<BoxCollider>();
+            base0.center = new Vector3(0f, 0.5f, 0f);
+            base0.size = new Vector3(0.9f, 1.05f, 0.9f);
+            var visual = clamp.AddComponent<DockClampArm>();
+            BuildUtil.Set(visual, "arm", arm);
+        }
+
+        private static void Terminal(Transform parent, string asset, Vector3 pos, float yaw, TerminalKind kind, string title, string flavor, string prompt, Color lampColor, Vector3 triggerCenter)
+        {
+            GameObject go = Place(asset, parent, pos, yaw, PropFlags);
+            if (go == null) return;
+            EnsureCollider(go);
+            var trigger = new GameObject("Interact") { layer = GameLayers.Interactable };
+            trigger.transform.SetParent(go.transform, false);
+            trigger.transform.localPosition = triggerCenter;
+            var box = trigger.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = kind == TerminalKind.Salvage ? new Vector3(3.1f, 1.4f, 1.2f) : new Vector3(1.4f, 1.6f, 1.2f);
+            Light lamp = PointLight(go.transform, "StatusLamp", go.transform.TransformPoint(triggerCenter + new Vector3(0f, 0.9f, 0.4f)), lampColor, 3.2f, 0.9f, LightmapBakeType.Realtime);
+            var terminal = go.AddComponent<StationTerminal>();
+            terminal.Configure(kind, title, "HADAL REST STATION", flavor, prompt, lamp);
+        }
+
+        // ------------------------------------------------------------------ clutter / storytelling
+
+        private static void BuildClutter(Transform parent)
+        {
+            void P(string name, Vector3 pos, float yaw, bool collide = true)
+            {
+                GameObject go = Place(Props + name + ".fbx", parent, pos, yaw, PropFlags);
+                if (collide) EnsureCollider(go);
+                if (go != null)
+                {
+                    foreach (MeshRenderer r in go.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
+                }
+            }
+
+            // Stern deck: salvage drop-off with today's haul (the test scrap spawns around it).
+            P("SM_Prop_ScrapPile", new Vector3(-9.2f, 0f, -17.4f), 20f);
+            P("SM_Prop_Crate_Wood", new Vector3(-11f, 0f, -18.6f), 5f);
+            P("SM_Prop_Crate_Wood", new Vector3(-11.1f, 0f, -17.3f), -12f);
+            P("SM_Prop_Crate_Metal", new Vector3(-6.4f, 0f, -18.8f), 0f);
+            P("SM_Prop_Barrel", new Vector3(-5.4f, 0f, -19.1f), 0f);
+            P("SM_Prop_Barrel", new Vector3(-4.7f, 0f, -18.7f), 40f);
+            P("SM_Prop_GasTank", new Vector3(4.6f, 0f, -19.3f), 0f);
+            P("SM_Prop_GasTank", new Vector3(5.2f, 0f, -19.3f), 0f);
+
+            // Port deck: lockers (one forced open from the inside), shelving, the break table.
+            P("SM_Prop_Locker", new Vector3(-11.6f, 0f, -5.6f), 90f);
+            P("SM_Prop_Locker", new Vector3(-11.6f, 0f, -4.9f), 90f);
+            P("SM_Prop_Locker_Forced", new Vector3(-11.6f, 0f, -4.2f), 90f);
+            P("SM_Prop_Shelf", new Vector3(-11.55f, 0f, 2.2f), 90f);
+            P("SM_Prop_Toolbox", new Vector3(-10.4f, 0.95f, -9.2f), 30f, false);
+            P("SM_Prop_Table", new Vector3(-8.2f, 0f, 11.2f), 10f);
+            P("SM_Prop_Chair", new Vector3(-8.9f, 0f, 11.6f), 110f);
+            P("SM_Prop_Chair", new Vector3(-7.4f, 0f, 10.6f), -70f);
+            P("SM_Prop_Mug", new Vector3(-8.0f, 0.78f, 11.3f), 0f, false);
+            P("SM_Prop_Mug", new Vector3(-8.5f, 0.78f, 11.0f), 200f, false);
+
+            // Starboard deck: crates waiting for the crane, bollards at the pool edge.
+            P("SM_Prop_Crate_Metal", new Vector3(6.6f, 0f, -14.2f), 12f);
+            P("SM_Prop_Crate_Metal", new Vector3(6.4f, 0f, -12.9f), -6f);
+            P("SM_Prop_Crate_Wood", new Vector3(6.8f, 0f, -11.6f), 3f);
+            P("SM_Prop_Barrel", new Vector3(7.2f, 0f, 3.5f), 0f);
+            P("SM_Prop_Barrel", new Vector3(6.6f, 0f, 4.1f), 70f);
+            P("SM_Prop_Bunk", new Vector3(7.4f, 0f, 10.5f), -90f);
+            foreach (float z in new[] { -12f, -2f, 9f })
+            {
+                P("SM_Prop_Bollard", new Vector3(-4.55f, 0f, z + 2.4f), 0f);
+                P("SM_Prop_Bollard", new Vector3(4.55f, 0f, z + 2.4f), 0f);
+            }
+
+            // Railings along the pool edge where nobody needs to board (bow and stern ends).
+            foreach (float x in new[] { -4f, 0f })
+            {
+                GameObject r1 = Place(Kit + "SM_Kit_Railing_4.fbx", parent, new Vector3(x, 0f, 12.15f), 0f, PropFlags);
+                GameObject r2 = Place(Kit + "SM_Kit_Railing_4.fbx", parent, new Vector3(x, 0f, -16.15f), 0f, PropFlags);
+                if (r1 != null) r1.name = "Railing_Bow";
+                if (r2 != null) r2.name = "Railing_Stern";
+            }
+        }
+
+        // ------------------------------------------------------------------ exterior
+
+        private static void BuildExterior(Transform parent)
+        {
+            Vector3[] legs =
+            {
+                new Vector3(-11f, -0.2f, -19f), new Vector3(7f, -0.2f, -19f), new Vector3(-11f, -0.2f, 15f), new Vector3(7f, -0.2f, 15f),
+                new Vector3(-11f, -0.2f, -2f), new Vector3(7f, -0.2f, -2f),
+            };
+            foreach (Vector3 p in legs)
+            {
+                GameObject leg = Place(Kit + "SM_Kit_ExteriorLeg.fbx", parent, p, 0f, PropFlags);
+                if (leg == null) continue;
+                var cap = leg.AddComponent<CapsuleCollider>();
+                cap.center = new Vector3(0f, -12f, 0f);
+                cap.height = 24f;
+                cap.radius = 0.75f;
+                foreach (MeshRenderer r in leg.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
+            }
+
+            // Floodlights under the station deck aimed at the seabed (realtime, no shadows), red beacons on the roof.
+            foreach (Vector3 p in new[] { new Vector3(-12.3f, -0.6f, -10f), new Vector3(8.3f, -0.6f, 6f), new Vector3(-2f, -0.6f, 16.3f), new Vector3(-2f, -0.6f, -20.3f) })
+            {
+                Place(Kit + "SM_Kit_Floodlight.fbx", parent, p, 0f, PropFlags);
+                Vector3 outward = new Vector3(p.x + 2f, 0f, p.z + 2f).normalized;
+                Light l = SpotLight(parent, "Light_Flood", p + Vector3.down * 0.5f, Quaternion.LookRotation(Vector3.down * 2f + outward).eulerAngles,
+                    new Color(1f, 0.88f, 0.7f), 34f, 70f, 7f, LightmapBakeType.Realtime);
+                l.shadows = LightShadows.None;
+            }
+
+            foreach (Vector3 p in new[] { new Vector3(-12f, 8.2f, -20f), new Vector3(8f, 8.2f, -20f), new Vector3(-12f, 8.2f, 16f), new Vector3(8f, 8.2f, 16f) })
+            {
+                Place(Kit + "SM_Kit_Beacon.fbx", parent, p, 0f, PropFlags);
+                PointLight(parent, "Light_Beacon", p + Vector3.up * 0.3f, new Color(1f, 0.15f, 0.08f), 9f, 2.5f, LightmapBakeType.Realtime);
+            }
+        }
+
+        // ------------------------------------------------------------------ gameplay markers
+
+        private static void BuildGameplay(Transform parent)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                var sp = new GameObject("PlayerSpawn_" + i);
+                sp.transform.SetParent(parent, false);
+                sp.transform.SetPositionAndRotation(new Vector3(-8.5f + (i % 2) * 1.2f, 0.02f, 1.2f + (i / 2) * 1.4f), Quaternion.Euler(0f, 90f, 0f));
+                SerializedObject so = new SerializedObject(sp.AddComponent<PlayerSpawnPoint>());
+                so.FindProperty("order").intValue = i;
+                so.ApplyModifiedPropertiesWithoutUndo();
+            }
+
+            // Test scrap around the drop-off pile on the stern deck.
+            var items = DataAssetBuilder.ScrapMeshes.Select(s => AssetDatabase.LoadAssetAtPath<ItemDefinition>($"{DataAssetBuilder.Root}/Items/{s.id}.asset")).ToArray();
+            Vector3[] spots =
+            {
+                new Vector3(-8.0f, 0.02f, -16.2f), new Vector3(-7.2f, 0.02f, -17.4f), new Vector3(-8.6f, 0.02f, -15.4f),
+                new Vector3(-10.2f, 0.02f, -15.8f), new Vector3(-7.6f, 0.02f, -18.6f), new Vector3(-9.6f, 0.02f, -14.8f),
+            };
+            int[] presets = { 42, 55, 96, 63, 0, 48 };
+            for (int i = 0; i < spots.Length && i < items.Length; i++)
+            {
+                var go = new GameObject("TestScrap_" + i);
+                go.transform.SetParent(parent, false);
+                go.transform.SetPositionAndRotation(spots[i], Quaternion.Euler(0f, i * 57f, 0f));
+                go.AddComponent<ScrapSpawnPoint>().Configure(items[i], presets[i]);
+            }
+
+            // Editor-only stand-in for the networked submarine so the dock isn't empty in the scene view.
+            var subModel = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabBuilder.SubModelPath);
+            if (subModel != null)
+            {
+                var preview = (GameObject)PrefabUtility.InstantiatePrefab(subModel, parent);
+                preview.name = "Sub_EditorPreview";
+                preview.tag = "EditorOnly";
+                preview.transform.SetPositionAndRotation(new Vector3(0f, 0.8f, 0f), Quaternion.identity);
+                preview.AddComponent<EditorPreviewOnly>();
+                foreach (MeshCollider mc in preview.GetComponentsInChildren<MeshCollider>(true)) mc.enabled = false;
+            }
+        }
+
+        // ------------------------------------------------------------------ open water
+
+        private static void BuildOpenWater(Transform parent)
+        {
+            // Seabed placeholder (Blender terrain replaces it): silt plane 24 m below the station.
+            var bed = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            bed.name = "Seabed";
+            bed.transform.SetParent(parent, false);
+            bed.transform.position = new Vector3(0f, -24.2f, 120f);
+            bed.transform.localScale = new Vector3(80f, 1f, 120f);
+            var silt = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Materials/M_Env_Silt.mat");
+            var mr = bed.GetComponent<MeshRenderer>();
+            if (silt != null) mr.sharedMaterial = silt;
+            mr.receiveGI = ReceiveGI.LightProbes;
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(bed, StaticEditorFlags.OccludeeStatic);
+
+            // Placeholder ruin markers for each destination.
+            var maps = new[] { "map_chapel", "map_foundry", "map_cathedral" };
+            Vector3[] spots = { new Vector3(30f, -60f, 420f), new Vector3(-520f, -170f, 780f), new Vector3(900f, -560f, 1850f) };
+            for (int i = 0; i < maps.Length; i++)
+            {
+                var map = AssetDatabase.LoadAssetAtPath<MapDefinition>($"{DataAssetBuilder.Root}/Maps/{maps[i]}.asset");
+                var root = new GameObject("RuinMarker_" + maps[i]);
+                root.transform.SetParent(parent, false);
+                root.transform.position = spots[i];
+                var visuals = new GameObject("Visuals");
+                visuals.transform.SetParent(root.transform, false);
+                Place(Kit + "SM_Kit_Pillar.fbx", visuals.transform, spots[i] + new Vector3(-3f, -4f, 1f), 20f, 0);
+                GameObject leaning = Place(Kit + "SM_Kit_Pillar.fbx", visuals.transform, spots[i] + new Vector3(2.5f, -4f, -1f), 0f, 0);
+                if (leaning != null) leaning.transform.rotation = Quaternion.Euler(0f, 40f, 24f);
+                Place(Kit + "SM_Kit_WallPorthole_4x4.fbx", visuals.transform, spots[i] + new Vector3(0f, -4f, 3f), 180f, 0);
+                Place(Kit + "SM_Kit_Beacon.fbx", visuals.transform, spots[i] + new Vector3(-3f, 0.05f, 1f), 0f, 0);
+                Light beacon = PointLight(visuals.transform, "Beacon", spots[i] + new Vector3(-3f, 0.6f, 1f), new Color(1f, 0.55f, 0.2f), 40f, 6f, LightmapBakeType.Realtime);
+                root.AddComponent<RuinMarker>().Configure(map, beacon, visuals);
+            }
+        }
+
+        // ------------------------------------------------------------------ lighting rig + systems
+
+        private static void BuildLighting(Transform parent)
+        {
+            var sunGo = new GameObject("Sun");
+            sunGo.transform.SetParent(parent, false);
+            sunGo.transform.rotation = Quaternion.Euler(72f, 28f, 0f);
+            sun = sunGo.AddComponent<Light>();
+            sun.type = LightType.Directional;
+            sun.color = new Color(0.72f, 0.92f, 1f);
+            sun.intensity = 0.4f;
+            sun.shadows = LightShadows.None;
+            sun.lightmapBakeType = LightmapBakeType.Realtime;
+            sunGo.AddComponent<UniversalAdditionalLightData>();
+            sun.cookie = AssetDatabase.LoadAssetAtPath<Texture>("Assets/Art/Textures/FX/Caustics/T_FX_Caustics_00.png");
+            RenderSettings.sun = sun;
+        }
+
+        private static void BuildSystems(Transform parent)
+        {
+            // Networking
+            var netGo = new GameObject("NetworkManager");
+            netGo.transform.SetParent(parent, false);
+            var transport = netGo.AddComponent<UnityTransport>();
+            transport.SetConnectionData("127.0.0.1", 7777, "0.0.0.0");
+            var nm = netGo.AddComponent<NetworkManager>();
+            nm.NetworkConfig = new NetworkConfig
+            {
+                NetworkTransport = transport,
+                PlayerPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabBuilder.PlayerPath),
+                TickRate = 30,
+                ConnectionApproval = false,
+                EnableSceneManagement = true,
+                ForceSamePrefabs = true,
+            };
+            nm.NetworkConfig.Prefabs.NetworkPrefabsLists.Add(AssetDatabase.LoadAssetAtPath<NetworkPrefabsList>(PrefabBuilder.PrefabListPath));
+
+            var bootGo = new GameObject("SessionBootstrap");
+            bootGo.transform.SetParent(parent, false);
+            var boot = bootGo.AddComponent<SessionBootstrap>();
+            BuildUtil.Set(boot, "networkManager", nm);
+            var sessionPrefab = AssetDatabase.LoadAssetAtPath<GameObject>(PrefabBuilder.SessionPath);
+            BuildUtil.Set(boot, "sessionPrefab", sessionPrefab != null ? sessionPrefab.GetComponent<GameSession>() : null);
+
+            // Water + look
+            var waterGo = new GameObject("WaterWorld");
+            waterGo.transform.SetParent(parent, false);
+            var water = waterGo.AddComponent<WaterWorld>();
+            BuildUtil.Set(water, "profile", AssetDatabase.LoadAssetAtPath<WaterEnvironmentProfile>(DataAssetBuilder.Root + "/WaterProfile_Default.asset"));
+
+            Volume Vol(string name, VolumeProfile profile, float priority, float weight)
+            {
+                var go = new GameObject(name);
+                go.transform.SetParent(parent, false);
+                var v = go.AddComponent<Volume>();
+                v.isGlobal = true;
+                v.priority = priority;
+                v.weight = weight;
+                v.sharedProfile = profile;
+                return v;
+            }
+
+            Vol("Volume_Base", LookBuilder.Base, 0f, 1f);
+            Volume surface = Vol("Volume_Surface", LookBuilder.Surface, 1f, 0f);
+            Volume shallow = Vol("Volume_Shallow", LookBuilder.Shallow, 2f, 0f);
+            Volume deep = Vol("Volume_Deep", LookBuilder.Deep, 3f, 0f);
+            Volume abyss = Vol("Volume_Abyss", LookBuilder.Abyss, 4f, 0f);
+            Volume interior = Vol("Volume_Interior", LookBuilder.Interior, 10f, 1f);
+            var envGo = new GameObject("UnderwaterEnvironment");
+            envGo.transform.SetParent(parent, false);
+            envGo.AddComponent<UnderwaterEnvironment>().Configure(sun, interior, new[] { surface, shallow, deep, abyss });
+
+            var caustics = envGo.AddComponent<CausticsAnimator>();
+            Texture[] frames = AssetDatabase.FindAssets("T_FX_Caustics_ t:Texture2D", new[] { "Assets/Art/Textures/FX/Caustics" })
+                .Select(AssetDatabase.GUIDToAssetPath).OrderBy(p => p).Select(AssetDatabase.LoadAssetAtPath<Texture>).ToArray();
+            var cookieLights = new List<Light> { sun };
+            cookieLights.AddRange(poolLights);
+            caustics.Configure(cookieLights.ToArray(), frames);
+
+            BuildMarineSnow(parent);
+
+            // Audio, UI, input
+            var audioGo = new GameObject("AudioDirector");
+            audioGo.transform.SetParent(parent, false);
+            var director = audioGo.AddComponent<AudioDirector>();
+            AudioAssets.Wire(director);
+
+            var uiGo = new GameObject("GameUI");
+            uiGo.transform.SetParent(parent, false);
+            var doc = uiGo.AddComponent<UIDocument>();
+            doc.panelSettings = AssetDatabase.LoadAssetAtPath<PanelSettings>(PrefabBuilder.PanelSettingsPath);
+            var ui = uiGo.AddComponent<GameUI>();
+            BuildUtil.Set(ui, "styleSheet", AssetDatabase.LoadAssetAtPath<StyleSheet>("Assets/UI/SubGame.uss"));
+
+            var es = new GameObject("EventSystem");
+            es.transform.SetParent(parent, false);
+            es.AddComponent<EventSystem>();
+            es.AddComponent<InputSystemUIInputModule>();
+
+            // Water surfaces
+            WaterSurfaces.Place(parent.parent != null ? parent.parent : parent);
+
+            // Scene render settings
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(0.09f, 0.085f, 0.08f);
+            RenderSettings.fogDensity = 0.012f;
+            RenderSettings.ambientMode = AmbientMode.Flat;
+            RenderSettings.ambientLight = new Color(0.16f, 0.14f, 0.12f);
+            RenderSettings.skybox = null;
+            RenderSettings.defaultReflectionMode = DefaultReflectionMode.Custom;
+        }
+
+        private static void BuildMarineSnow(Transform parent)
+        {
+            var go = new GameObject("MarineSnow");
+            go.transform.SetParent(parent, false);
+            var ps = go.AddComponent<ParticleSystem>();
+            ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(6f, 11f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(0.01f, 0.08f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.012f, 0.045f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(0.8f, 0.9f, 0.88f, 0.35f), new Color(0.9f, 0.95f, 0.9f, 0.8f));
+            main.gravityModifier = 0.0015f;
+            main.maxParticles = 1800;
+            var emission = ps.emission;
+            emission.rateOverTime = 0f;
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(26f, 16f, 26f);
+            var noise = ps.noise;
+            noise.enabled = true;
+            noise.strength = 0.06f;
+            noise.frequency = 0.25f;
+            noise.scrollSpeed = 0.05f;
+            noise.quality = ParticleSystemNoiseQuality.Low;
+            var col = ps.colorOverLifetime;
+            col.enabled = true;
+            var fade = new Gradient();
+            fade.SetKeys(new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f) },
+                new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(1f, 0.2f), new GradientAlphaKey(1f, 0.8f), new GradientAlphaKey(0f, 1f) });
+            col.color = fade;
+            var r = go.GetComponent<ParticleSystemRenderer>();
+            r.renderMode = ParticleSystemRenderMode.Billboard;
+            r.sharedMaterial = LookBuilder.MarineSnow;
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.maxParticleSize = 0.02f;
+            go.AddComponent<MarineSnow>();
+        }
+
+        private static void ConfigureLightingSettings()
+        {
+            const string path = "Assets/Scenes/RestStation_Start_Lighting.lighting";
+            var settings = AssetDatabase.LoadAssetAtPath<LightingSettings>(path);
+            if (settings == null)
+            {
+                settings = new LightingSettings { name = "RestStation_Start_Lighting" };
+                AssetDatabase.CreateAsset(settings, path);
+            }
+
+            settings.bakedGI = true;
+            settings.realtimeGI = false;
+            settings.lightmapper = LightingSettings.Lightmapper.ProgressiveGPU;
+            settings.lightmapResolution = 8f;
+            settings.lightmapPadding = 4;
+            settings.lightmapMaxSize = 1024;
+            settings.directSampleCount = 32;
+            settings.indirectSampleCount = 256;
+            settings.environmentSampleCount = 64;
+            settings.maxBounces = 2;
+            settings.mixedBakeMode = MixedLightingMode.IndirectOnly;
+            settings.directionalityMode = LightmapsMode.NonDirectional;
+            settings.lightmapCompression = LightmapCompression.NormalQuality;
+            settings.ao = true;
+            settings.aoMaxDistance = 1.2f;
+            settings.filteringMode = LightingSettings.FilterMode.Auto;
+            EditorUtility.SetDirty(settings);
+            Lightmapping.lightingSettings = settings;
+        }
+
+        private static void AddToBuildSettings()
+        {
+            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
+            scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
+            EditorBuildSettings.scenes = scenes.ToArray();
+        }
+    }
+}

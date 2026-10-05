@@ -1,0 +1,549 @@
+using System.Collections.Generic;
+using SubGame.Core;
+using Unity.Netcode;
+using Unity.Netcode.Components;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+using UnityEngine.UIElements;
+
+namespace SubGame.EditorTools
+{
+    /// <summary>
+    /// Builds the runtime prefabs from the generated art: the player diver, the Explorer submarine (a variant of the
+    /// imported FBX, so re-exporting the model flows through), scrap pickups, the GameSession, the network prefab list
+    /// and the UI panel settings.
+    /// </summary>
+    public static class PrefabBuilder
+    {
+        public const string Folder = "Assets/Prefabs";
+        public const string PlayerPath = Folder + "/Player/Player_Diver.prefab";
+        public const string SubPath = Folder + "/Submarine/Sub_Explorer.prefab";
+        public const string SessionPath = Folder + "/Systems/GameSession.prefab";
+        public const string ItemsFolder = Folder + "/Items";
+        public const string PrefabListPath = "Assets/Settings/Network/SubGameNetworkPrefabs.asset";
+        public const string PanelSettingsPath = "Assets/UI/SubGamePanelSettings.asset";
+        public const string SubModelPath = "Assets/Art/Submarine/Explorer/SM_Sub_Explorer.fbx";
+        public const string InputPath = "Assets/Settings/Input/SubGameControls.inputactions";
+
+        public static void BuildAll()
+        {
+            Dictionary<string, GameObject> scrap = BuildScrap();
+            DataAssetBuilder.LinkPrefabs(scrap);
+            GameObject player = BuildPlayer();
+            GameObject sub = BuildSubmarine();
+            GameObject session = BuildSession(sub, scrap.Count > 0 ? scrap[DataAssetBuilder.ScrapMeshes[0].id] : null);
+            BuildPrefabList(player, sub, session, scrap.Values);
+            BuildPanelSettings();
+            AssetDatabase.SaveAssets();
+        }
+
+        // ------------------------------------------------------------------ player
+
+        private static GameObject BuildPlayer()
+        {
+            BuildUtil.EnsureFolder(Folder + "/Player");
+            var model = BuildUtil.Load<GameObject>(DiverImportSetup.ModelPath);
+            var controller = BuildUtil.Load<RuntimeAnimatorController>(AnimatorBuilder.ControllerPath);
+            var material = BuildUtil.Load<Material>(DiverImportSetup.MaterialPath);
+            var actions = BuildUtil.Load<InputActionAsset>(InputPath);
+
+            var root = new GameObject("Player_Diver") { layer = GameLayers.Player };
+            var no = root.AddComponent<NetworkObject>();
+            no.AutoObjectParentSync = true;
+            no.AllowOwnerToParent = true;
+            no.SyncOwnerTransformWhenParented = false;
+            no.DontDestroyWithOwner = false;
+
+            var nt = root.AddComponent<NetworkTransform>();
+            nt.AuthorityMode = NetworkTransform.AuthorityModes.Owner;
+            nt.SyncRotAngleX = false;
+            nt.SyncRotAngleZ = false;
+            nt.SyncScaleX = nt.SyncScaleY = nt.SyncScaleZ = false;
+            nt.SwitchTransformSpaceWhenParented = true;
+            nt.Interpolate = true;
+
+            var cc = root.AddComponent<CharacterController>();
+            cc.height = 1.9f;
+            cc.radius = 0.38f;
+            cc.center = new Vector3(0f, 0.95f, 0f);
+            cc.stepOffset = 0.35f;
+            cc.slopeLimit = 50f;
+            cc.skinWidth = 0.04f;
+            cc.minMoveDistance = 0f;
+
+            var input = root.AddComponent<DiverInput>();
+            BuildUtil.Set(input, "actions", actions);
+            input.enabled = false;
+            root.AddComponent<PlayerInventory>();
+            var anim = root.AddComponent<DiverAnimator>();
+            var interactor = root.AddComponent<DiverInteractor>();
+            interactor.enabled = false;
+            var diver = root.AddComponent<DiverController>();
+
+            var body = (GameObject)PrefabUtility.InstantiatePrefab(model);
+            body.name = "Model";
+            body.transform.SetParent(root.transform, false);
+            BuildUtil.SetLayerRecursive(body, GameLayers.Player);
+            var animator = body.GetComponent<Animator>();
+            animator.runtimeAnimatorController = controller;
+            animator.applyRootMotion = false;
+            animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            foreach (SkinnedMeshRenderer smr in body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                smr.sharedMaterial = material;
+                smr.updateWhenOffscreen = false;
+                smr.skinnedMotionVectors = false;
+            }
+
+            var pivot = new GameObject("CameraPivot");
+            pivot.transform.SetParent(root.transform, false);
+            pivot.transform.localPosition = new Vector3(0f, 1.72f, 0.06f);
+
+            var camGo = new GameObject("PlayerCamera") { tag = "MainCamera" };
+            camGo.transform.SetParent(pivot.transform, false);
+            var cam = camGo.AddComponent<Camera>();
+            cam.nearClipPlane = 0.05f;
+            cam.farClipPlane = 450f;
+            cam.fieldOfView = 72f;
+            cam.enabled = false;
+            var urp = camGo.AddComponent<UniversalAdditionalCameraData>();
+            urp.renderPostProcessing = true;
+            urp.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+            urp.renderShadows = true;
+            var listener = camGo.AddComponent<AudioListener>();
+            listener.enabled = false;
+            var rig = camGo.AddComponent<CameraRig>();
+            rig.enabled = false;
+            camGo.AddComponent<CameraQuality>();
+
+            var lampGo = new GameObject("HelmetLamp");
+            lampGo.transform.SetParent(pivot.transform, false);
+            lampGo.transform.localPosition = new Vector3(0.12f, 0.12f, 0.1f);
+            var lamp = lampGo.AddComponent<Light>();
+            lamp.type = LightType.Spot;
+            lamp.range = 14f;
+            lamp.spotAngle = 62f;
+            lamp.innerSpotAngle = 30f;
+            lamp.color = new Color(1f, 0.9f, 0.75f);
+            lamp.intensity = 6f;
+            lamp.shadows = LightShadows.None;
+            lamp.lightmapBakeType = LightmapBakeType.Realtime;
+            var helmet = lampGo.AddComponent<HelmetLamp>();
+            BuildUtil.Set(helmet, "diver", diver);
+
+            BuildUtil.Set(diver, "cameraPivot", pivot.transform);
+            BuildUtil.Set(diver, "playerCamera", cam);
+            BuildUtil.Set(diver, "audioListener", listener);
+            BuildUtil.Set(diver, "cameraRig", rig);
+            BuildUtil.Set(diver, "diverAnimator", anim);
+            BuildUtil.Set(diver, "interactor", interactor);
+            BuildUtil.Set(anim, "animator", animator);
+            BuildUtil.Set(anim, "controller", diver);
+
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PlayerPath);
+            Object.DestroyImmediate(root);
+            BuildUtil.Log("prefab: " + PlayerPath);
+            return prefab;
+        }
+
+        // ------------------------------------------------------------------ scrap
+
+        private static Dictionary<string, GameObject> BuildScrap()
+        {
+            BuildUtil.EnsureFolder(ItemsFolder);
+            var result = new Dictionary<string, GameObject>();
+            foreach ((string id, string mesh) in DataAssetBuilder.ScrapMeshes)
+            {
+                var model = BuildUtil.Load<GameObject>($"Assets/Art/Props/{mesh}.fbx");
+                var item = BuildUtil.Load<ItemDefinition>($"{DataAssetBuilder.Root}/Items/{id}.asset");
+                if (model == null || item == null) continue;
+
+                var root = new GameObject(mesh.Replace("SM_Scrap_", "Scrap_")) { layer = GameLayers.Interactable };
+                var visual = (GameObject)PrefabUtility.InstantiatePrefab(model);
+                visual.transform.SetParent(root.transform, false);
+                BuildUtil.SetLayerRecursive(visual, 0);
+                Bounds b = RendererBounds(visual);
+                var box = root.AddComponent<BoxCollider>();
+                box.isTrigger = true;
+                box.center = b.center;
+                box.size = Vector3.Max(b.size + Vector3.one * 0.12f, Vector3.one * 0.3f);
+                root.AddComponent<NetworkObject>();
+                var pickup = root.AddComponent<ScrapPickup>();
+                BuildUtil.Set(pickup, "item", item);
+                foreach (Renderer r in visual.GetComponentsInChildren<Renderer>())
+                {
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                    r.staticShadowCaster = false;
+                }
+
+                string path = $"{ItemsFolder}/{root.name}.prefab";
+                GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, path);
+                Object.DestroyImmediate(root);
+                result[id] = prefab;
+            }
+
+            BuildUtil.Log($"prefabs: {result.Count} scrap pickups");
+            return result;
+        }
+
+        private static Bounds RendererBounds(GameObject go)
+        {
+            Renderer[] rs = go.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) return new Bounds(Vector3.up * 0.15f, Vector3.one * 0.3f);
+            Bounds b = rs[0].bounds;
+            for (int i = 1; i < rs.Length; i++) b.Encapsulate(rs[i].bounds);
+            b.center -= go.transform.position;
+            return b;
+        }
+
+        // ------------------------------------------------------------------ submarine
+
+        private static GameObject BuildSubmarine()
+        {
+            BuildUtil.EnsureFolder(Folder + "/Submarine");
+            var model = BuildUtil.Load<GameObject>(SubModelPath);
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(model);
+            inst.name = "Sub_Explorer";
+            Transform root = inst.transform;
+            BuildUtil.SetLayerRecursive(inst, GameLayers.Submarine);
+
+            // Physics body (kinematic until the clamps release; the motor configures mass and inertia).
+            var body = inst.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            body.interpolation = RigidbodyInterpolation.Interpolate;
+            var hullMat = BuildPhysicsMaterial();
+            AddCapsule(inst, new Vector3(0f, 0f, -0.33f), 2.5f, 22.55f, hullMat);
+            AddCapsule(inst, new Vector3(-2.35f, -1.55f, -0.75f), 0.6f, 11.7f, hullMat);
+            AddCapsule(inst, new Vector3(2.35f, -1.55f, -0.75f), 0.6f, 11.7f, hullMat);
+            var sail = inst.AddComponent<BoxCollider>();
+            sail.center = new Vector3(0f, 3.4f, 3.35f);
+            sail.size = new Vector3(1.5f, 2.5f, 3.7f);
+            sail.sharedMaterial = hullMat;
+
+            var no = inst.AddComponent<NetworkObject>();
+            no.AutoObjectParentSync = true;
+            var nt = inst.AddComponent<NetworkTransform>();
+            nt.AuthorityMode = NetworkTransform.AuthorityModes.Server;
+            nt.SyncScaleX = nt.SyncScaleY = nt.SyncScaleZ = false;
+            nt.UseQuaternionSynchronization = true;
+            nt.Interpolate = true;
+
+            var motor = inst.AddComponent<SubmarineMotor>();
+            var interior = inst.AddComponent<SubmarineInterior>();
+            var vessel = inst.AddComponent<SubmarineVessel>();
+            var culling = inst.AddComponent<InteriorCulling>();
+            var lights = inst.AddComponent<SubLights>();
+            var audio = inst.AddComponent<SubAudio>();
+            var instruments = inst.AddComponent<SubInstruments>();
+            var surfaces = inst.AddComponent<SubControlSurfaces>();
+            surfaces.Configure(BuildUtil.Require(root, "Propeller"), BuildUtil.Require(root, "BowPlanes"), BuildUtil.Require(root, "Rudder"));
+
+            // Interior collision sources stay disabled on the hull (non-convex on a dynamic body); the proxy clones them.
+            var collision = new List<Collider>();
+            foreach (MeshCollider mc in inst.GetComponentsInChildren<MeshCollider>(true))
+            {
+                if (!mc.name.EndsWith("_COL")) continue;
+                mc.enabled = false;
+                collision.Add(mc);
+            }
+
+            // Doors
+            Transform hatchT = BuildUtil.Require(root, "Hatch_Outer");
+            BoxCollider hatchBox = BuildUtil.FitBox(hatchT.gameObject);
+            var hatch = hatchT.gameObject.AddComponent<SubDoor>();
+            ConfigureDoor(hatch, SubDoor.Motion.Rotate, Vector3.forward, -100f, 1.4f, "Open the hatch", "Close the hatch", true, false, SfxId.HatchOpen, SfxId.HatchClose);
+
+            Transform airlockT = BuildUtil.Require(root, "Door_AirlockInner");
+            BoxCollider airlockBox = BuildUtil.FitBox(airlockT.gameObject);
+            var airlock = airlockT.gameObject.AddComponent<SubDoor>();
+            ConfigureDoor(airlock, SubDoor.Motion.Slide, Vector3.forward, 1.5f, 1.1f, "Open the airlock door", "Close the airlock door", false, true, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
+
+            Transform engineT = BuildUtil.Require(root, "Door_Engine");
+            BoxCollider engineBox = BuildUtil.FitBox(engineT.gameObject);
+            var engineDoor = engineT.gameObject.AddComponent<SubDoor>();
+            ConfigureDoor(engineDoor, SubDoor.Motion.Rotate, Vector3.up, -95f, 1.2f, "Open the engine room", "Close the engine room", false, false, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
+
+            // Levers and switches
+            AddLever(root, "Lever_Throttle", SubLever.Kind.Throttle, -28f, 28f, false);
+            AddLever(root, "Lever_Ballast", SubLever.Kind.Ballast, -28f, 28f, false);
+            BoxCollider clampsBox = AddLever(root, "Lever_Clamps", SubLever.Kind.Clamps, -35f, 25f, true);
+            BoxCollider lightsBox = AddLever(root, "Switch_Lights", SubLever.Kind.Lights, -30f, 30f, true);
+
+            // Seat and cargo hold
+            Transform seatT = BuildUtil.Require(root, "Seat_Pilot");
+            seatT.gameObject.layer = GameLayers.Submarine;
+            var seatBox = seatT.gameObject.AddComponent<BoxCollider>();
+            seatBox.isTrigger = true;
+            seatBox.center = new Vector3(0f, 0.05f, -0.05f);
+            seatBox.size = new Vector3(0.66f, 0.75f, 0.66f);
+            seatT.gameObject.AddComponent<PilotSeat>();
+
+            Transform holdT = BuildUtil.Require(root, "Anchor_CargoHold");
+            var holdBox = holdT.gameObject.AddComponent<BoxCollider>();
+            holdBox.isTrigger = true;
+            holdBox.center = new Vector3(0f, 0.12f, 0f);
+            holdBox.size = new Vector3(1.3f, 0.4f, 1.3f);
+            holdT.gameObject.AddComponent<CargoHold>();
+
+            interior.Configure(collision,
+                new List<Collider> { hatchBox, airlockBox, engineBox },
+                new List<Collider> { hatchBox, airlockBox, engineBox, clampsBox, lightsBox, seatBox, holdBox },
+                new List<EntryZone> { new EntryZone { door = hatch } },
+                new Vector3(0.8f, -0.8f, 1.6f));
+            BuildUtil.Set(vessel, "outerHatch", hatch);
+            BuildUtil.Set(vessel, "interior", interior);
+
+            // Lights
+            Texture cookie = BuildUtil.Load<Texture>("Assets/Art/Textures/FX/T_FX_HeadlightCookie.png");
+            Light headL = Spot(root, "Light_Head_L", 32f, 58f, 22f, new Color(1f, 0.93f, 0.8f), LightShadows.Soft, cookie);
+            Light headR = Spot(root, "Light_Head_R", 32f, 58f, 22f, new Color(1f, 0.93f, 0.8f), LightShadows.Soft, cookie);
+            Light search = Spot(root, "Light_Spot", 40f, 26f, 12f, new Color(1f, 0.96f, 0.88f), LightShadows.None, cookie);
+            var warm = new Color(1f, 0.78f, 0.52f);
+            var interiorLights = new List<Light>
+            {
+                Point(root, "Light_Cockpit", 4.5f, 1.4f, warm),
+                Point(root, "Light_Crew_A", 4f, 1.2f, warm),
+                Point(root, "Light_Crew_B", 4f, 1.2f, warm),
+                Point(root, "Light_Mid", 4.5f, 1.3f, warm),
+                Point(root, "Light_Airlock", 3.2f, 1.1f, new Color(0.85f, 0.9f, 1f)),
+                Point(root, "Light_Cargo_A", 4.5f, 1.1f, warm),
+                Point(root, "Light_Cargo_B", 4.5f, 1.1f, warm),
+                Point(root, "Light_Instruments", 1.6f, 0.5f, new Color(0.6f, 1f, 0.85f)),
+            };
+            Light flicker = Point(root, "Light_Engine", 4.8f, 1.5f, warm);
+            flicker.shadows = LightShadows.Hard;
+            flicker.shadowStrength = 0.8f;
+            interiorLights.Add(flicker);
+            var red = new Color(1f, 0.12f, 0.06f);
+            Light emA = Point(root, "Light_Emergency_Mid", 5f, 2.2f, red);
+            Light emB = Point(root, "Light_Emergency_Engine", 5f, 2.2f, red);
+            emA.enabled = false;
+            emB.enabled = false;
+            var lensRenderers = new List<Renderer>();
+            foreach (string n in new[] { "Exterior_LOD0", "Exterior_LOD1", "Exterior_LOD2", "Spotlight" })
+            {
+                Transform t = BuildUtil.FindDeep(root, n);
+                if (t != null && t.GetComponent<Renderer>() != null) lensRenderers.Add(t.GetComponent<Renderer>());
+            }
+
+            lights.Configure(new[] { headL, headR }, search, lensRenderers.ToArray(),
+                BuildUtil.Load<Material>("Assets/Art/Materials/M_Sub_HeadlightLens.mat"),
+                BuildUtil.Load<Material>("Assets/Art/Materials/M_Sub_HeadlightLens_Off.mat"),
+                interiorLights.ToArray(), new[] { emA, emB }, flicker);
+
+            // Interior culling
+            var interiorRenderers = new List<Renderer>();
+            foreach (Transform child in root)
+            {
+                string n = child.name;
+                if (n.StartsWith("Int_") || n.StartsWith("Door_") || n.StartsWith("Needle_") || n.StartsWith("Lever_") || n == "Switch_Lights" || n == "Screen_Sonar")
+                    interiorRenderers.AddRange(child.GetComponentsInChildren<Renderer>(true));
+            }
+
+            var cullLights = new List<Light>(interiorLights) { emA, emB };
+            culling.Configure(interior, interiorRenderers.ToArray(), cullLights.ToArray());
+
+            // Instruments
+            SetGauge(instruments, "depth", BuildUtil.FindDeep(root, "Needle_Depth"));
+            SetGauge(instruments, "fuel", BuildUtil.FindDeep(root, "Needle_Fuel"));
+            SetGauge(instruments, "hull", BuildUtil.FindDeep(root, "Needle_Hull"));
+            SetGauge(instruments, "speed", BuildUtil.FindDeep(root, "Needle_Speed"));
+            Transform sonar = BuildUtil.FindDeep(root, "Screen_Sonar");
+            if (sonar != null) BuildUtil.Set(instruments, "sonarScreen", sonar.GetComponent<Renderer>());
+
+            // Audio loops
+            Transform engineAnchor = BuildUtil.Require(root, "Anchor_EngineAudio");
+            Transform propAnchor = BuildUtil.Require(root, "Anchor_PropAudio");
+            BuildUtil.Set(audio, "engineLoop", Loop(engineAnchor, "EngineLoop", 3f, 30f));
+            BuildUtil.Set(audio, "humLoop", Loop(BuildUtil.Require(root, "Light_Mid"), "HumLoop", 1.5f, 12f));
+            BuildUtil.Set(audio, "propLoop", Loop(propAnchor, "PropLoop", 4f, 70f));
+            BuildUtil.Set(audio, "flowLoop", Loop(root, "FlowLoop", 4f, 50f));
+            BuildUtil.Set(audio, "dripAnchor", BuildUtil.Require(root, "Anchor_Drip"));
+            AudioAssets.WireSubmarineLoops(inst);
+
+            // Static flags off: everything here moves.
+            foreach (Transform t in inst.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, 0);
+            foreach (Renderer r in inst.GetComponentsInChildren<Renderer>(true))
+            {
+                bool inside = interiorRenderers.Contains(r);
+                r.shadowCastingMode = inside ? ShadowCastingMode.Off : ShadowCastingMode.On;
+                r.lightProbeUsage = LightProbeUsage.BlendProbes;
+                r.reflectionProbeUsage = ReflectionProbeUsage.BlendProbes;
+            }
+
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(inst, SubPath);
+            Object.DestroyImmediate(inst);
+            BuildUtil.Log($"prefab: {SubPath} (collision {collision.Count}, interior renderers {interiorRenderers.Count}, lights {cullLights.Count + 3})");
+            return prefab;
+        }
+
+        private static PhysicsMaterial BuildPhysicsMaterial()
+        {
+            const string path = "Assets/Settings/Physics/PM_SubHull.physicMaterial";
+            var mat = AssetDatabase.LoadAssetAtPath<PhysicsMaterial>(path);
+            if (mat == null)
+            {
+                BuildUtil.EnsureFolder("Assets/Settings/Physics");
+                mat = new PhysicsMaterial("PM_SubHull");
+                AssetDatabase.CreateAsset(mat, path);
+            }
+
+            mat.dynamicFriction = 0.15f;
+            mat.staticFriction = 0.2f;
+            mat.bounciness = 0.05f;
+            mat.frictionCombine = PhysicsMaterialCombine.Minimum;
+            mat.bounceCombine = PhysicsMaterialCombine.Minimum;
+            EditorUtility.SetDirty(mat);
+            return mat;
+        }
+
+        private static void AddCapsule(GameObject go, Vector3 center, float radius, float height, PhysicsMaterial mat)
+        {
+            var c = go.AddComponent<CapsuleCollider>();
+            c.direction = 2;
+            c.center = center;
+            c.radius = radius;
+            c.height = height;
+            c.sharedMaterial = mat;
+        }
+
+        private static void ConfigureDoor(SubDoor door, SubDoor.Motion motion, Vector3 axis, float amount, float duration, string openPrompt, string closePrompt,
+            bool requiresDocked, bool startOpen, SfxId openSound, SfxId closeSound)
+        {
+            var so = new SerializedObject(door);
+            so.FindProperty("motion").enumValueIndex = (int)motion;
+            so.FindProperty("axis").vector3Value = axis;
+            so.FindProperty("openAmount").floatValue = amount;
+            so.FindProperty("duration").floatValue = duration;
+            so.FindProperty("openPrompt").stringValue = openPrompt;
+            so.FindProperty("closePrompt").stringValue = closePrompt;
+            so.FindProperty("requiresDocked").boolValue = requiresDocked;
+            so.FindProperty("startOpen").boolValue = startOpen;
+            so.FindProperty("openSound").intValue = (int)openSound;
+            so.FindProperty("closeSound").intValue = (int)closeSound;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        private static BoxCollider AddLever(Transform root, string name, SubLever.Kind kind, float min, float max, bool interactive)
+        {
+            Transform t = BuildUtil.Require(root, name);
+            if (t == null) return null;
+            var lever = t.gameObject.AddComponent<SubLever>();
+            var so = new SerializedObject(lever);
+            so.FindProperty("kind").enumValueIndex = (int)kind;
+            so.FindProperty("minAngle").floatValue = min;
+            so.FindProperty("maxAngle").floatValue = max;
+            so.ApplyModifiedPropertiesWithoutUndo();
+            if (!interactive) return null;
+            BoxCollider box = BuildUtil.FitBox(t.gameObject, 0.05f, 0.16f);
+            box.isTrigger = true;
+            return box;
+        }
+
+        private static Light Spot(Transform root, string anchor, float range, float angle, float inner, Color color, LightShadows shadows, Texture cookie)
+        {
+            Transform t = BuildUtil.Require(root, anchor);
+            var l = t.gameObject.AddComponent<Light>();
+            l.type = LightType.Spot;
+            l.range = range;
+            l.spotAngle = angle;
+            l.innerSpotAngle = inner;
+            l.color = color;
+            l.intensity = 0f;
+            l.enabled = false;
+            l.shadows = shadows;
+            l.shadowStrength = 0.9f;
+            l.cookie = cookie;
+            l.lightmapBakeType = LightmapBakeType.Realtime;
+            var data = t.gameObject.AddComponent<UniversalAdditionalLightData>();
+            data.usePipelineSettings = true;
+            return l;
+        }
+
+        private static Light Point(Transform root, string anchor, float range, float intensity, Color color)
+        {
+            Transform t = BuildUtil.Require(root, anchor);
+            var l = t.gameObject.AddComponent<Light>();
+            l.type = LightType.Point;
+            l.range = range;
+            l.intensity = intensity;
+            l.color = color;
+            l.shadows = LightShadows.None;
+            l.lightmapBakeType = LightmapBakeType.Realtime;
+            t.gameObject.AddComponent<UniversalAdditionalLightData>();
+            return l;
+        }
+
+        private static AudioSource Loop(Transform parent, string name, float minDistance, float maxDistance)
+        {
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            var src = go.AddComponent<AudioSource>();
+            src.loop = true;
+            src.playOnAwake = false;
+            src.spatialBlend = 1f;
+            src.minDistance = minDistance;
+            src.maxDistance = maxDistance;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            src.dopplerLevel = 0f;
+            src.volume = 0f;
+            return src;
+        }
+
+        private static void SetGauge(SubInstruments instruments, string field, Transform needle)
+        {
+            if (needle == null) return;
+            var so = new SerializedObject(instruments);
+            so.FindProperty(field + ".needle").objectReferenceValue = needle;
+            so.ApplyModifiedPropertiesWithoutUndo();
+        }
+
+        // ------------------------------------------------------------------ session, prefab list, UI
+
+        private static GameObject BuildSession(GameObject sub, GameObject genericScrap)
+        {
+            BuildUtil.EnsureFolder(Folder + "/Systems");
+            var root = new GameObject("GameSession");
+            var no = root.AddComponent<NetworkObject>();
+            no.DontDestroyWithOwner = true;
+            var session = root.AddComponent<GameSession>();
+            BuildUtil.Set(session, "config", BuildUtil.Load<GameConfig>(DataAssetBuilder.ConfigPath));
+            BuildUtil.Set(session, "submarinePrefab", sub);
+            BuildUtil.Set(session, "genericScrapPrefab", genericScrap);
+            GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, SessionPath);
+            Object.DestroyImmediate(root);
+            return prefab;
+        }
+
+        private static void BuildPrefabList(GameObject player, GameObject sub, GameObject session, IEnumerable<GameObject> scrap)
+        {
+            var list = BuildUtil.LoadOrCreate<NetworkPrefabsList>(PrefabListPath);
+            var so = new SerializedObject(list);
+            SerializedProperty entries = so.FindProperty("List");
+            entries.ClearArray();
+            so.ApplyModifiedPropertiesWithoutUndo();
+            list.Add(new NetworkPrefab { Prefab = player });
+            list.Add(new NetworkPrefab { Prefab = sub });
+            list.Add(new NetworkPrefab { Prefab = session });
+            foreach (GameObject s in scrap) list.Add(new NetworkPrefab { Prefab = s });
+            EditorUtility.SetDirty(list);
+            BuildUtil.Log($"network prefabs: {list.PrefabList.Count}");
+        }
+
+        private static void BuildPanelSettings()
+        {
+            var panel = BuildUtil.LoadOrCreate<PanelSettings>(PanelSettingsPath);
+            panel.themeStyleSheet = BuildUtil.Load<ThemeStyleSheet>("Assets/UI/SubGameTheme.tss");
+            panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
+            panel.referenceResolution = new Vector2Int(1920, 1080);
+            panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
+            panel.match = 0.5f;
+            panel.sortingOrder = 10;
+            EditorUtility.SetDirty(panel);
+        }
+    }
+}

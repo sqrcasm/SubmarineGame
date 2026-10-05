@@ -1,0 +1,228 @@
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+using UnityEngine.Rendering.Universal;
+
+namespace SubGame.EditorTools
+{
+    /// <summary>
+    /// Post-processing volume profiles for the depth bands and interiors, plus the FX materials the scene needs
+    /// (marine snow, water surfaces until the Shader Graph versions replace them).
+    /// </summary>
+    public static class LookBuilder
+    {
+        public const string VolumeFolder = "Assets/Settings/Volumes";
+        public const string FxFolder = "Assets/Art/Materials/FX";
+
+        public static VolumeProfile Base, Interior, Surface, Shallow, Deep, Abyss;
+
+        public static void Build()
+        {
+            BuildUtil.EnsureFolder(VolumeFolder);
+            BuildUtil.EnsureFolder(FxFolder);
+
+            Base = Profile("VP_Base", p =>
+            {
+                var tm = p.Add<Tonemapping>(true);
+                tm.mode.value = TonemappingMode.ACES;
+            });
+
+            Interior = Profile("VP_Interior", p =>
+            {
+                Color(p, 0.25f, 14f, -6f, new Color(1f, 0.95f, 0.88f));
+                Bloom(p, 0.95f, 0.55f, 0.7f, new Color(1f, 0.85f, 0.7f));
+                Vignette(p, 0.28f, new Color(0.04f, 0.02f, 0.01f));
+                Balance(p, 6f, 2f);
+                Lgg(p, new Vector4(1f, 0.98f, 0.96f, -0.01f), new Vector4(1f, 1f, 1f, 0f), new Vector4(1f, 0.97f, 0.93f, 0f));
+                Grain(p, 0.12f);
+                Chroma(p, 0.02f);
+            });
+
+            Surface = Profile("VP_Surface", p =>
+            {
+                Color(p, 0.35f, 6f, -4f, new Color(0.86f, 1f, 1f));
+                Bloom(p, 0.9f, 0.5f, 0.75f, new Color(0.75f, 1f, 0.95f));
+                Vignette(p, 0.22f, new Color(0f, 0.04f, 0.05f));
+                Balance(p, -12f, -4f);
+                Lgg(p, new Vector4(0.92f, 1f, 1f, 0f), new Vector4(0.95f, 1f, 1f, 0f), new Vector4(0.9f, 1f, 1f, 0f));
+                Grain(p, 0.08f);
+                Chroma(p, 0.03f);
+            });
+
+            Shallow = Profile("VP_Shallow", p =>
+            {
+                Color(p, 0.3f, 10f, -14f, new Color(0.78f, 1f, 0.97f));
+                Bloom(p, 0.85f, 0.65f, 0.75f, new Color(0.7f, 1f, 0.92f));
+                Vignette(p, 0.3f, new Color(0f, 0.03f, 0.04f));
+                Balance(p, -20f, -6f);
+                Lgg(p, new Vector4(0.9f, 1f, 1f, -0.005f), new Vector4(0.92f, 1f, 1f, 0f), new Vector4(0.85f, 1f, 0.98f, 0f));
+                Grain(p, 0.12f);
+                Chroma(p, 0.05f);
+            });
+
+            Deep = Profile("VP_Deep", p =>
+            {
+                Color(p, 0.15f, 18f, -24f, new Color(0.72f, 0.9f, 1f));
+                Bloom(p, 0.8f, 0.85f, 0.8f, new Color(0.65f, 0.9f, 1f));
+                Vignette(p, 0.4f, new Color(0f, 0.01f, 0.02f));
+                Balance(p, -28f, 0f);
+                Lgg(p, new Vector4(0.9f, 0.97f, 1.05f, -0.01f), new Vector4(0.9f, 0.98f, 1.05f, 0f), new Vector4(0.85f, 0.95f, 1f, 0f));
+                Grain(p, 0.18f);
+                Chroma(p, 0.08f);
+            });
+
+            Abyss = Profile("VP_Abyss", p =>
+            {
+                Color(p, 0.05f, 24f, -35f, new Color(0.7f, 0.82f, 1f));
+                Bloom(p, 0.75f, 1.05f, 0.85f, new Color(0.6f, 0.85f, 1f));
+                Vignette(p, 0.5f, new Color(0f, 0f, 0.01f));
+                Balance(p, -35f, 4f);
+                Lgg(p, new Vector4(0.88f, 0.93f, 1.05f, -0.015f), new Vector4(0.88f, 0.95f, 1.05f, 0f), new Vector4(0.8f, 0.9f, 1f, 0f));
+                Grain(p, 0.28f);
+                Chroma(p, 0.12f);
+            });
+
+            BuildFxMaterials();
+            AssetDatabase.SaveAssets();
+            BuildUtil.Log("look: volume profiles + fx materials");
+        }
+
+        private static VolumeProfile Profile(string name, System.Action<VolumeProfile> setup)
+        {
+            string path = $"{VolumeFolder}/{name}.asset";
+            var profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(path);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                AssetDatabase.CreateAsset(profile, path);
+            }
+            else
+            {
+                foreach (VolumeComponent c in profile.components.ToArray())
+                {
+                    profile.components.Remove(c);
+                    Object.DestroyImmediate(c, true);
+                }
+            }
+
+            setup(profile);
+            foreach (VolumeComponent c in profile.components)
+            {
+                c.name = c.GetType().Name;
+                c.hideFlags = HideFlags.HideInInspector | HideFlags.HideInHierarchy;
+                if (!AssetDatabase.IsSubAsset(c)) AssetDatabase.AddObjectToAsset(c, profile);
+            }
+
+            EditorUtility.SetDirty(profile);
+            return profile;
+        }
+
+        private static void Color(VolumeProfile p, float exposure, float contrast, float saturation, Color filter)
+        {
+            var c = p.Add<ColorAdjustments>(true);
+            c.postExposure.value = exposure;
+            c.contrast.value = contrast;
+            c.saturation.value = saturation;
+            c.colorFilter.value = filter;
+            c.hueShift.value = 0f;
+        }
+
+        private static void Bloom(VolumeProfile p, float threshold, float intensity, float scatter, Color tint)
+        {
+            var b = p.Add<Bloom>(true);
+            b.threshold.value = threshold;
+            b.intensity.value = intensity;
+            b.scatter.value = scatter;
+            b.tint.value = tint;
+            b.highQualityFiltering.value = false;
+            b.clamp.value = 30f;
+        }
+
+        private static void Vignette(VolumeProfile p, float intensity, Color color)
+        {
+            var v = p.Add<Vignette>(true);
+            v.intensity.value = intensity;
+            v.color.value = color;
+            v.smoothness.value = 0.45f;
+            v.rounded.value = false;
+        }
+
+        private static void Balance(VolumeProfile p, float temperature, float tint)
+        {
+            var w = p.Add<WhiteBalance>(true);
+            w.temperature.value = temperature;
+            w.tint.value = tint;
+        }
+
+        private static void Lgg(VolumeProfile p, Vector4 lift, Vector4 gamma, Vector4 gain)
+        {
+            var l = p.Add<LiftGammaGain>(true);
+            l.lift.value = lift;
+            l.gamma.value = gamma;
+            l.gain.value = gain;
+        }
+
+        private static void Grain(VolumeProfile p, float intensity)
+        {
+            var g = p.Add<FilmGrain>(true);
+            g.type.value = FilmGrainLookup.Thin1;
+            g.intensity.value = intensity;
+            g.response.value = 0.8f;
+        }
+
+        private static void Chroma(VolumeProfile p, float intensity)
+        {
+            var c = p.Add<ChromaticAberration>(true);
+            c.intensity.value = intensity;
+        }
+
+        // ------------------------------------------------------------------ FX materials
+
+        public static Material MarineSnow { get; private set; }
+
+        private static void BuildFxMaterials()
+        {
+            Shader particles = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            MarineSnow = Mat($"{FxFolder}/M_FX_MarineSnow.mat", particles, m =>
+            {
+                m.SetTexture("_BaseMap", BuildUtil.Load<Texture>("Assets/Art/Textures/FX/T_FX_SoftDot.png"));
+                m.SetColor("_BaseColor", new Color(0.75f, 0.85f, 0.82f, 0.55f));
+                SetTransparent(m, additive: false);
+                m.SetFloat("_SoftParticlesEnabled", 0f);
+            });
+        }
+
+        public static Material Mat(string path, Shader shader, System.Action<Material> setup)
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+            if (m == null)
+            {
+                m = new Material(shader);
+                AssetDatabase.CreateAsset(m, path);
+            }
+            else if (m.shader != shader)
+            {
+                m.shader = shader;
+            }
+
+            setup(m);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        public static void SetTransparent(Material m, bool additive)
+        {
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", additive ? 2f : 0f);
+            m.SetFloat("_ZWrite", 0f);
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.renderQueue = (int)RenderQueue.Transparent;
+            m.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", additive ? (float)BlendMode.One : (float)BlendMode.OneMinusSrcAlpha);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            if (additive) m.EnableKeyword("_BLENDMODE_ADD");
+            else m.DisableKeyword("_BLENDMODE_ADD");
+        }
+    }
+}

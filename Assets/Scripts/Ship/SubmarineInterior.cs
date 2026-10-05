@@ -19,8 +19,8 @@ namespace SubGame
         public static readonly List<SubmarineInterior> All = new List<SubmarineInterior>();
         private static int nextSlot;
 
-        [Tooltip("Parent of the imported Col_*_COL MeshColliders (static interior collision).")]
-        [SerializeField] private Transform collisionRoot;
+        [Tooltip("The imported Col_*_COL MeshColliders (static interior collision). Kept disabled on the sub itself.")]
+        [SerializeField] private List<Collider> collisionSources = new List<Collider>();
         [Tooltip("Sub-local box of walkable interior space. Leaving it through an open hatch hands the character back to the world.")]
         [SerializeField] private Vector3 boundsCenter = new Vector3(0f, 0.78f, 0.15f);
         [SerializeField] private Vector3 boundsSize = new Vector3(4.5f, 3.3f, 19.2f);
@@ -70,9 +70,9 @@ namespace SubGame
             if (proxyRoot != null) Destroy(proxyRoot.gameObject);
         }
 
-        public void Configure(Transform collision, List<Collider> blockers, List<Collider> interactables, List<EntryZone> zones, Vector3 spawnLocal)
+        public void Configure(List<Collider> collision, List<Collider> blockers, List<Collider> interactables, List<EntryZone> zones, Vector3 spawnLocal)
         {
-            collisionRoot = collision;
+            collisionSources = collision;
             mirroredBlockers = blockers;
             mirroredInteractables = interactables;
             entryZones = zones;
@@ -84,18 +84,13 @@ namespace SubGame
             proxyRoot = new GameObject(name + "_InteriorProxy").transform;
             proxyRoot.SetPositionAndRotation(proxyBase + Vector3.right * (nextSlot++ * 150f), Quaternion.identity);
 
-            if (collisionRoot != null)
+            foreach (Collider source in collisionSources)
             {
-                foreach (MeshCollider source in collisionRoot.GetComponentsInChildren<MeshCollider>(true))
-                {
-                    var go = new GameObject(source.name) { layer = GameLayers.InteriorProxy };
-                    go.transform.SetParent(proxyRoot, false);
-                    ApplyLocalPose(source.transform, go.transform);
-                    var copy = go.AddComponent<MeshCollider>();
-                    copy.sharedMesh = source.sharedMesh;
-                    // The original is non-convex and lives on a dynamic rigidbody: it must never be active there.
-                    source.enabled = false;
-                }
+                if (source == null) continue;
+                // Static copy; the original is non-convex and lives on a dynamic rigidbody, so it must never be active there.
+                Collider copy = Mirror(source, GameLayers.InteriorProxy, false);
+                copy.name = source.name;
+                source.enabled = false;
             }
 
             foreach (Collider c in mirroredBlockers)
@@ -110,6 +105,8 @@ namespace SubGame
                 var link = m.gameObject.AddComponent<ProxyLink>();
                 link.Target = c.GetComponentInParent<IInteractable>() as Component;
                 mirrors.Add(new KeyValuePair<Collider, Collider>(c, m));
+                // Interaction-only colliders are useless (and cost compound updates) on the moving hull itself.
+                if (!mirroredBlockers.Contains(c)) c.enabled = false;
             }
         }
 
