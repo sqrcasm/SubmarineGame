@@ -1,0 +1,86 @@
+using UnityEngine;
+
+namespace SubGame
+{
+    /// <summary>
+    /// Owner-only look-at interaction. In the world it raycasts the physics scene; aboard a submarine it raycasts the
+    /// sub's static interior proxy (see <see cref="SubmarineInterior"/>), so levers and doors work while the sub moves.
+    /// Also handles dropping carried scrap.
+    /// </summary>
+    [RequireComponent(typeof(DiverController))]
+    public class DiverInteractor : MonoBehaviour
+    {
+        [SerializeField] private float reach = 2.3f;
+        [SerializeField] private float seatedReach = 1.9f;
+
+        private DiverController diver;
+        private IInteractable target;
+        private Component targetComponent;
+        private string prompt;
+
+        public bool HasTarget => target != null && prompt != null;
+        public string Prompt => prompt;
+        public Component TargetComponent => targetComponent;
+
+        private void Awake()
+        {
+            diver = GetComponent<DiverController>();
+        }
+
+        private void OnDisable()
+        {
+            target = null;
+            targetComponent = null;
+            prompt = null;
+        }
+
+        private void Update()
+        {
+            if (!diver.IsSpawned || !diver.IsOwner || diver.IsDead)
+            {
+                target = null;
+                prompt = null;
+                return;
+            }
+
+            FindTarget();
+            if (UIState.InputBlocked) return;
+
+            DiverInput input = diver.Controls;
+            if (target != null && prompt != null && input.InteractPressed)
+            {
+                target.Interact(diver);
+            }
+            else if (input.DropPressed && diver.Inventory != null && diver.Inventory.Count > 0)
+            {
+                diver.Inventory.RequestDrop();
+            }
+        }
+
+        private void FindTarget()
+        {
+            Transform cam = diver.CameraTransform;
+            float distance = diver.IsSeated ? seatedReach : reach;
+            target = null;
+            targetComponent = null;
+            prompt = null;
+
+            SubmarineInterior interior = diver.CurrentInterior;
+            if (interior != null)
+            {
+                if (interior.RaycastInteractable(cam.position, cam.forward, distance, out IInteractable hit, out Component comp))
+                {
+                    target = hit;
+                    targetComponent = comp;
+                }
+            }
+            else if (Physics.Raycast(cam.position, cam.forward, out RaycastHit hitInfo, distance, GameLayers.InteractMask, QueryTriggerInteraction.Collide))
+            {
+                target = hitInfo.collider.GetComponentInParent<IInteractable>();
+                targetComponent = target as Component;
+            }
+
+            if (target != null) prompt = target.GetPrompt(diver);
+        }
+    }
+}

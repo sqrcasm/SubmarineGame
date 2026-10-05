@@ -1,0 +1,445 @@
+using System;
+using System.Collections.Generic;
+using SubGame.Core;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace SubGame
+{
+    /// <summary>
+    /// The crew's run. The server owns the authoritative <see cref="ExpeditionState"/> (loaded from / saved to disk) and
+    /// runs every transaction through <see cref="EconomyService"/>; clients request transactions by RPC and receive a
+    /// JSON snapshot of the state after each change. Also spawns the world's networked objects (submarine, test scrap).
+    /// </summary>
+    [DefaultExecutionOrder(-100)]
+    public class GameSession : NetworkBehaviour, ISessionProbe
+    {
+        public static GameSession Instance { get; private set; }
+        public static GameConfig ActiveConfig => Instance != null ? Instance.config : null;
+        public static System.Random Random { get; } = new System.Random();
+
+        /// <summary>When set before the session spawns (tests), it never loads or writes save files.</summary>
+        public static bool DisablePersistence { get; set; }
+
+        /// <summary>Raised on every peer whenever the state (money, upgrades, cargo, selection) changes.</summary>
+        public static event Action StateChanged;
+
+        /// <summary>Raised on the requesting peer when one of its transactions completes.</summary>
+        public static event Action<TransactionResult> TransactionCompleted;
+
+        [SerializeField] private GameConfig config;
+        [SerializeField] private bool persist = true;
+        [SerializeField] private string saveSlot = SaveSystem.DefaultSlot;
+        [SerializeField] private GameObject submarinePrefab;
+        [SerializeField] private GameObject genericScrapPrefab;
+        [SerializeField] private float stowReach = 4f;
+
+        private ExpeditionState state;
+        private EconomyService economy;
+        private EconomyService quotes;
+        private SaveSystem saves;
+        private SubmarineStats stats;
+        private readonly List<ScrapRecord> scrapScratch = new List<ScrapRecord>();
+        private readonly List<CarriedItem> carriedScratch = new List<CarriedItem>();
+
+        public GameConfig Config => config;
+        public ExpeditionState State => state;
+        public SubmarineStats Stats => stats;
+        public EconomyService Quotes => quotes;
+        public bool IsReady => state != null;
+        public int Money => state != null ? state.money : 0;
+
+        public DifficultyDefinition Difficulty
+        {
+            get
+            {
+                if (state == null || config == null) return null;
+                return config.FindDifficulty(state.difficultyId) ?? config.DefaultDifficulty;
+            }
+        }
+
+        public MapDefinition SelectedMap => state != null && config != null ? config.FindMap(state.selectedMapId) : null;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Instance = null;
+            StateChanged = null;
+            TransactionCompleted = null;
+        }
+
+        public string FormatMoney(int amount) => config != null ? config.FormatMoney(amount) : "$" + amount;
+
+        // ------------------------------------------------------------------ lifecycle
+
+        public override void OnNetworkSpawn()
+        {
+            Instance = this;
+            if (IsServer)
+            {
+                bool usePersistence = persist && !DisablePersistence;
+                saves = new SaveSystem(usePersistence ? (ISaveStorage)new FileSaveStorage() : new MemorySaveStorage());
+                if (!usePersistence || !saves.TryLoad(out state, saveSlot) || state == null) state = ExpeditionState.CreateNew(config);
+                if (config != null && config.FindMap(state.selectedMapId) == null && config.DefaultMap != null) state.selectedMapId = config.DefaultMap.Id;
+                economy = new EconomyService(config, state);
+                quotes = economy;
+                NetworkManager.OnClientConnectedCallback += OnClientConnected;
+                ServerSpawnWorld();
+                Save();
+                RaiseChanged();
+            }
+            else
+            {
+                RequestSnapshotRpc();
+            }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            if (IsServer)
+            {
+                Save();
+                if (NetworkManager != null) NetworkManager.OnClientConnectedCallback -= OnClientConnected;
+            }
+
+            if (Instance == this) Instance = null;
+        }
+
+        private void OnApplicationQuit()
+        {
+            if (IsServer) Save();
+        }
+
+        private void OnClientConnected(ulong clientId)
+        {
+            if (clientId != NetworkManager.ServerClientId) SnapshotRpc(JsonUtility.ToJson(state), RpcTarget.Single(clientId, RpcTargetUse.Temp));
+        }
+
+        private void ServerSpawnWorld()
+        {
+            if (SubmarineVessel.Main == null && submarinePrefab != null)
+            {
+                DockingPort dock = DockingPort.FindNearest(Vector3.zero, float.MaxValue);
+                Vector3 pos = dock != null ? dock.DockedPosition : Vector3.zero;
+                Quaternion rot = dock != null ? dock.DockedRotation : Quaternion.identity;
+                GameObject sub = Instantiate(submarinePrefab, pos, rot);
+                sub.GetComponent<NetworkObject>().Spawn(true);
+            }
+
+            List<ScrapSpawnPoint> points = ScrapSpawnPoint.All;
+            for (int i = 0; i < points.Count; i++)
+            {
+                ScrapSpawnPoint p = points[i];
+                if (p == null || p.Item == null) continue;
+                int index = config.IndexOfItem(p.Item);
+                int value = p.PresetValue > 0 ? p.PresetValue : p.Item.RollValue(Random);
+                ServerSpawnScrap(new CarriedItem(index, value), p.transform.position, p.transform.rotation);
+            }
+        }
+
+        public void ServerSpawnScrap(CarriedItem item, Vector3 position, Quaternion rotation)
+        {
+            if (!IsServer) return;
+            ItemDefinition def = item.ItemIndex >= 0 && item.ItemIndex < config.Items.Count ? config.Items[item.ItemIndex] : null;
+            GameObject prefab = def != null && def.WorldPrefab != null ? def.WorldPrefab : genericScrapPrefab;
+            if (prefab == null) return;
+            GameObject go = Instantiate(prefab, position, rotation);
+            var pickup = go.GetComponent<ScrapPickup>();
+            if (pickup != null) pickup.ServerInit(item.ItemIndex, item.Value);
+            go.GetComponent<NetworkObject>().Spawn(true);
+        }
+
+        // ------------------------------------------------------------------ state replication
+
+        private void Save()
+        {
+            if (saves != null && state != null) saves.Save(state, saveSlot);
+        }
+
+        private void RaiseChanged()
+        {
+            stats = config != null ? SubmarineStats.Compute(config.SubmarineStats, state, config) : default;
+            StateChanged?.Invoke();
+        }
+
+        private void ServerCommit()
+        {
+            Save();
+            RaiseChanged();
+            SnapshotRpc(JsonUtility.ToJson(state), RpcTarget.NotServer);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void RequestSnapshotRpc(RpcParams rpcParams = default)
+        {
+            if (state != null) SnapshotRpc(JsonUtility.ToJson(state), RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+        }
+
+        [Rpc(SendTo.SpecifiedInParams)]
+        private void SnapshotRpc(string json, RpcParams rpcParams)
+        {
+            if (IsServer) return;
+            state = JsonUtility.FromJson<ExpeditionState>(json);
+            quotes = new EconomyService(config, state);
+            RaiseChanged();
+        }
+
+        private void Reply(ulong clientId, in TransactionResult result, SfxId successSound)
+        {
+            ResultRpc((int)result.Status, result.MoneyDelta, result.Amount, result.Message ?? string.Empty, (int)successSound,
+                RpcTarget.Single(clientId, RpcTargetUse.Temp));
+        }
+
+        [Rpc(SendTo.SpecifiedInParams)]
+        private void ResultRpc(int status, int moneyDelta, float amount, string message, int successSound, RpcParams rpcParams)
+        {
+            var result = new TransactionResult((TransactionStatus)status, moneyDelta, amount, message);
+            AudioDirector.PlayUI(result.Success ? (SfxId)successSound : SfxId.UiDeny);
+            if (!string.IsNullOrEmpty(message)) Toast.Show(message, result.Success ? 3f : 4f);
+            TransactionCompleted?.Invoke(result);
+        }
+
+        private void Complete(in TransactionResult result, ulong clientId, SfxId successSound)
+        {
+            if (result.Success) ServerCommit();
+            Reply(clientId, result, successSound);
+        }
+
+        private bool SubDocked()
+        {
+            SubmarineVessel sub = SubmarineVessel.Main;
+            return sub != null && sub.IsDocked;
+        }
+
+        private static TransactionResult Fail(TransactionStatus status, string message) => TransactionResult.Fail(status, message);
+
+        // ------------------------------------------------------------------ transactions (any peer → server)
+
+        public void RequestBuyFuel(float liters) => BuyFuelRpc(liters);
+        public void RequestRepair() => RepairRpc();
+        public void RequestBuyUpgrade(UpgradeDefinition upgrade) => UpgradeRpc(config.IndexOfUpgrade(upgrade));
+        public void RequestBuySupply(ItemDefinition item) => SupplyRpc(config.IndexOfItem(item));
+        public void RequestSellCarried() => SellCarriedRpc();
+        public void RequestSellHold() => SellHoldRpc();
+        public void RequestStowCargo() => StowRpc();
+        public void RequestTakeCargo() => TakeRpc();
+        public void RequestSelectMap(MapDefinition map) => SelectMapRpc(IndexOf(config.Maps, map));
+        public void RequestSetDifficulty(DifficultyDefinition difficulty) => DifficultyRpc(IndexOf(config.Difficulties, difficulty));
+        public void RequestResetSave() => ResetRpc();
+
+        private static int IndexOf<T>(IReadOnlyList<T> list, T item) where T : class
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                if (list[i] == item) return i;
+            }
+
+            return -1;
+        }
+
+        [Rpc(SendTo.Server)]
+        private void BuyFuelRpc(float liters, RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (!SubDocked())
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "Dock the submarine to take on fuel."), SfxId.None);
+                return;
+            }
+
+            Complete(economy.BuyFuel(liters), sender, SfxId.FuelPump);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void RepairRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (!SubDocked())
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "Dock the submarine to patch the hull."), SfxId.None);
+                return;
+            }
+
+            Complete(economy.RepairHull(), sender, SfxId.Repair);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void UpgradeRpc(int index, RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (index < 0 || index >= config.Upgrades.Count)
+            {
+                Reply(sender, Fail(TransactionStatus.Invalid, "Unknown upgrade."), SfxId.None);
+                return;
+            }
+
+            if (!SubDocked())
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "Upgrades are fitted in the dock."), SfxId.None);
+                return;
+            }
+
+            Complete(economy.BuyUpgrade(config.Upgrades[index]), sender, SfxId.UpgradeInstall);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SupplyRpc(int index, RpcParams rpcParams = default)
+        {
+            ItemDefinition item = index >= 0 && index < config.Items.Count ? config.Items[index] : null;
+            Complete(economy.BuySupply(item), rpcParams.Receive.SenderClientId, SfxId.UiBuy);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SellCarriedRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (!DiverController.TryGet(sender, out DiverController diver) || diver.Inventory == null) return;
+            carriedScratch.Clear();
+            diver.Inventory.ServerTakeAll(carriedScratch);
+            scrapScratch.Clear();
+            for (int i = 0; i < carriedScratch.Count; i++)
+            {
+                CarriedItem c = carriedScratch[i];
+                string id = c.ItemIndex >= 0 && c.ItemIndex < config.Items.Count ? config.Items[c.ItemIndex].Id : "scrap";
+                scrapScratch.Add(new ScrapRecord(id, c.Value));
+            }
+
+            Complete(economy.SellScrap(scrapScratch), sender, SfxId.UiSell);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SellHoldRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (!SubDocked())
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "The cargo hold can only be unloaded in the dock."), SfxId.None);
+                return;
+            }
+
+            scrapScratch.Clear();
+            scrapScratch.AddRange(state.cargoHold);
+            TransactionResult result = economy.SellScrap(scrapScratch);
+            if (result.Success) state.cargoHold.Clear();
+            Complete(result, sender, SfxId.UiSell);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void StowRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (!DiverController.TryGet(sender, out DiverController diver) || diver.Inventory == null || !NearHold(diver)) return;
+            carriedScratch.Clear();
+            diver.Inventory.ServerTakeAll(carriedScratch);
+            if (carriedScratch.Count == 0) return;
+            for (int i = 0; i < carriedScratch.Count; i++)
+            {
+                CarriedItem c = carriedScratch[i];
+                string id = c.ItemIndex >= 0 && c.ItemIndex < config.Items.Count ? config.Items[c.ItemIndex].Id : "scrap";
+                state.cargoHold.Add(new ScrapRecord(id, c.Value));
+            }
+
+            ServerCommit();
+            Reply(sender, new TransactionResult(TransactionStatus.Ok, 0, carriedScratch.Count,
+                carriedScratch.Count == 1 ? "Stowed 1 item in the hold." : "Stowed " + carriedScratch.Count + " items in the hold."), SfxId.Drop);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void TakeRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (!DiverController.TryGet(sender, out DiverController diver) || diver.Inventory == null || !NearHold(diver)) return;
+            if (state.cargoHold.Count == 0 || diver.Inventory.IsFull) return;
+            ScrapRecord last = state.cargoHold[state.cargoHold.Count - 1];
+            ItemDefinition def = config.FindItem(last.itemId);
+            if (!diver.Inventory.ServerTryAdd(new CarriedItem(def != null ? config.IndexOfItem(def) : -1, last.value))) return;
+            state.cargoHold.RemoveAt(state.cargoHold.Count - 1);
+            ServerCommit();
+            Reply(sender, new TransactionResult(TransactionStatus.Ok, 0, 1, string.Empty), SfxId.PickUp);
+        }
+
+        private bool NearHold(DiverController diver)
+        {
+            CargoHold hold = SubmarineVessel.Main != null ? SubmarineVessel.Main.GetComponentInChildren<CargoHold>() : null;
+            if (hold == null) return true;
+            return (hold.transform.position - diver.transform.position).sqrMagnitude <= stowReach * stowReach;
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SelectMapRpc(int index, RpcParams rpcParams = default)
+        {
+            MapDefinition map = index >= 0 && index < config.Maps.Count ? config.Maps[index] : null;
+            Complete(economy.SelectMap(map), rpcParams.Receive.SenderClientId, SfxId.UiClick);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void DifficultyRpc(int index, RpcParams rpcParams = default)
+        {
+            DifficultyDefinition d = index >= 0 && index < config.Difficulties.Count ? config.Difficulties[index] : null;
+            Complete(economy.SetDifficulty(d), rpcParams.Receive.SenderClientId, SfxId.UiClick);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void ResetRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (sender != NetworkManager.ServerClientId) return;   // host only
+            if (!SubDocked())
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "Dock before starting over."), SfxId.None);
+                return;
+            }
+
+            state = ExpeditionState.CreateNew(config);
+            if (config.DefaultMap != null) state.selectedMapId = config.DefaultMap.Id;
+            economy = new EconomyService(config, state);
+            quotes = economy;
+            Complete(new TransactionResult(TransactionStatus.Ok, 0, 0f, "New expedition ledger opened."), sender, SfxId.Register);
+        }
+
+        // ------------------------------------------------------------------ expedition flow (server)
+
+        public void ServerBeginExpedition()
+        {
+            if (!IsServer) return;
+            state.expeditionStarted = true;
+            ServerCommit();
+        }
+
+        public void ServerEndExpedition()
+        {
+            if (!IsServer) return;
+            ServerCommit();
+        }
+
+        // ------------------------------------------------------------------ ISessionProbe
+
+        public ExpeditionState SnapshotState() => state?.Clone();
+
+        public TransactionResult DebugBuyFuel(float liters)
+        {
+            if (!IsServer) return Fail(TransactionStatus.Invalid, "Server only.");
+            TransactionResult r = economy.BuyFuel(liters);
+            if (r.Success) ServerCommit();
+            return r;
+        }
+
+        public TransactionResult DebugBuyUpgrade(string upgradeId)
+        {
+            if (!IsServer) return Fail(TransactionStatus.Invalid, "Server only.");
+            TransactionResult r = economy.BuyUpgrade(config.FindUpgrade(upgradeId));
+            if (r.Success) ServerCommit();
+            return r;
+        }
+
+        public TransactionResult DebugSellScrap(int count, int valueEach)
+        {
+            if (!IsServer) return Fail(TransactionStatus.Invalid, "Server only.");
+            scrapScratch.Clear();
+            for (int i = 0; i < count; i++) scrapScratch.Add(new ScrapRecord("test_scrap", valueEach));
+            TransactionResult r = economy.SellScrap(scrapScratch);
+            if (r.Success) ServerCommit();
+            return r;
+        }
+    }
+}
