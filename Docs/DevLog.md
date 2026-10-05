@@ -33,3 +33,21 @@ Running log of what was done, what was decided, and why. Newest entries at the b
   bridge's *first* compile was triggered with the **Visual Studio integration's UDP "Refresh" message** (port
   56000 + pid%1000 + 2), the same message VS sends on save. No window focus was stolen.
 - Verified: the bridge compiles with 0 errors, and commands round-trip in < 1 s while Unity is in the background.
+
+## 2026-10-05 — Core data & economy (SubGame.Core)
+
+- The editor was closed mid-session, so the workflow switched to **Unity batch mode** (`-batchmode -executeMethod`,
+  `-runTests`). It's faster and cleaner: ~12 s per no-recompile run, ~50 s with recompile. The AgentBridge stays for
+  whenever the editor is open.
+- `Assets/Scripts/Core` (asmdef `SubGame.Core`, no Assembly-CSharp dependency) holds:
+  - ScriptableObject definitions: `ItemDefinition`, `UpgradeDefinition` (tiers of `StatModifier`s),
+    `SubmarineStatsDefinition`, `DifficultyDefinition` (fuel cost, scrap value, monster aggression placeholder,
+    hull damage, upgrade cost), `MapDefinition`, `WaterEnvironmentProfile` (depth curves), and `GameConfig` (the root registry).
+  - `ExpeditionState`: a plain serializable run state (money, fuel, hull, upgrades, stores, cargo, difficulty, map)
+    that's save-ready via `SaveSystem` (atomic JSON writes, version field for migrations).
+  - `EconomyService`: every money rule (fuel with partial fills, scrap sale, supplies, upgrades, repairs, difficulty
+    lock after launch, map selection), pure C#, run by the server.
+  - `SubmarineStats` (base + owned-tier modifiers), `FuelModel`, `HullDamageModel`.
+  - Probe interfaces so PlayMode tests in an asmdef can drive scene objects in Assembly-CSharp.
+- **Design choice:** upgrade tiers *replace* rather than stack, so each tier row states its full effect.
+- **Tests:** 21 EditMode tests (economy, upgrades, fuel, impact damage, save round-trip, volume band crossfade). All pass.
