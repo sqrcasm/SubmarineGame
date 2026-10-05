@@ -55,6 +55,7 @@ namespace SubGame.EditorTools
                 yield return Lit("M_Kit_Paint" + c, null, 1f, null, $"Kit/T_Kit_Paint{c}_BC", "Kit/T_Kit_Paint_N", "Kit/T_Kit_Paint_MAS");
             yield return Lit("M_Env_Rock", "Environment/T_Env_Rock", 1.2f);
             yield return Lit("M_Env_Silt", "Environment/T_Env_Silt", 0.8f);
+            yield return Lit("M_Prop_Signs", "Props/T_Prop_Signs");
         }
 
         public static string BuildAll()
@@ -126,11 +127,17 @@ namespace SubGame.EditorTools
             black.SetFloat("_Smoothness", 0.3f);
             black.enableInstancing = true;
 
+            // Printed dials (build_gauges.py atlas). The face glows faintly like luminous paint, through the same map so
+            // the ink stays dark. The old flat cream with strong emission bloomed into blank white discs.
             Material face = GetOrCreate("M_Gauge_Face", lit);
-            face.SetColor("_BaseColor", new Color(0.82f, 0.76f, 0.62f));
-            face.SetFloat("_Smoothness", 0.55f);
+            Texture2D dials = LoadTex("Props/T_Gauge_Dials_BC");
+            face.SetTexture("_BaseMap", dials);
+            face.SetColor("_BaseColor", new Color(0.95f, 0.93f, 0.9f));
+            face.SetFloat("_Smoothness", 0.62f);
+            face.SetFloat("_Metallic", 0f);
             SetKeyword(face, "_EMISSION", true);
-            face.SetColor("_EmissionColor", new Color(0.35f, 0.25f, 0.12f) * 0.6f);
+            face.SetTexture("_EmissionMap", dials);
+            face.SetColor("_EmissionColor", new Color(0.2f, 0.14f, 0.07f));
             face.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             face.enableInstancing = true;
 

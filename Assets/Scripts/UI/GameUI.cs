@@ -43,6 +43,12 @@ namespace SubGame
             if (Instance == this) Instance = null;
         }
 
+        public void CloseAll()
+        {
+            if (terminal.IsOpen) terminal.Close();
+            if (pause.IsOpen) pause.Close();
+        }
+
         public void OpenTerminal(StationTerminal station)
         {
             if (pause.IsOpen) return;

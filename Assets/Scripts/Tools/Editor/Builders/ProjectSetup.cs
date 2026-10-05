@@ -146,7 +146,9 @@ namespace SubGame.EditorTools
                 pso.FindProperty("m_MSAA").intValue = t.Msaa;
                 pso.FindProperty("m_RenderScale").floatValue = t.RenderScale;
                 pso.FindProperty("m_UpscalingFilter").intValue = (int)t.Upscaler;
-                pso.FindProperty("m_MainLightShadowsSupported").boolValue = true;
+                // The sun never casts realtime shadows (by design only the headlights and one flicker bulb do), so main-light
+                // shadow support only added unused shader variants: off on every tier.
+                pso.FindProperty("m_MainLightShadowsSupported").boolValue = false;
                 pso.FindProperty("m_MainLightShadowmapResolution").intValue = t.MainShadowRes;
                 pso.FindProperty("m_AdditionalLightShadowsSupported").boolValue = true;   // headlights + one flicker bulb
                 pso.FindProperty("m_AdditionalLightsShadowmapResolution").intValue = t.AdditionalShadowRes;
@@ -162,9 +164,12 @@ namespace SubGame.EditorTools
                 pso.FindProperty("m_ProbeVolumeSHBands").intValue = 1;  // L1
                 pso.FindProperty("m_GPUResidentDrawerMode").intValue = t.ResidentDrawer ? 1 : 0;
                 pso.FindProperty("m_ColorGradingMode").intValue = 0;    // LDR grading (cheaper LUT)
-                pso.FindProperty("m_ReflectionProbeBlending").boolValue = t.Name != "Low";
+                // Same setting on every tier: a per-tier difference doubles the Lit variants in the build, and blending
+                // the hangar's two probes is cheap.
+                pso.FindProperty("m_ReflectionProbeBlending").boolValue = true;
                 pso.FindProperty("m_ReflectionProbeBoxProjection").boolValue = true;
-                pso.FindProperty("m_EnableLODCrossFade").boolValue = t.Name != "Low";
+                // No LODGroup uses cross-fade (the sub's LOD swaps happen inside the fog), so the keyword is not compiled.
+                pso.FindProperty("m_EnableLODCrossFade").boolValue = false;
                 pso.ApplyModifiedPropertiesWithoutUndo();
                 EditorUtility.SetDirty(pipeline);
                 pipelines[i] = pipeline;
@@ -187,6 +192,20 @@ namespace SubGame.EditorTools
             while (levels.arraySize < Tiers.Length + 1) levels.InsertArrayElementAtIndex(levels.arraySize - 1);
             // Move PC to the end.
             levels.MoveArrayElement(pcIndex, levels.arraySize - 1);
+            // The original PC level stays in the project but is left out of Windows builds: the game only offers
+            // Low/Medium/High, and shipping PC_RPAsset added its own feature set (legacy light probes, high soft
+            // shadows) to every Lit variant.
+            SerializedProperty excluded = levels.GetArrayElementAtIndex(levels.arraySize - 1).FindPropertyRelative("excludedTargetPlatforms");
+            if (excluded != null)
+            {
+                bool listed = false;
+                for (int i = 0; i < excluded.arraySize; i++) listed |= excluded.GetArrayElementAtIndex(i).stringValue == "Standalone";
+                if (!listed)
+                {
+                    excluded.InsertArrayElementAtIndex(excluded.arraySize);
+                    excluded.GetArrayElementAtIndex(excluded.arraySize - 1).stringValue = "Standalone";
+                }
+            }
             for (int i = 0; i < Tiers.Length; i++)
             {
                 Tier t = Tiers[i];

@@ -131,6 +131,19 @@ namespace SubGame.EditorTools
             }
         }
 
+        /// <summary>Raycasts the generated seabed straight down at (x, z).</summary>
+        private static bool Ground(Vector3 xz, out Vector3 point)
+        {
+            if (Physics.Raycast(new Vector3(xz.x, -3f, xz.z), Vector3.down, out RaycastHit hit, 400f, ~0, QueryTriggerInteraction.Ignore))
+            {
+                point = hit.point;
+                return true;
+            }
+
+            point = new Vector3(xz.x, -24.2f, xz.z);
+            return false;
+        }
+
         private static Light PointLight(Transform parent, string name, Vector3 pos, Color color, float range, float intensity, LightmapBakeType mode)
         {
             var go = new GameObject(name);
@@ -379,6 +392,18 @@ namespace SubGame.EditorTools
 
             Place(Props + "SM_Prop_Crane.fbx", services, new Vector3(-6f, 0f, -12f), 0f, PropFlags);
 
+            // Signage over every service point, the dock and the station nameplate (wall-mounted, faces into the hall).
+            Sign(services, "Station", new Vector3(-2f, 5.6f, -19.95f), 0f);
+            Sign(services, "Dock", new Vector3(-11.95f, 4.6f, 0.3f), 90f);
+            // Port-wall signs sit under the pipe bundle (y 3.1-3.7) and between the caged lamps (z = -12, -4, 4, 12).
+            Sign(services, "Salvage", new Vector3(-11.95f, 2.45f, 6.0f), 90f);
+            Sign(services, "Supplies", new Vector3(-11.95f, 2.55f, -1.5f), 90f);
+            Sign(services, "Workshop", new Vector3(-11.95f, 2.55f, -9.5f), 90f);
+            Sign(services, "Fuel", new Vector3(-11.95f, 2.6f, -6.8f), 90f);
+            Sign(services, "Expeditions", new Vector3(-6.5f, 3.3f, 15.95f), 180f);
+            Sign(services, "Hazard", new Vector3(7.95f, 1.5f, -6f), -90f);
+            Sign(services, "Hazard", new Vector3(7.95f, 1.5f, 6f), -90f);
+
             Terminal(services, Props + "SM_Prop_FuelPump.fbx", new Vector3(-4.75f, 0f, -4.2f), -90f, TerminalKind.FuelPump, "Fuel Pump No. 2",
                 "Diesel-electric blend, metered by the litre. Payment up front.", "Use the fuel pump", new Color(1f, 0.6f, 0.25f), new Vector3(0f, 1.0f, 0.1f));
             Terminal(services, Props + "SM_Prop_SalvageCounter.fbx", new Vector3(-9.6f, 0f, 6f), 90f, TerminalKind.Salvage, "Salvage Exchange",
@@ -389,6 +414,14 @@ namespace SubGame.EditorTools
                 "Refits, patches and questionable modifications. The submarine must be in the cradle.", "Use the workshop", new Color(1f, 0.7f, 0.35f), new Vector3(0f, 1.0f, 0.2f));
             Terminal(services, Props + "SM_Prop_ExpeditionBoard.fbx", new Vector3(-6.5f, 0f, 15.6f), 180f, TerminalKind.ExpeditionBoard, "Expedition Board",
                 "Charts of the shelf and the trench. Pick a ruin, mind the depth, plot the course.", "Study the expedition board", new Color(1f, 0.85f, 0.6f), new Vector3(0f, 1.1f, 0.75f));
+        }
+
+        private static GameObject Sign(Transform parent, string key, Vector3 pos, float yaw)
+        {
+            GameObject sign = Place(Props + "SM_Sign_" + key + ".fbx", parent, pos, yaw, PropFlags, null, "Sign_" + key);
+            if (sign == null) return null;
+            foreach (MeshRenderer r in sign.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
+            return sign;
         }
 
         private static void Clamp(Transform parent, Vector3 pos, float yaw)
@@ -566,18 +599,51 @@ namespace SubGame.EditorTools
 
         private static void BuildOpenWater(Transform parent)
         {
-            // Seabed placeholder (Blender terrain replaces it): silt plane 24 m below the station.
-            var bed = GameObject.CreatePrimitive(PrimitiveType.Plane);
-            bed.name = "Seabed";
-            bed.transform.SetParent(parent, false);
-            bed.transform.position = new Vector3(0f, -24.2f, 120f);
-            bed.transform.localScale = new Vector3(80f, 1f, 120f);
-            var silt = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Materials/M_Env_Silt.mat");
-            var mr = bed.GetComponent<MeshRenderer>();
-            if (silt != null) mr.sharedMaterial = silt;
-            mr.receiveGI = ReceiveGI.LightProbes;
-            mr.shadowCastingMode = ShadowCastingMode.Off;
-            GameObjectUtility.SetStaticEditorFlags(bed, StaticEditorFlags.OccludeeStatic);
+            // Seabed: chunked silt terrain from Blender (plateau under the station, slopes toward the ruins).
+            GameObject bed = Place("Assets/Art/Environment/SM_Env_Seabed.fbx", parent, Vector3.zero, 0f, StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic);
+            if (bed != null)
+            {
+                foreach (MeshFilter mf in bed.GetComponentsInChildren<MeshFilter>())
+                {
+                    mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+                    var r = mf.GetComponent<MeshRenderer>();
+                    r.receiveGI = ReceiveGI.LightProbes;
+                    r.shadowCastingMode = ShadowCastingMode.Off;
+                }
+            }
+
+            Physics.SyncTransforms();
+
+            // Occlusion culling only pays off in and around the hall. Bounding the view volume keeps the bake from gridding
+            // the whole square kilometre of seabed. Farther out, frustum culling and the fog do the job.
+            var occlusion = new GameObject("OcclusionArea_Station").AddComponent<OcclusionArea>();
+            occlusion.transform.SetParent(parent, false);
+            occlusion.center = new Vector3(-2f, -10f, -2f);
+            occlusion.size = new Vector3(90f, 50f, 100f);
+
+            // Boulders: deterministic scatter, kept off the station footprint and the departure lane.
+            Transform rocks = Child(parent, "Rocks");
+            var rockRng = new System.Random(31);
+            for (int i = 0; i < 170; i++)
+            {
+                float a = (float)(rockRng.NextDouble() * Mathf.PI * 2);
+                float rad = 25f + (float)System.Math.Pow(rockRng.NextDouble(), 0.7) * 240f;
+                var xz = new Vector2(Mathf.Cos(a) * rad, Mathf.Sin(a) * rad + 60f);
+                if (xz.x > -18f && xz.x < 14f && xz.y > -26f && xz.y < 22f) continue;   // station
+                if (Mathf.Abs(xz.x) < 10f && xz.y > 14f && xz.y < 140f) continue;       // departure lane
+                if (!Ground(new Vector3(xz.x, 0f, xz.y), out Vector3 ground)) continue;
+                float scale = rockRng.NextDouble() < 0.08 ? 4f + (float)rockRng.NextDouble() * 4f : 0.6f + (float)rockRng.NextDouble() * 2.4f;
+                GameObject rock = Place($"Assets/Art/Environment/SM_Env_Rock_{i % 5}.fbx", rocks, ground + Vector3.down * 0.15f * scale, (float)rockRng.NextDouble() * 360f,
+                    StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic, Vector3.one * scale);
+                if (rock == null) continue;
+                foreach (MeshFilter mf in rock.GetComponentsInChildren<MeshFilter>())
+                {
+                    if (scale > 1.5f) mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+                    var r = mf.GetComponent<MeshRenderer>();
+                    r.receiveGI = ReceiveGI.LightProbes;
+                    r.shadowCastingMode = scale > 3f ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                }
+            }
 
             // Fake god rays slanting down through the open water around the station.
             Transform raysRoot = Child(parent, "GodRays");
@@ -605,6 +671,7 @@ namespace SubGame.EditorTools
                 for (int k = 0; k < n; k++)
                 {
                     var p = c + new Vector3((float)(rng.NextDouble() * 6 - 3), 0f, (float)(rng.NextDouble() * 6 - 3));
+                    if (Ground(p, out Vector3 g)) p = g;
                     float s = 0.6f + (float)rng.NextDouble() * 1.2f;
                     FxBuilder.FxObject("Bio", bioRoot, FxBuilder.BioCard, FxBuilder.Bio, p, Quaternion.Euler(0f, rng.Next(360), 0f), Vector3.one * s);
                 }
@@ -629,6 +696,7 @@ namespace SubGame.EditorTools
             for (int i = 0; i < maps.Length; i++)
             {
                 var map = AssetDatabase.LoadAssetAtPath<MapDefinition>($"{DataAssetBuilder.Root}/Maps/{maps[i]}.asset");
+                if (Ground(spots[i], out Vector3 floor)) spots[i] = floor + Vector3.up * 6f;
                 var root = new GameObject("RuinMarker_" + maps[i]);
                 root.transform.SetParent(parent, false);
                 root.transform.position = spots[i];

@@ -39,6 +39,7 @@ namespace SubGame
 
         private Transform proxyRoot;
         private readonly List<KeyValuePair<Collider, Collider>> mirrors = new List<KeyValuePair<Collider, Collider>>();
+        private readonly Dictionary<Collider, ProxyLink> proxyLinks = new Dictionary<Collider, ProxyLink>();
         private readonly Dictionary<Object, CharacterController> proxies = new Dictionary<Object, CharacterController>();
 
         private NetworkObject networkObject;
@@ -104,6 +105,7 @@ namespace SubGame
                 Collider m = Mirror(c, GameLayers.Interactable, true);
                 var link = m.gameObject.AddComponent<ProxyLink>();
                 link.Target = c.GetComponentInParent<IInteractable>() as Component;
+                proxyLinks[m] = link;
                 mirrors.Add(new KeyValuePair<Collider, Collider>(c, m));
                 // Interaction-only colliders are useless (and cost compound updates) on the moving hull itself.
                 if (!mirroredBlockers.Contains(c)) c.enabled = false;
@@ -257,8 +259,8 @@ namespace SubGame
             Vector3 direction = transform.InverseTransformDirection(worldDirection);
             if (!Physics.Raycast(origin, direction, out RaycastHit hit, maxDistance, GameLayers.ProxyInteractMask, QueryTriggerInteraction.Collide))
                 return false;
-            var link = hit.collider.GetComponent<ProxyLink>();
-            if (link == null || link.Target == null) return false;
+            // The ray also hits plain wall copies, which have no link.
+            if (!proxyLinks.TryGetValue(hit.collider, out ProxyLink link) || link == null || link.Target == null) return false;
             targetComponent = link.Target;
             target = link.Target as IInteractable;
             return target != null;
