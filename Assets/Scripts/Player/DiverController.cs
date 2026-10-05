@@ -1,0 +1,579 @@
+using System.Collections.Generic;
+using SubGame.Core;
+using Unity.Netcode;
+using UnityEngine;
+
+namespace SubGame
+{
+    /// <summary>
+    /// First-person controller for the hard-hat diver (owner-authoritative, NGO). Three movement spaces:
+    /// world (own CharacterController), submarine interior (a CharacterController in the sub's static proxy, see
+    /// <see cref="SubmarineInterior"/>; the visible body is parented to the sub), and seated at the pilot station.
+    /// Swimming happens in world space whenever the chest is below the local water level.
+    /// </summary>
+    [RequireComponent(typeof(CharacterController))]
+    [RequireComponent(typeof(DiverInput))]
+    public class DiverController : NetworkBehaviour, IPlayerProbe
+    {
+        public static DiverController Local { get; private set; }
+        private static readonly Dictionary<ulong, DiverController> ByClient = new Dictionary<ulong, DiverController>();
+
+        public const byte FlagGrounded = 1, FlagSwimming = 2, FlagSeated = 4, FlagDead = 8, FlagSprinting = 16;
+
+        [Header("References")]
+        [SerializeField] private Transform cameraPivot;
+        [SerializeField] private Camera playerCamera;
+        [SerializeField] private AudioListener audioListener;
+        [SerializeField] private CameraRig cameraRig;
+        [SerializeField] private DiverAnimator diverAnimator;
+        [SerializeField] private DiverInteractor interactor;
+
+        [Header("On foot (lead boots)")]
+        [SerializeField] private float walkSpeed = 1.6f;
+        [SerializeField] private float sprintSpeed = 3.2f;
+        [SerializeField] private float backwardFactor = 0.65f;
+        [SerializeField] private float strafeFactor = 0.8f;
+        [SerializeField] private float acceleration = 9f;
+        [SerializeField] private float airControl = 0.25f;
+        [SerializeField] private float jumpHeight = 0.6f;
+        [SerializeField] private float gravity = -20f;
+        [SerializeField] private float killY = -400f;
+
+        [Header("Swimming")]
+        [SerializeField] private float swimSpeed = 1.5f;
+        [SerializeField] private float swimVerticalSpeed = 1.4f;
+        [SerializeField] private float swimAcceleration = 2.2f;
+        [SerializeField] private float sinkSpeed = 0.3f;
+        [SerializeField] private float chestHeight = 1.25f;
+        [SerializeField] private float climbReach = 2.0f;
+
+        [Header("Look")]
+        [SerializeField] private float lookSensitivity = 0.09f;
+        [SerializeField] private float gamepadLookSpeed = 140f;
+        [SerializeField] private float minPitch = -80f;
+        [SerializeField] private float maxPitch = 82f;
+        [SerializeField] private float seatedYawLimit = 115f;
+        [SerializeField] private float standingEyeHeight = 1.72f;
+        [SerializeField] private float seatedEyeHeight = 1.28f;
+
+        private readonly NetworkVariable<byte> netFlags = new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private readonly NetworkVariable<Vector2> netMove = new NetworkVariable<Vector2>(Vector2.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
+        private CharacterController worldCC;
+        private DiverInput input;
+        private Vector3 velocity;            // in the active movement frame (world, or sub-local while aboard)
+        private float yaw;                   // body yaw in the active frame
+        private float pitch;
+        private float seatedYaw;
+        private bool grounded;
+        private bool sprinting;
+        private bool swimming;
+        private bool dead;
+        private float airTime;
+        private float eyeHeight;
+        private Vector3 spawnPosition;
+        private Quaternion spawnRotation = Quaternion.identity;
+
+        private SubmarineInterior interior;
+        private CharacterController proxyCC;
+        private Vector3 interiorLocal;
+        private PilotSeat seat;
+
+        private bool climbing;
+        private float climbT;
+        private Vector3 climbFrom, climbMid, climbTo;
+
+        public DiverInput Controls => input;
+        public DiverAnimator Animation => diverAnimator;
+        public PlayerInventory Inventory { get; private set; }
+        public bool IsSeated => seat != null;
+        public PilotSeat Seat => seat;
+        public bool IsSwimming => swimming;
+        public bool IsGrounded => grounded;
+        public bool IsDead => dead;
+        public bool IsSprinting => sprinting;
+        public SubmarineInterior CurrentInterior => interior;
+        public Transform CameraTransform => playerCamera != null ? playerCamera.transform : transform;
+        public Camera PlayerCamera => playerCamera;
+        public byte NetFlags => netFlags.Value;
+        public Vector2 NetMove => netMove.Value;
+
+        /// <summary>Planar velocity relative to the body facing: x = strafe right, y = forward (m/s).</summary>
+        public Vector2 LocalPlanarVelocity
+        {
+            get
+            {
+                Vector3 v = Quaternion.Euler(0f, -yaw, 0f) * velocity;
+                return new Vector2(v.x, v.z);
+            }
+        }
+
+        public static bool TryGet(ulong clientId, out DiverController diver) => ByClient.TryGetValue(clientId, out diver) && diver != null;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Local = null;
+            ByClient.Clear();
+        }
+
+        // ------------------------------------------------------------------ IPlayerProbe (IsLocalPlayer comes from NetworkBehaviour)
+
+        public bool IsInsideSubmarine => interior != null;
+        public Vector3 Position => transform.position;
+        public Vector3 LocalPositionInSubmarine => interior != null ? interiorLocal : Vector3.zero;
+
+        public void DebugTeleportIntoSubmarine(Vector3 localPosition)
+        {
+            if (SubmarineInterior.All.Count == 0) return;
+            SubmarineInterior sub = SubmarineInterior.All[0];
+            if (interior == null) EnterInterior(sub, localPosition);
+            else sub.Teleport(proxyCC, localPosition);
+            interiorLocal = localPosition;
+            velocity = Vector3.zero;
+            ApplyAnchoredPose();
+        }
+
+        public void DebugSetMoveInput(Vector2 move) => input.OverrideMove = move;
+
+        // ------------------------------------------------------------------ lifecycle
+
+        private void Awake()
+        {
+            worldCC = GetComponent<CharacterController>();
+            input = GetComponent<DiverInput>();
+            Inventory = GetComponent<PlayerInventory>();
+            if (playerCamera == null) playerCamera = GetComponentInChildren<Camera>(true);
+            if (audioListener == null) audioListener = GetComponentInChildren<AudioListener>(true);
+            if (cameraRig == null) cameraRig = GetComponentInChildren<CameraRig>(true);
+            if (diverAnimator == null) diverAnimator = GetComponent<DiverAnimator>();
+            if (interactor == null) interactor = GetComponent<DiverInteractor>();
+            eyeHeight = standingEyeHeight;
+        }
+
+        public override void OnNetworkSpawn()
+        {
+            ByClient[OwnerClientId] = this;
+            bool owner = IsOwner;
+            input.enabled = owner;
+            if (playerCamera != null) playerCamera.enabled = owner;
+            if (audioListener != null) audioListener.enabled = owner;
+            if (cameraRig != null) cameraRig.enabled = owner;
+            if (interactor != null) interactor.enabled = owner;
+            worldCC.enabled = owner;
+            yaw = transform.eulerAngles.y;
+            if (!owner) return;
+
+            Local = this;
+            CameraRig.Local = cameraRig;
+            if (PlayerSpawnPoint.TryPick(OwnerClientId, out Vector3 pos, out Quaternion rot))
+            {
+                worldCC.enabled = false;
+                transform.SetPositionAndRotation(pos, rot);
+                worldCC.enabled = true;
+                yaw = rot.eulerAngles.y;
+            }
+
+            spawnPosition = transform.position;
+            spawnRotation = transform.rotation;
+            DiverInput.SetCursorLocked(!UIState.InputBlocked);
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            if (ByClient.TryGetValue(OwnerClientId, out DiverController d) && d == this) ByClient.Remove(OwnerClientId);
+            if (Local == this) Local = null;
+            if (interior != null) interior.ReleaseProxy(this);
+            interior = null;
+        }
+
+        // ------------------------------------------------------------------ owner simulation
+
+        private void Update()
+        {
+            if (!IsSpawned || !IsOwner) return;
+            float dt = Time.deltaTime;
+            bool blocked = UIState.InputBlocked;
+
+            if (!dead)
+            {
+                Vector2 look = blocked ? Vector2.zero : LookDelta(dt);
+                if (seat != null)
+                {
+                    SeatedLook(look);
+                    bool lookingAtSomething = interactor != null && interactor.HasTarget;
+                    if (!blocked && input.ExitSeatPressed && !lookingAtSomething) seat.RequestStandUp();
+                }
+                else if (climbing)
+                {
+                    Look(look);
+                    UpdateClimb(dt);
+                }
+                else
+                {
+                    Look(look);
+                    Vector2 move = blocked ? Vector2.zero : input.Move;
+                    bool sprint = !blocked && input.SprintHeld;
+                    bool jump = !blocked && input.JumpPressed;
+                    if (interior != null) MoveInterior(move, sprint, jump, dt);
+                    else MoveWorld(move, sprint, jump, blocked, dt);
+                    CheckSpaceTransitions();
+                }
+            }
+
+            PublishState();
+        }
+
+        private void LateUpdate()
+        {
+            if (!IsSpawned || !IsOwner) return;
+            ApplyAnchoredPose();
+            float targetEye = seat != null ? seatedEyeHeight : dead ? 0.45f : standingEyeHeight;
+            eyeHeight = Mathf.MoveTowards(eyeHeight, targetEye, Time.deltaTime * 2.5f);
+            if (cameraPivot != null)
+            {
+                cameraPivot.localPosition = new Vector3(0f, eyeHeight, seat != null ? 0.1f : 0.06f);
+                cameraPivot.localRotation = Quaternion.Euler(pitch, seat != null ? seatedYaw : 0f, dead ? 70f : 0f);
+            }
+
+            if (cameraRig != null)
+            {
+                float planar = new Vector2(velocity.x, velocity.z).magnitude;
+                cameraRig.Tick(planar, grounded && !swimming && seat == null, swimming, sprinting, Time.deltaTime);
+            }
+        }
+
+        private Vector2 LookDelta(float dt)
+        {
+            Vector2 raw = input.Look;
+            return input.LookIsGamepad ? raw * (gamepadLookSpeed * dt) : raw * lookSensitivity;
+        }
+
+        private void Look(Vector2 look)
+        {
+            yaw += look.x;
+            pitch = Mathf.Clamp(pitch - look.y, minPitch, maxPitch);
+        }
+
+        private void SeatedLook(Vector2 look)
+        {
+            seatedYaw = Mathf.Clamp(seatedYaw + look.x, -seatedYawLimit, seatedYawLimit);
+            pitch = Mathf.Clamp(pitch - look.y, -60f, 60f);
+        }
+
+        private void MoveWorld(Vector2 move, bool sprint, bool jump, bool blocked, float dt)
+        {
+            WaterWorld water = WaterWorld.Instance;
+            bool nowSwimming = water != null && water.IsUnderwater(transform.position + Vector3.up * chestHeight);
+            if (nowSwimming != swimming)
+            {
+                swimming = nowSwimming;
+                if (swimming)
+                {
+                    velocity *= 0.35f;
+                    AudioDirector.PlayOneShot(SfxId.Splash, transform.position + Vector3.up * chestHeight);
+                }
+            }
+
+            if (swimming)
+            {
+                bool up = !blocked && input.AscendHeld;
+                bool down = !blocked && input.DescendHeld;
+                Swim(move, up, down, jump, water, dt);
+            }
+            else
+            {
+                Walk(worldCC, move, sprint, jump, dt);
+            }
+
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (transform.position.y < killY) Respawn();
+        }
+
+        private void MoveInterior(Vector2 move, bool sprint, bool jump, float dt)
+        {
+            swimming = false;
+            Walk(proxyCC, move, sprint, jump, dt);
+            interiorLocal = interior.ProxyToLocal(proxyCC.transform.position);
+            if (interiorLocal.y < -8f)
+            {
+                // Fell through a gap in the proxy: put the diver back on the deck.
+                interiorLocal = interior.InteriorSpawnLocal;
+                interior.Teleport(proxyCC, interiorLocal);
+                velocity = Vector3.zero;
+            }
+        }
+
+        private void Walk(CharacterController cc, Vector2 move, bool sprint, bool jump, float dt)
+        {
+            Quaternion facing = Quaternion.Euler(0f, yaw, 0f);
+            float forwardInput = move.y >= 0f ? move.y : move.y * backwardFactor;
+            Vector3 wish = facing * new Vector3(move.x * strafeFactor, 0f, forwardInput);
+            if (wish.sqrMagnitude > 1f) wish.Normalize();
+            sprinting = sprint && move.y > 0.3f && grounded;
+            float speed = sprinting ? sprintSpeed : walkSpeed;
+
+            Vector3 planar = new Vector3(velocity.x, 0f, velocity.z);
+            planar = Vector3.MoveTowards(planar, wish * speed, acceleration * (grounded ? 1f : airControl) * dt);
+            float vy = velocity.y;
+            if (grounded)
+            {
+                if (vy < 0f) vy = -2f;
+                if (jump)
+                {
+                    vy = Mathf.Sqrt(2f * -gravity * jumpHeight);
+                    grounded = false;
+                    if (diverAnimator != null) diverAnimator.PlayAction(DiverAction.Jump);
+                }
+            }
+
+            vy += gravity * dt;
+            velocity = new Vector3(planar.x, vy, planar.z);
+            CollisionFlags flags = cc.Move(velocity * dt);
+            bool nowGrounded = (flags & CollisionFlags.Below) != 0;
+            if (nowGrounded && !grounded && airTime > 0.3f)
+            {
+                float strength = Mathf.Clamp01(-velocity.y / 9f);
+                if (cameraRig != null) cameraRig.Land(strength);
+                AudioDirector.PlayOneShot(SfxId.LandHeavy, transform.position, 0.5f + 0.5f * strength);
+            }
+
+            airTime = nowGrounded ? 0f : airTime + dt;
+            grounded = nowGrounded;
+            if ((flags & CollisionFlags.Above) != 0 && velocity.y > 0f) velocity.y = 0f;
+        }
+
+        private void Swim(Vector2 move, bool up, bool down, bool jump, WaterWorld water, float dt)
+        {
+            sprinting = false;
+            Quaternion facing = Quaternion.Euler(0f, yaw, 0f);
+            Vector3 wish = facing * new Vector3(move.x * strafeFactor, 0f, move.y);
+            if (wish.sqrMagnitude > 1f) wish.Normalize();
+            float vertical = (up ? 1f : 0f) - (down ? 1f : 0f);
+            Vector3 target = wish * swimSpeed + Vector3.up * (vertical != 0f ? vertical * swimVerticalSpeed : -sinkSpeed);
+
+            float surface = water.WaterLevelAt(transform.position + Vector3.up * chestHeight);
+            float chest = transform.position.y + chestHeight;
+            if (chest > surface - 0.05f && target.y > 0f) target.y = 0f;   // bob at the surface instead of flying out
+
+            velocity = Vector3.MoveTowards(velocity, target, swimAcceleration * dt);
+            if ((jump || up) && chest > surface - 0.6f && TryStartClimb()) return;
+            CollisionFlags flags = worldCC.Move(velocity * dt);
+            grounded = (flags & CollisionFlags.Below) != 0;
+        }
+
+        private bool TryStartClimb()
+        {
+            const int mask = GameLayers.WorldStaticMask;
+            Vector3 forward = Quaternion.Euler(0f, yaw, 0f) * Vector3.forward;
+            Vector3 chest = transform.position + Vector3.up * chestHeight;
+            if (!Physics.Raycast(chest, forward, out RaycastHit wall, 1.0f, mask, QueryTriggerInteraction.Ignore))
+                return false;
+            Vector3 probe = wall.point + forward * 0.45f + Vector3.up * (climbReach + 0.3f);
+            if (!Physics.Raycast(probe, Vector3.down, out RaycastHit ledge, climbReach + 0.6f, mask, QueryTriggerInteraction.Ignore))
+                return false;
+            float rise = ledge.point.y - transform.position.y;
+            if (rise < 0.3f || rise > climbReach + 0.3f || ledge.normal.y < 0.7f) return false;
+            climbing = true;
+            climbT = 0f;
+            climbFrom = transform.position;
+            climbMid = new Vector3(climbFrom.x, ledge.point.y + 0.15f, climbFrom.z);
+            climbTo = ledge.point + forward * 0.25f + Vector3.up * 0.05f;
+            worldCC.enabled = false;
+            velocity = Vector3.zero;
+            if (diverAnimator != null) diverAnimator.PlayAction(DiverAction.Jump);
+            return true;
+        }
+
+        private void UpdateClimb(float dt)
+        {
+            climbT += dt / 0.85f;
+            float t = Mathf.Clamp01(climbT);
+            Vector3 a = Vector3.Lerp(climbFrom, climbMid, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(t * 1.6f)));
+            Vector3 p = Vector3.Lerp(a, climbTo, Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((t - 0.45f) / 0.55f)));
+            transform.SetPositionAndRotation(p, Quaternion.Euler(0f, yaw, 0f));
+            if (t >= 1f)
+            {
+                climbing = false;
+                swimming = false;
+                grounded = true;
+                worldCC.enabled = true;
+            }
+        }
+
+        private void Respawn()
+        {
+            if (interior != null) ExitInterior();
+            worldCC.enabled = false;
+            transform.SetPositionAndRotation(spawnPosition, spawnRotation);
+            worldCC.enabled = true;
+            yaw = spawnRotation.eulerAngles.y;
+            velocity = Vector3.zero;
+        }
+
+        // ------------------------------------------------------------------ boarding
+
+        private void CheckSpaceTransitions()
+        {
+            if (interior == null)
+            {
+                Vector3 probe = transform.position + Vector3.up * 0.9f;
+                List<SubmarineInterior> all = SubmarineInterior.All;
+                for (int i = 0; i < all.Count; i++)
+                {
+                    SubmarineInterior sub = all[i];
+                    if (sub.CanEnterAt(sub.WorldToLocal(probe)))
+                    {
+                        EnterInterior(sub, sub.WorldToLocal(transform.position));
+                        break;
+                    }
+                }
+            }
+            else if (interior.ShouldExit(interiorLocal + Vector3.up * 0.9f))
+            {
+                ExitInterior();
+            }
+        }
+
+        private void EnterInterior(SubmarineInterior sub, Vector3 local)
+        {
+            interior = sub;
+            Quaternion localRot = Quaternion.Inverse(sub.transform.rotation) * transform.rotation;
+            yaw = localRot.eulerAngles.y;
+            velocity = sub.transform.InverseTransformDirection(velocity);
+            swimming = false;
+            climbing = false;
+            worldCC.enabled = false;
+            proxyCC = sub.AcquireProxy(this, local);
+            interiorLocal = local;
+            SetParent(sub.NetworkObject);
+            ApplyAnchoredPose();
+        }
+
+        private void ExitInterior()
+        {
+            SubmarineInterior sub = interior;
+            Vector3 world = sub.LocalToWorld(interiorLocal);
+            Quaternion worldRot = sub.transform.rotation * Quaternion.Euler(0f, yaw, 0f);
+            yaw = worldRot.eulerAngles.y;
+            velocity = sub.transform.TransformDirection(velocity);
+            sub.ReleaseProxy(this);
+            proxyCC = null;
+            interior = null;
+            SetParent(null);
+            transform.SetPositionAndRotation(world, Quaternion.Euler(0f, yaw, 0f));
+            worldCC.enabled = true;
+        }
+
+        private void SetParent(NetworkObject parent)
+        {
+            // The player prefab allows owner parenting, so this normally succeeds locally; otherwise ask the server.
+            bool ok = parent != null ? NetworkObject.TrySetParent(parent, true) : NetworkObject.TryRemoveParent(true);
+            if (ok || IsServer) return;
+            if (parent != null) SetParentRpc(new NetworkObjectReference(parent));
+            else ClearParentRpc();
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SetParentRpc(NetworkObjectReference parent)
+        {
+            if (parent.TryGet(out NetworkObject no)) NetworkObject.TrySetParent(no, true);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void ClearParentRpc()
+        {
+            NetworkObject.TryRemoveParent(true);
+        }
+
+        /// <summary>While aboard, the body follows the sub (interpolated transform) at the proxy-solved local pose.</summary>
+        private void ApplyAnchoredPose()
+        {
+            if (interior == null) return;
+            Vector3 local;
+            Quaternion localRot;
+            if (seat != null)
+            {
+                local = seat.SitLocalPosition;
+                localRot = seat.SitLocalRotation;
+            }
+            else
+            {
+                local = interiorLocal;
+                localRot = Quaternion.Euler(0f, yaw, 0f);
+            }
+
+            if (transform.parent == interior.transform)
+            {
+                transform.localPosition = local;
+                transform.localRotation = localRot;
+            }
+            else
+            {
+                transform.SetPositionAndRotation(interior.LocalToWorld(local), interior.transform.rotation * localRot);
+            }
+        }
+
+        // ------------------------------------------------------------------ seat (called on every peer by PilotSeat)
+
+        public void ApplySeat(PilotSeat newSeat)
+        {
+            if (seat == newSeat) return;
+            if (newSeat != null)
+            {
+                seat = newSeat;
+                seatedYaw = 0f;
+                pitch = 0f;
+                velocity = Vector3.zero;
+                if (!IsOwner) return;
+                if (interior == null && seat.Interior != null) EnterInterior(seat.Interior, seat.SitLocalPosition);
+                AudioDirector.PlayOneShot(SfxId.SeatCreak, transform.position);
+            }
+            else
+            {
+                PilotSeat old = seat;
+                seat = null;
+                if (!IsOwner || interior == null) return;
+                interiorLocal = old.StandLocalPosition;
+                interior.Teleport(proxyCC, interiorLocal);
+                yaw = old.StandLocalYaw;
+                pitch = 0f;
+                ApplyAnchoredPose();
+            }
+        }
+
+        // ------------------------------------------------------------------ reactions
+
+        public void Flinch(float intensity)
+        {
+            if (diverAnimator != null) diverAnimator.PlayAction(DiverAction.Flinch);
+            if (IsOwner) CameraRig.Shake(0.35f * intensity);
+        }
+
+        public void Kill()
+        {
+            if (dead) return;
+            dead = true;
+            if (seat != null) seat.RequestStandUp();
+            velocity = Vector3.zero;
+        }
+
+        public void Revive()
+        {
+            dead = false;
+        }
+
+        private void PublishState()
+        {
+            byte flags = 0;
+            if (grounded) flags |= FlagGrounded;
+            if (swimming) flags |= FlagSwimming;
+            if (seat != null) flags |= FlagSeated;
+            if (dead) flags |= FlagDead;
+            if (sprinting) flags |= FlagSprinting;
+            if (netFlags.Value != flags) netFlags.Value = flags;
+            Vector2 mv = LocalPlanarVelocity;
+            if ((netMove.Value - mv).sqrMagnitude > 0.0025f) netMove.Value = mv;
+        }
+    }
+}
