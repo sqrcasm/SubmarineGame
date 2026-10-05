@@ -11,9 +11,9 @@ namespace SubGame
     {
         [Header("Exterior")]
         [SerializeField] private Light[] headlights = new Light[0];
-        [SerializeField] private float headlightIntensity = 14f;
+        [SerializeField] private float headlightIntensity = 220f;
         [SerializeField] private Light searchlight;
-        [SerializeField] private float searchlightIntensity = 9f;
+        [SerializeField] private float searchlightIntensity = 260f;
         [SerializeField] private Renderer[] lensRenderers = new Renderer[0];
         [SerializeField] private Material lensOn;
         [SerializeField] private Material lensOff;
@@ -23,7 +23,7 @@ namespace SubGame
         [SerializeField] private Light[] interiorLights = new Light[0];
         [SerializeField] private Light[] emergencyLights = new Light[0];
         [SerializeField] private Light flickerLight;
-        [SerializeField] private float emergencyIntensity = 2.2f;
+        [SerializeField] private float emergencyIntensity = 9f;
 
         private SubmarineVessel vessel;
         private float[] interiorBase;

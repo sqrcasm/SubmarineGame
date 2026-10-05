@@ -77,7 +77,7 @@ namespace SubGame
             Instance = this;
             if (IsServer)
             {
-                bool usePersistence = persist && !DisablePersistence;
+                bool usePersistence = persist && !DisablePersistence && !RuntimeFlags.DisablePersistence;
                 saves = new SaveSystem(usePersistence ? (ISaveStorage)new FileSaveStorage() : new MemorySaveStorage());
                 if (!usePersistence || !saves.TryLoad(out state, saveSlot) || state == null) state = ExpeditionState.CreateNew(config);
                 if (config != null && config.FindMap(state.selectedMapId) == null && config.DefaultMap != null) state.selectedMapId = config.DefaultMap.Id;

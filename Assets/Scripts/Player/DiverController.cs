@@ -80,6 +80,7 @@ namespace SubGame
         private PilotSeat seat;
 
         private bool climbing;
+        private string lastTransition = "spawn";
         private float climbT;
         private Vector3 climbFrom, climbMid, climbTo;
 
@@ -155,6 +156,7 @@ namespace SubGame
         {
             ByClient[OwnerClientId] = this;
             bool owner = IsOwner;
+            lastTransition = "spawn " + Time.frameCount;
             input.enabled = owner;
             if (playerCamera != null) playerCamera.enabled = owner;
             if (audioListener != null) audioListener.enabled = owner;
@@ -181,6 +183,7 @@ namespace SubGame
 
         public override void OnNetworkDespawn()
         {
+            lastTransition = "despawn " + Time.frameCount;
             if (ByClient.TryGetValue(OwnerClientId, out DiverController d) && d == this) ByClient.Remove(OwnerClientId);
             if (Local == this) Local = null;
             if (interior != null) interior.ReleaseProxy(this);
@@ -263,6 +266,13 @@ namespace SubGame
 
         private void MoveWorld(Vector2 move, bool sprint, bool jump, bool blocked, float dt)
         {
+            if (!worldCC.enabled)
+            {
+                // Should never happen; recover instead of spamming CharacterController errors.
+                Debug.LogWarning($"[DiverController] world controller was disabled outside the sub (last transition: {lastTransition}); re-enabling.");
+                worldCC.enabled = true;
+            }
+
             WaterWorld water = WaterWorld.Instance;
             bool nowSwimming = water != null && water.IsUnderwater(transform.position + Vector3.up * chestHeight);
             if (nowSwimming != swimming)
@@ -437,6 +447,7 @@ namespace SubGame
 
         private void EnterInterior(SubmarineInterior sub, Vector3 local)
         {
+            lastTransition = "enter " + Time.frameCount;
             interior = sub;
             Quaternion localRot = Quaternion.Inverse(sub.transform.rotation) * transform.rotation;
             yaw = localRot.eulerAngles.y;
@@ -452,6 +463,7 @@ namespace SubGame
 
         private void ExitInterior()
         {
+            lastTransition = "exit " + Time.frameCount + " at " + interiorLocal;
             SubmarineInterior sub = interior;
             Vector3 world = sub.LocalToWorld(interiorLocal);
             Quaternion worldRot = sub.transform.rotation * Quaternion.Euler(0f, yaw, 0f);

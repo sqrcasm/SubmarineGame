@@ -18,6 +18,8 @@ namespace SubGame.EditorTools
             DataAssetBuilder.Build();
             AnimatorBuilder.Build();
             LookBuilder.Build();
+            FxBuilder.Build();
+            MixerBuilder.Build();
             PrefabBuilder.BuildAll();
             SceneBuilder.Build();
             AssetDatabase.SaveAssets();

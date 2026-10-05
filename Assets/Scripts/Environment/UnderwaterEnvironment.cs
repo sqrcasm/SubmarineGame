@@ -11,15 +11,17 @@ namespace SubGame
     /// (marine snow, god rays, waterline overlay, audio).
     /// </summary>
     [DefaultExecutionOrder(-50)]
-    public class UnderwaterEnvironment : MonoBehaviour
+    public class UnderwaterEnvironment : MonoBehaviour, IEnvironmentProbe
     {
         public static bool CameraUnderwater { get; private set; }
         public static float CameraDepth { get; private set; }
         public static float InteriorWeight { get; private set; }
         public static float WaterLevelAtCamera { get; private set; }
 
+        private static readonly int WaterLevelId = Shader.PropertyToID("_SubGameWaterLevel");
+
         [SerializeField] private Light sun;
-        [SerializeField] private float sunBaseIntensity = 1.6f;
+        [SerializeField] private float sunBaseIntensity = 3f;
         [SerializeField] private Volume interiorVolume;
         [SerializeField] private Volume[] bandVolumes = new Volume[4];
         [SerializeField] private float volumeBlendSpeed = 1.5f;
@@ -35,6 +37,13 @@ namespace SubGame
         private Color ambient;
         private Color appliedAmbient = new Color(-1f, -1f, -1f);
         private bool initialized;
+        private Camera viewOverride;
+
+        public void SetViewOverride(Camera camera)
+        {
+            viewOverride = camera;
+            initialized = false;   // snap instead of easing
+        }
 
         public void Configure(Light newSun, Volume newInterior, Volume[] bands)
         {
@@ -54,13 +63,13 @@ namespace SubGame
         {
             WaterWorld water = WaterWorld.Instance;
             WaterEnvironmentProfile profile = water != null ? water.Profile : null;
-            Camera cam = DiverController.Local != null ? DiverController.Local.PlayerCamera : Camera.main;
+            Camera cam = viewOverride != null ? viewOverride : DiverController.Local != null ? DiverController.Local.PlayerCamera : Camera.main;
             if (water == null || profile == null || cam == null) return;
 
             float dt = Time.deltaTime;
             Vector3 p = cam.transform.position;
             DiverController local = DiverController.Local;
-            bool insideSub = local != null && local.CurrentInterior != null;
+            bool insideSub = viewOverride == null ? local != null && local.CurrentInterior != null : InsideAnySub(p);
             bool inPocket = water.TryGetPocket(p, out AirPocketVolume pocket);
             float level = water.WaterLevelAt(p);
             bool underwater = !insideSub && p.y < level;
@@ -70,6 +79,7 @@ namespace SubGame
             CameraUnderwater = underwater;
             CameraDepth = depth;
             WaterLevelAtCamera = level;
+            Shader.SetGlobalFloat(WaterLevelId, level);
 
             // Volume weights: interior look in the hall and aboard; depth bands outside.
             float interiorTarget = hall || insideSub ? 1f : 0f;
@@ -121,6 +131,9 @@ namespace SubGame
             ambient = Color.Lerp(ambient, targetAmbient, k);
             RenderSettings.fogColor = fogColor;
             RenderSettings.fogDensity = fogDensity;
+            // Distant geometry must fade into the background, so the clear color follows the fog (black indoors).
+            if (cam.clearFlags != CameraClearFlags.SolidColor) cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = hall ? Color.black : fogColor;
             if (ColorDistance(ambient, appliedAmbient) > 0.002f)
             {
                 appliedAmbient = ambient;
@@ -140,6 +153,17 @@ namespace SubGame
             }
 
             initialized = true;
+        }
+
+        private static bool InsideAnySub(Vector3 world)
+        {
+            var subs = SubmarineInterior.All;
+            for (int i = 0; i < subs.Count; i++)
+            {
+                if (subs[i].ContainsLocal(subs[i].WorldToLocal(world), 0.2f)) return true;
+            }
+
+            return false;
         }
 
         private static float ColorDistance(Color a, Color b) => Mathf.Abs(a.r - b.r) + Mathf.Abs(a.g - b.g) + Mathf.Abs(a.b - b.b);

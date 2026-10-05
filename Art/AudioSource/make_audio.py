@@ -1,0 +1,464 @@
+"""Procedural sound design for the station / submarine prototype. Every sound is synthesized here (noise, oscillators,
+FFT-domain filters, convolution reverb from a generated impulse response), so the project ships no third-party audio.
+
+Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe" Art/AudioSource/make_audio.py
+Outputs: Assets/Audio/Sfx/<SfxId>_NN.wav (one-shots, file prefix = SfxId enum name) and Assets/Audio/Loops/*.wav.
+"""
+import os
+import wave
+
+import numpy as np
+
+SR = 44100
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SFX = os.path.join(ROOT, "Assets", "Audio", "Sfx")
+LOOPS = os.path.join(ROOT, "Assets", "Audio", "Loops")
+rng = np.random.default_rng(1234)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# primitives
+# ----------------------------------------------------------------------------------------------------------------------
+
+def t_axis(seconds):
+    return np.arange(int(seconds * SR)) / SR
+
+
+def noise(seconds):
+    return rng.standard_normal(int(seconds * SR))
+
+
+def env_exp(seconds, decay, attack=0.002):
+    t = t_axis(seconds)
+    a = np.clip(t / max(attack, 1e-4), 0, 1)
+    return a * np.exp(-t / decay)
+
+
+def env_ad(seconds, attack, release_start, release):
+    t = t_axis(seconds)
+    a = np.clip(t / max(attack, 1e-4), 0, 1)
+    r = np.clip(1 - (t - release_start) / max(release, 1e-4), 0, 1)
+    return a * np.where(t < release_start, 1.0, r)
+
+
+def sine(freq, seconds, phase=0.0):
+    t = t_axis(seconds)
+    if np.ndim(freq) == 0:
+        return np.sin(2 * np.pi * freq * t + phase)
+    return np.sin(2 * np.pi * np.cumsum(freq) / SR + phase)
+
+
+def glide(f0, f1, seconds, curve=1.0):
+    t = t_axis(seconds) / seconds
+    return f0 + (f1 - f0) * t ** curve
+
+
+def spectral(x, response):
+    """Zero-phase filter in the frequency domain; response(freqs) -> gain."""
+    n = len(x)
+    spec = np.fft.rfft(x)
+    f = np.fft.rfftfreq(n, 1 / SR)
+    return np.fft.irfft(spec * response(f), n)
+
+
+def bandpass(x, center, width_oct=1.0):
+    def r(f):
+        lf = np.log2(np.maximum(f, 1.0) / center)
+        return np.exp(-0.5 * (lf / (width_oct * 0.5)) ** 2)
+    return spectral(x, r)
+
+
+def lowpass(x, cutoff, order=2):
+    return spectral(x, lambda f: 1.0 / (1.0 + (f / cutoff) ** (2 * order)) ** 0.5)
+
+
+def highpass(x, cutoff, order=2):
+    return spectral(x, lambda f: 1.0 / (1.0 + (cutoff / np.maximum(f, 1e-3)) ** (2 * order)) ** 0.5)
+
+
+def resonator(x, freqs, decays, gains=None):
+    """Excite a bank of decaying sinusoids (modal synthesis) with x via convolution."""
+    seconds = max(decays) * 5
+    t = t_axis(seconds)
+    ir = np.zeros_like(t)
+    gains = gains or [1.0] * len(freqs)
+    for f, d, g in zip(freqs, decays, gains):
+        ir += g * np.sin(2 * np.pi * f * t) * np.exp(-t / d)
+    return convolve(x, ir)
+
+
+def convolve(x, ir):
+    n = len(x) + len(ir) - 1
+    size = 1 << int(np.ceil(np.log2(n)))
+    y = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(ir, size), size)[:n]
+    return y
+
+
+def reverb(x, seconds=1.6, damp=4000.0, wet=0.35, predelay=0.012):
+    t = t_axis(seconds)
+    ir = rng.standard_normal(len(t)) * np.exp(-t / (seconds / 6.9))
+    ir = lowpass(ir, damp, 1)
+    ir[: int(predelay * SR)] = 0
+    ir /= np.sqrt(np.sum(ir ** 2)) + 1e-9
+    wet_sig = convolve(x, ir)
+    dry = np.pad(x, (0, len(wet_sig) - len(x)))
+    return dry * (1 - wet) + wet_sig * wet * 3.0
+
+
+def pad_to(x, seconds):
+    n = int(seconds * SR)
+    return np.pad(x, (0, max(0, n - len(x))))[:n] if len(x) < n else x
+
+
+def mix(*parts):
+    n = max(len(p) for p in parts)
+    out = np.zeros(n)
+    for p in parts:
+        out[: len(p)] += p
+    return out
+
+
+def at(x, delay):
+    return np.pad(x, (int(delay * SR), 0))
+
+
+def normalize(x, peak=0.89):
+    m = np.max(np.abs(x)) + 1e-9
+    return x / m * peak
+
+
+def fade_out(x, seconds=0.02):
+    n = min(len(x), int(seconds * SR))
+    x = x.copy()
+    x[-n:] *= np.linspace(1, 0, n)
+    return x
+
+
+def trim(x, threshold=1e-3):
+    idx = np.where(np.abs(x) > threshold * np.max(np.abs(x)))[0]
+    return x[: idx[-1] + 1] if len(idx) else x
+
+
+CAPS = {"HullImpactHeavy": 7.0, "HullImpactLight": 3.5, "ClampsRelease": 6.0, "ClampsEngage": 5.0, "DoorSlideOpen": 3.0,
+        "DoorSlideClose": 3.0, "HatchOpen": 4.0, "HatchClose": 4.0, "UpgradeInstall": 3.0, "LandHeavy": 1.8}
+DEFAULT_CAP = 9.0
+
+
+def write(path, x, peak=0.89, cap=DEFAULT_CAP):
+    x = trim(normalize(x, peak), 3e-3)
+    n = int(cap * SR)
+    if len(x) > n:
+        x = x[:n].copy()
+        f = int(min(0.6, cap * 0.3) * SR)
+        x[-f:] *= np.linspace(1, 0, f) ** 2
+    x = fade_out(x)
+    data = (np.clip(x, -1, 1) * 32767).astype(np.int16)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(data.tobytes())
+
+
+def sfx(name, variants, maker, peak=0.89):
+    for i in range(variants):
+        write(os.path.join(SFX, f"{name}_{i:02d}.wav"), maker(i), peak, CAPS.get(name, DEFAULT_CAP))
+
+
+def jitter(base, spread):
+    return base * (1 + rng.uniform(-spread, spread))
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# building blocks for the setting: riveted iron, brass, water, pressure
+# ----------------------------------------------------------------------------------------------------------------------
+
+def metal_hit(size=1.0, brightness=1.0, decay=0.25):
+    """Struck iron plate: noise exciter into inharmonic modes. size scales pitch down, brightness the exciter."""
+    exc = noise(0.02) * env_exp(0.02, 0.004 * size)
+    exc = lowpass(exc, 6000 * brightness)
+    base = jitter(420 / size, 0.08)
+    ratios = [1.0, 1.59, 2.14, 2.65, 3.6, 4.2, 5.4]
+    freqs = [base * r for r in ratios]
+    decays = [decay * size / (1 + 0.35 * k) for k in range(len(ratios))]
+    gains = [1.0, 0.7, 0.55, 0.4, 0.3, 0.2, 0.12]
+    return resonator(exc, freqs, decays, gains)
+
+
+def thump(freq=70, seconds=0.25, decay=0.07):
+    return sine(glide(freq * 1.6, freq, seconds, 0.3), seconds) * env_exp(seconds, decay)
+
+
+def creak(seconds=1.6, pitch=1.0, rough=1.0):
+    """Stick-slip friction: an irregular impulse train through hull resonances, rate wandering."""
+    n = int(seconds * SR)
+    x = np.zeros(n)
+    tpos = 0.0
+    rate0 = jitter(38 * pitch, 0.2)
+    while tpos < seconds:
+        prog = tpos / seconds
+        rate = rate0 * (0.6 + 0.8 * np.sin(np.pi * prog) + 0.25 * np.sin(17 * prog)) * (1 + rng.uniform(-0.25, 0.25) * rough)
+        i = int(tpos * SR)
+        if i < n:
+            x[i] += rng.uniform(0.5, 1.0) * np.sin(np.pi * prog) ** 0.5
+        tpos += 1.0 / max(rate, 4)
+    body = resonator(x, [jitter(220 * pitch, 0.1), jitter(570 * pitch, 0.1), jitter(1130 * pitch, 0.1), 2150 * pitch],
+                     [0.06, 0.04, 0.03, 0.02], [1.0, 0.8, 0.5, 0.3])
+    return body
+
+
+def bubbles(seconds=0.8, count=12, fmin=300, fmax=1300):
+    out = np.zeros(int(seconds * SR) + SR)
+    for _ in range(count):
+        d = rng.uniform(0.012, 0.05)
+        f0 = rng.uniform(fmin, fmax)
+        b = sine(glide(f0, f0 * rng.uniform(1.3, 1.9), d, 0.6), d) * env_exp(d, d * 0.4, 0.001)
+        start = int(rng.uniform(0, seconds) * SR)
+        out[start: start + len(b)] += b * rng.uniform(0.3, 1.0)
+    return out
+
+
+def hiss(seconds, center=3500, width=2.0, attack=0.05, release=0.3):
+    return bandpass(noise(seconds), center, width) * env_ad(seconds, attack, seconds - release, release)
+
+
+def underwater(x, cutoff=900):
+    return lowpass(x, cutoff, 2)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# one-shots
+# ----------------------------------------------------------------------------------------------------------------------
+
+def make_all():
+    # Diver: weighted boots on tread plate / grating
+    sfx("FootstepMetal", 6, lambda i: reverb(mix(thump(jitter(85, 0.1), 0.2, 0.05) * 0.8,
+                                                  metal_hit(jitter(2.2, 0.15), 0.7, 0.05) * 0.35,
+                                                  bandpass(noise(0.06), 2500, 1.5) * env_exp(0.06, 0.012) * 0.3), 0.9, 3500, 0.18))
+    sfx("FootstepGrate", 6, lambda i: reverb(mix(thump(jitter(95, 0.1), 0.18, 0.04) * 0.6,
+                                                  metal_hit(jitter(1.4, 0.15), 1.2, 0.07) * 0.35,
+                                                  at(metal_hit(jitter(1.2, 0.15), 1.3, 0.05) * 0.2, jitter(0.016, 0.3))), 1.0, 4500, 0.2))
+    sfx("LandHeavy", 3, lambda i: reverb(mix(thump(60, 0.5, 0.12), metal_hit(2.6, 0.7, 0.18) * 0.5,
+                                              lowpass(noise(0.2), 1200) * env_exp(0.2, 0.04) * 0.4), 1.4, 3000, 0.25))
+    sfx("Jump", 3, lambda i: mix(lowpass(noise(0.25), 1800) * env_ad(0.25, 0.05, 0.12, 0.13) * 0.6, thump(110, 0.15, 0.04) * 0.4))
+    sfx("Splash", 3, lambda i: mix(spectral(noise(1.2), lambda f: np.exp(-f / 2500.0) * (f > 80)) * env_exp(1.2, 0.25, 0.01),
+                                   bubbles(1.0, 30, 250, 1100) * 0.5, thump(55, 0.4, 0.1) * 0.5))
+    sfx("SwimStroke", 4, lambda i: mix(underwater(noise(0.7), 700) * env_ad(0.7, 0.2, 0.35, 0.35), bubbles(0.5, 4) * 0.15))
+    sfx("SeatCreak", 3, lambda i: reverb(creak(jitter(0.6, 0.2), 1.6, 0.6), 0.8, 3000, 0.15))
+    sfx("PickUp", 4, lambda i: mix(metal_hit(jitter(0.55, 0.2), 1.3, 0.12) * 0.6,
+                                   bandpass(noise(0.25), 3000, 2.0) * env_ad(0.25, 0.02, 0.08, 0.17) * 0.25))
+    sfx("Drop", 3, lambda i: reverb(mix(metal_hit(jitter(0.8, 0.2), 1.0, 0.2), at(metal_hit(jitter(0.75, 0.2), 0.9, 0.12) * 0.4, 0.09),
+                                        thump(140, 0.15, 0.03) * 0.5), 1.2, 3500, 0.25))
+
+    # UI: brass instrument-panel clicks and chimes
+    sfx("UiHover", 2, lambda i: sine(jitter(2400, 0.03), 0.03) * env_exp(0.03, 0.006) * 0.4)
+    sfx("UiClick", 3, lambda i: mix(sine(1500, 0.05) * env_exp(0.05, 0.01), sine(3100, 0.04) * env_exp(0.04, 0.006) * 0.5,
+                                    bandpass(noise(0.02), 4000, 1) * env_exp(0.02, 0.003) * 0.5))
+    sfx("UiBack", 2, lambda i: sine(glide(1400, 800, 0.08), 0.08) * env_exp(0.08, 0.025))
+    sfx("UiOpen", 1, lambda i: mix(lowpass(noise(0.25), 3000) * env_ad(0.25, 0.15, 0.17, 0.08) * 0.3,
+                                   at(sine(1800, 0.06) * env_exp(0.06, 0.015), 0.16)))
+    sfx("UiClose", 1, lambda i: mix(sine(1200, 0.06) * env_exp(0.06, 0.015), at(lowpass(noise(0.2), 2000) * env_exp(0.2, 0.05) * 0.25, 0.03)))
+    chime = lambda f: sum(sine(f * r, 1.2) * env_exp(1.2, 0.5 / (1 + k)) * g for k, (r, g) in enumerate([(1, 1), (2.76, 0.5), (5.4, 0.25), (8.9, 0.12)]))
+    sfx("UiBuy", 2, lambda i: reverb(mix(chime(880) * 0.5, at(chime(1320) * 0.5, 0.09), coins(0.5) * 0.4), 1.0, 5000, 0.2))
+    sfx("UiSell", 2, lambda i: reverb(mix(register(), at(coins(0.8) * 0.6, 0.1)), 1.0, 5000, 0.2))
+    sfx("UiDeny", 2, lambda i: lowpass(np.sign(sine(115, 0.22)) * env_ad(0.22, 0.005, 0.15, 0.07), 1800) * 0.7, 0.45)
+
+    # Station services
+    sfx("FuelPump", 1, lambda i: mix(motor(1.6, 48, 0.4), at(bubbles(1.2, 40, 150, 600) * 0.5, 0.3),
+                                     at(metal_hit(1.6, 0.8, 0.2) * 0.4, 1.45)))
+    sfx("Register", 1, lambda i: register())
+    sfx("Repair", 1, lambda i: reverb(mix(*[at(metal_hit(jitter(0.9, 0.1), 1.4, 0.18), 0.12 + k * 0.28) for k in range(4)],
+                                          at(hiss(0.9, 5000, 1.5, 0.02, 0.4) * 0.4, 1.2)), 1.5, 4000, 0.3))
+    sfx("UpgradeInstall", 1, lambda i: reverb(mix(*[at(click_hard() * 0.5, k * 0.07) for k in range(8)],
+                                                  at(metal_hit(1.9, 0.8, 0.3), 0.75), at(thump(70, 0.4, 0.1), 0.75)), 1.5, 3500, 0.3))
+
+    # Submarine mechanisms
+    sfx("LeverClunk", 3, lambda i: reverb(mix(thump(jitter(90, 0.1), 0.3, 0.06), metal_hit(jitter(1.3, 0.1), 0.8, 0.12) * 0.7,
+                                              at(click_hard() * 0.4, 0.035)), 0.9, 3000, 0.22))
+    sfx("SwitchClick", 3, lambda i: mix(click_hard(), at(click_hard() * 0.4, jitter(0.03, 0.2))))
+    sfx("DoorSlideOpen", 2, lambda i: door_slide(1.2, True))
+    sfx("DoorSlideClose", 2, lambda i: door_slide(1.1, False))
+    sfx("HatchOpen", 2, lambda i: reverb(mix(wheel_squeal(0.9), at(hiss(0.8, 2500, 2.5, 0.01, 0.5) * 0.6, 0.85),
+                                             at(metal_hit(2.4, 0.7, 0.35), 0.95), at(thump(55, 0.5, 0.12), 0.95)), 1.6, 3000, 0.3))
+    sfx("HatchClose", 2, lambda i: reverb(mix(metal_hit(2.6, 0.7, 0.4), thump(50, 0.6, 0.14), at(wheel_squeal(0.6) * 0.7, 0.35),
+                                              at(click_hard() * 0.6, 1.0)), 1.6, 3000, 0.3))
+    sfx("ClampsRelease", 1, lambda i: reverb(mix(hiss(1.6, 1800, 2.5, 0.02, 0.9) * 0.6, at(metal_hit(4.5, 0.5, 0.8), 0.25),
+                                                 at(thump(38, 1.2, 0.35), 0.25), at(creak(1.5, 0.6, 0.6) * 0.4, 0.6)), 2.4, 2000, 0.4))
+    sfx("ClampsEngage", 1, lambda i: reverb(mix(metal_hit(4.0, 0.5, 0.7), thump(42, 1.0, 0.3), at(hiss(0.8, 1800, 2.0, 0.05, 0.5) * 0.4, 0.3)), 2.2, 2000, 0.4))
+    sfx("HullImpactLight", 4, lambda i: reverb(mix(metal_hit(jitter(3.0, 0.15), 0.5, 0.35), thump(jitter(60, 0.1), 0.5, 0.1)), 1.8, 2200, 0.35))
+    sfx("HullImpactHeavy", 3, lambda i: reverb(mix(metal_hit(jitter(5.0, 0.1), 0.4, 1.0), thump(34, 1.6, 0.4) * 1.2,
+                                                   at(creak(2.0, 0.45, 1.0) * 0.6, 0.4), lowpass(noise(0.4), 600) * env_exp(0.4, 0.1)), 3.0, 1600, 0.45))
+    sfx("MetalCreak", 6, lambda i: reverb(creak(jitter(1.8, 0.3), jitter(0.8, 0.25), 1.0), 2.0, 2500, 0.35), 0.8)
+    sfx("MetalGroan", 4, lambda i: reverb(groan(jitter(3.2, 0.2)), 2.8, 1500, 0.45), 0.85)
+    sfx("SonarPing", 2, lambda i: reverb(sine(glide(1480, 1440, 1.6), 1.6) * env_exp(1.6, 0.35, 0.003)
+                                         + sine(2960, 1.6) * env_exp(1.6, 0.12, 0.003) * 0.15, 3.2, 3000, 0.45))
+    sfx("Bubbles", 3, lambda i: bubbles(1.2, 26))
+    sfx("Alarm", 1, lambda i: lowpass(np.concatenate([np.sign(sine(f, 0.45)) * env_ad(0.45, 0.01, 0.4, 0.05) for f in (620, 470, 620, 470)]), 2500) * 0.6, 0.5)
+    sfx("Drip", 5, lambda i: reverb(drip(), 1.4, 4000, 0.4), 0.7)
+    sfx("EngineStart", 1, lambda i: motor(2.4, 38, 1.0, rising=True))
+    sfx("EngineStop", 1, lambda i: motor(2.6, 38, 1.0, rising=False))
+    sfx("Spark", 3, lambda i: highpass(np.where(rng.random(int(0.35 * SR)) > 0.985, rng.standard_normal(int(0.35 * SR)), 0.0), 2500) * env_ad(0.35, 0.002, 0.15, 0.2))
+
+    # Ambience one-shots (things out there)
+    sfx("DistantMoan", 4, lambda i: underwater(reverb(moan(jitter(5.0, 0.2), jitter(70, 0.25)), 5.0, 900, 0.6), 600), 0.8)
+    sfx("DistantKnock", 3, lambda i: underwater(reverb(mix(*[at(metal_hit(4.0, 0.4, 0.4) * rng.uniform(0.5, 1), k * jitter(0.7, 0.2)) for k in range(3)]), 4.0, 900, 0.65), 700), 0.7)
+    sfx("WhaleCall", 3, lambda i: underwater(reverb(moan(jitter(5.5, 0.15), jitter(210, 0.25), wide=True), 5.5, 1500, 0.6), 1400), 0.75)
+
+
+def coins(seconds):
+    out = np.zeros(int(seconds * SR) + SR)
+    for _ in range(9):
+        f = rng.uniform(2800, 5200)
+        c = sum(sine(f * r, 0.3) * env_exp(0.3, 0.06 / (1 + k)) for k, r in enumerate((1, 1.48, 2.3)))
+        s = int(rng.uniform(0, seconds) * SR)
+        out[s: s + len(c)] += c * rng.uniform(0.2, 0.6)
+    return out
+
+
+def register():
+    bell = sum(sine(2100 * r, 1.0) * env_exp(1.0, 0.35 / (1 + k)) * g for k, (r, g) in enumerate([(1, 1), (2.4, 0.4), (3.9, 0.2)]))
+    return mix(click_hard(), at(click_hard() * 0.7, 0.06), at(thump(160, 0.2, 0.04) * 0.6, 0.08), at(bell * 0.7, 0.12))
+
+
+def click_hard():
+    return mix(bandpass(noise(0.015), 3500, 1.2) * env_exp(0.015, 0.002), metal_hit(0.35, 1.5, 0.02) * 0.3)
+
+
+def motor(seconds, fundamental, level, rising=None):
+    t = t_axis(seconds)
+    if rising is None:
+        f = np.full_like(t, fundamental)
+        amp = env_ad(seconds, 0.15, seconds - 0.3, 0.3)
+    elif rising:
+        f = fundamental * (0.25 + 0.75 * (1 - np.exp(-t * 2.0)))
+        amp = np.clip(t / 0.4, 0, 1)
+    else:
+        f = fundamental * (0.2 + 0.8 * np.exp(-t * 1.4))
+        amp = np.exp(-t * 0.9)
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    sig = sum(np.sin(phase * h) / h ** 0.7 for h in range(1, 9))
+    sig += lowpass(noise(seconds), 400) * 0.3
+    return lowpass(sig * amp, 1800) * level
+
+
+def door_slide(seconds, opening):
+    t = t_axis(seconds)
+    roll = lowpass(noise(seconds), 500) * env_ad(seconds, 0.1, seconds - 0.25, 0.2)
+    ticks = np.zeros_like(t)
+    for k in range(int(seconds * 18)):
+        i = int((k / 18 + rng.uniform(0, 0.02)) * SR)
+        if i < len(ticks):
+            ticks[i] = rng.uniform(0.3, 1.0)
+    ticks = resonator(ticks, [900, 1700], [0.01, 0.006]) * 0.15
+    end = at(metal_hit(2.0 if opening else 2.4, 0.7, 0.3) * 0.8, seconds - 0.12)
+    return reverb(mix(roll, ticks, end, at(thump(70, 0.3, 0.07), seconds - 0.12)), 1.2, 3000, 0.25)
+
+
+def wheel_squeal(seconds):
+    f = glide(jitter(900, 0.1), jitter(700, 0.1), seconds) * (1 + 0.02 * sine(9, seconds))
+    return mix(creak(seconds, 2.2, 0.4) * 0.6, sine(f, seconds) * env_ad(seconds, 0.05, seconds - 0.2, 0.2) * 0.15)
+
+
+def drip():
+    d = 0.06
+    plink = sine(glide(jitter(1400, 0.2), jitter(2800, 0.2), d, 0.5), d) * env_exp(d, 0.012, 0.0005)
+    return mix(plink, bandpass(noise(0.02), 5000, 1.5) * env_exp(0.02, 0.003) * 0.2)
+
+
+def groan(seconds):
+    t = t_axis(seconds)
+    f = jitter(46, 0.2) * (1 + 0.18 * np.sin(2 * np.pi * 0.31 * t) + 0.06 * np.sin(2 * np.pi * 2.3 * t))
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    saw = sum(np.sin(phase * h) / h for h in range(1, 14))
+    body = resonator(saw * env_ad(seconds, 0.6, seconds - 1.2, 1.2) * 0.02, [180, 410, 760], [0.15, 0.1, 0.06])
+    return mix(body, creak(seconds, 0.35, 1.2) * 0.35)
+
+
+def moan(seconds, base, wide=False):
+    t = t_axis(seconds)
+    shape = np.sin(np.pi * np.clip(t / seconds, 0, 1)) ** 1.5
+    f = base * (1 + (0.6 if wide else 0.25) * np.sin(np.pi * t / seconds * (1.5 if wide else 1.0)) + 0.015 * np.sin(2 * np.pi * 5.2 * t))
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    tone = sum(np.sin(phase * h) * (0.6 ** h) for h in range(1, 7))
+    formant = bandpass(tone, base * 3.2, 1.6) + bandpass(tone, base * 6.5, 1.2) * 0.4
+    return formant * shape
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# loops (seamless: render long, crossfade tail into head)
+# ----------------------------------------------------------------------------------------------------------------------
+
+def make_loop(name, seconds, maker, xfade=1.0, peak=0.8):
+    total = maker(seconds + xfade)
+    n, x = int(seconds * SR), int(xfade * SR)
+    loop = total[:n].copy()
+    ramp = np.linspace(0, 1, x)
+    loop[:x] = loop[:x] * ramp + total[n: n + x] * (1 - ramp)
+    loop = loop / (np.max(np.abs(loop)) + 1e-9) * peak
+    data = (np.clip(loop, -1, 1) * 32767).astype(np.int16)
+    os.makedirs(LOOPS, exist_ok=True)
+    with wave.open(os.path.join(LOOPS, name + ".wav"), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes(data.tobytes())
+
+
+def engine_loop(seconds):
+    t = t_axis(seconds)
+    f = 38 * (1 + 0.004 * np.sin(2 * np.pi * 0.21 * t))
+    phase = 2 * np.pi * np.cumsum(f) / SR
+    sig = sum(np.sin(phase * h + h) / h ** 0.6 for h in range(1, 12))
+    knock = (np.sin(phase * 0.5) > 0.96).astype(float)
+    knock = resonator(knock, [140, 330], [0.02, 0.012]) * 0.08
+    return lowpass(sig + knock[: len(sig)] + lowpass(noise(seconds), 300) * 0.4, 1400)
+
+
+def hum_loop(seconds):
+    t = t_axis(seconds)
+    sig = sine(50, seconds) * 0.6 + sine(100, seconds) * 0.4 + sine(150, seconds) * 0.25 + sine(250, seconds) * 0.08
+    buzz = bandpass(noise(seconds), 3800, 1.0) * 0.04 * (1 + 0.3 * np.sin(2 * np.pi * 0.13 * t))
+    return sig + buzz
+
+
+def prop_loop(seconds):
+    t = t_axis(seconds)
+    wash = lowpass(noise(seconds), 650) * (0.75 + 0.25 * np.sin(2 * np.pi * 7.6 * t) ** 2)
+    return (wash + lowpass(bubbles(seconds, int(seconds * 25), 120, 500), 900)[: len(wash)] * 0.25)
+
+
+def flow_loop(seconds):
+    t = t_axis(seconds)
+    return bandpass(noise(seconds), 900, 2.5) * (0.8 + 0.2 * np.sin(2 * np.pi * 0.17 * t))
+
+
+def station_ambience(seconds):
+    t = t_axis(seconds)
+    room = lowpass(noise(seconds), 140) * 1.2 + sine(60, seconds) * 0.08
+    machinery = lowpass(sum(np.sin(2 * np.pi * f * t) for f in (31, 47, 93)) * 0.1, 400)
+    events = np.zeros_like(t)
+    for _ in range(int(seconds / 3)):
+        e = reverb(drip(), 1.4, 4000, 0.5) * 0.15 if rng.random() < 0.6 else reverb(creak(1.2, 0.7), 2.0, 2000, 0.5) * 0.12
+        s = int(rng.uniform(0, seconds - 3) * SR)
+        events[s: s + len(e)] += e[: len(events) - s]
+    return reverb(room + machinery, 2.5, 1200, 0.3)[: len(t)] + events
+
+
+def deep_ambience(seconds):
+    t = t_axis(seconds)
+    rumble = lowpass(noise(seconds), 90) * 1.5
+    swell = 0.7 + 0.3 * np.sin(2 * np.pi * t / seconds * 2)
+    tones = sum(sine(f, seconds) * 0.03 for f in (41, 61.5))
+    return (rumble + tones) * swell
+
+
+if __name__ == "__main__":
+    make_all()
+    make_loop("Loop_Engine", 8.0, engine_loop)
+    make_loop("Loop_Hum", 6.0, hum_loop, peak=0.6)
+    make_loop("Loop_Prop", 8.0, prop_loop)
+    make_loop("Loop_Flow", 8.0, flow_loop)
+    make_loop("Amb_Station", 24.0, station_ambience, xfade=2.0, peak=0.7)
+    make_loop("Amb_Deep", 24.0, deep_ambience, xfade=2.0, peak=0.7)
+    print("sfx:", len(os.listdir(SFX)), "files; loops:", sorted(os.listdir(LOOPS)))

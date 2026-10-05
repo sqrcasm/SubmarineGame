@@ -22,7 +22,7 @@ namespace SubGame
             [NonSerialized] public float velocity;
         }
 
-        private static readonly int EmissionColorId = Shader.PropertyToID("_EmissionColor");
+        private static readonly int ParamsId = Shader.PropertyToID("_Params");
 
         [SerializeField] private Gauge depth = new Gauge();
         [SerializeField] private Gauge fuel = new Gauge();
@@ -34,9 +34,9 @@ namespace SubGame
 
         [Header("Sonar (placeholder)")]
         [SerializeField] private Renderer sonarScreen;
-        [SerializeField] private Color sonarColor = new Color(0.2f, 1f, 0.75f);
-        [SerializeField] private float sonarIdleIntensity = 0.6f;
-        [SerializeField] private float sonarPingIntensity = 3.5f;
+        [SerializeField] private float sonarSweepSpeed = 0.31f;
+        [SerializeField] private float sonarRings = 4f;
+        [SerializeField] private float sonarIntensity = 1.6f;
         [SerializeField] private float pingInterval = 3.2f;
 
         private SubmarineVessel vessel;
@@ -93,10 +93,11 @@ namespace SubGame
 
             if (sonarScreen != null)
             {
-                float flash = sonarActive ? Mathf.Exp(-sincePing * 2.2f) : 0f;
-                float intensity = power ? sonarIdleIntensity + sonarPingIntensity * flash : 0f;
+                // SG_SonarScreen: x sweep speed, y rings, z intensity, w ping flash.
+                float flash = sonarActive ? Mathf.Exp(-sincePing * 2.2f) * 0.5f : 0f;
+                float intensity = power ? (sonarActive ? sonarIntensity : sonarIntensity * 0.25f) : 0f;
                 sonarScreen.GetPropertyBlock(block);
-                block.SetColor(EmissionColorId, sonarColor * intensity);
+                block.SetVector(ParamsId, new Vector4(sonarActive ? sonarSweepSpeed : 0f, sonarRings, intensity, flash));
                 sonarScreen.SetPropertyBlock(block);
             }
         }
