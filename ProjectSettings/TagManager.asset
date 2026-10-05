@@ -14,10 +14,10 @@ TagManager:
   - Player
   - Submarine
   - Monster
-  - 
-  - 
-  - 
-  - 
+  - InteriorProxy
+  - PlayerProxy
+  - Interactable
+  - SubWalk
   - 
   - 
   - 

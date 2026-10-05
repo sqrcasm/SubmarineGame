@@ -1,0 +1,30 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3c35874f670d1764c9f4f42859055748, type: 3}
+  m_Name: SubStats_Explorer
+  m_EditorClassIdentifier: SubGame.Core::SubGame.Core.SubmarineStatsDefinition
+  maxHull: 100
+  damageResistance: 0
+  safeImpactSpeed: 1.6
+  massKg: 42000
+  engineThrust: 120000
+  maxSpeed: 6
+  verticalForce: 70000
+  yawTorque: 900000
+  pitchTorque: 600000
+  fuelCapacity: 200
+  idleBurnPerSecond: 0.02
+  thrustBurnPerSecond: 0.85
+  ballastBurnPerSecond: 0.25
+  lightRange: 32
+  lightIntensity: 1
+  sonarRange: 120

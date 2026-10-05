@@ -32,7 +32,7 @@ namespace SubGame.EditorTools
                                                          StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic;
         private const StaticEditorFlags PropFlags = StaticEditorFlags.ContributeGI | StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic;
 
-        private static readonly Color Tungsten = new Color(1f, 0.74f, 0.47f);
+        private static readonly Color Tungsten = new Color(1f, 0.82f, 0.62f);
         private static readonly Color PoolTeal = new Color(0.25f, 0.85f, 0.8f);
 
         private static Light sun;
@@ -272,22 +272,22 @@ namespace SubGame.EditorTools
             foreach (Vector3 p in pendants)
             {
                 Place(Kit + "SM_Kit_Lamp_Dome.fbx", lamps, p, 0f, PropFlags);
-                PointLight(lamps, "Light_Pendant", p + Vector3.down * 1.35f, Tungsten, 11f, 2.6f, LightmapBakeType.Baked);
+                PointLight(lamps, "Light_Pendant", p + Vector3.down * 1.35f, Tungsten, 18f, 48f, LightmapBakeType.Baked);
             }
 
             foreach (float z in new[] { -12f, -4f, 4f, 12f })
             {
                 Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(-11.97f, 2.7f, z), 90f, PropFlags);
-                PointLight(lamps, "Light_WallCage", new Vector3(-11.6f, 2.5f, z), Tungsten, 5f, 1.2f, LightmapBakeType.Baked);
+                PointLight(lamps, "Light_WallCage", new Vector3(-11.6f, 2.5f, z), Tungsten, 8f, 9f, LightmapBakeType.Baked);
                 Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(7.97f, 2.7f, z - 2f), -90f, PropFlags);
-                PointLight(lamps, "Light_WallCage", new Vector3(7.6f, 2.5f, z - 2f), Tungsten, 5f, 1.2f, LightmapBakeType.Baked);
+                PointLight(lamps, "Light_WallCage", new Vector3(7.6f, 2.5f, z - 2f), Tungsten, 8f, 9f, LightmapBakeType.Baked);
             }
 
             // The pool glows teal from lamps under the surface; two realtime spots throw caustics onto the ceiling.
-            PointLight(lamps, "Light_PoolGlow", new Vector3(0f, -1.0f, -9f), PoolTeal, 9f, 2.2f, LightmapBakeType.Baked);
-            PointLight(lamps, "Light_PoolGlow", new Vector3(0f, -1.0f, 6f), PoolTeal, 9f, 2.2f, LightmapBakeType.Baked);
-            Light ca = SpotLight(lamps, "Light_PoolCaustics", new Vector3(0f, -1.2f, -8f), new Vector3(-90f, 0f, 0f), PoolTeal * 0.8f + Color.white * 0.2f, 13f, 125f, 1.6f, LightmapBakeType.Realtime);
-            Light cb = SpotLight(lamps, "Light_PoolCaustics", new Vector3(0f, -1.2f, 6f), new Vector3(-90f, 0f, 0f), PoolTeal * 0.8f + Color.white * 0.2f, 13f, 125f, 1.6f, LightmapBakeType.Realtime);
+            PointLight(lamps, "Light_PoolGlow", new Vector3(0f, -1.0f, -9f), PoolTeal, 11f, 16f, LightmapBakeType.Baked);
+            PointLight(lamps, "Light_PoolGlow", new Vector3(0f, -1.0f, 6f), PoolTeal, 11f, 16f, LightmapBakeType.Baked);
+            Light ca = SpotLight(lamps, "Light_PoolCaustics", new Vector3(0f, -1.2f, -8f), new Vector3(-90f, 0f, 0f), PoolTeal * 0.8f + Color.white * 0.2f, 14f, 125f, 22f, LightmapBakeType.Realtime);
+            Light cb = SpotLight(lamps, "Light_PoolCaustics", new Vector3(0f, -1.2f, 6f), new Vector3(-90f, 0f, 0f), PoolTeal * 0.8f + Color.white * 0.2f, 14f, 125f, 22f, LightmapBakeType.Realtime);
             poolLights.Add(ca);
             poolLights.Add(cb);
 
@@ -415,7 +415,10 @@ namespace SubGame.EditorTools
             var box = trigger.AddComponent<BoxCollider>();
             box.isTrigger = true;
             box.size = kind == TerminalKind.Salvage ? new Vector3(3.1f, 1.4f, 1.2f) : new Vector3(1.4f, 1.6f, 1.2f);
-            Light lamp = PointLight(go.transform, "StatusLamp", go.transform.TransformPoint(triggerCenter + new Vector3(0f, 0.9f, 0.4f)), lampColor, 3.2f, 0.9f, LightmapBakeType.Realtime);
+            // Baked work light over every service point: pools of light where the gameplay happens.
+            Vector3 over = go.transform.TransformPoint(triggerCenter + new Vector3(0f, 2.6f, 0.6f));
+            SpotLight(go.transform, "WorkLight", over, new Vector3(90f, 0f, 0f), new Color(1f, 0.86f, 0.68f), 9f, 95f, 26f, LightmapBakeType.Baked);
+            Light lamp = PointLight(go.transform, "StatusLamp", go.transform.TransformPoint(triggerCenter + new Vector3(0f, 0.9f, 0.4f)), lampColor, 3.5f, 3f, LightmapBakeType.Realtime);
             var terminal = go.AddComponent<StationTerminal>();
             terminal.Configure(kind, title, "HADAL REST STATION", flavor, prompt, lamp);
         }
@@ -505,14 +508,14 @@ namespace SubGame.EditorTools
                 Place(Kit + "SM_Kit_Floodlight.fbx", parent, p, 0f, PropFlags);
                 Vector3 outward = new Vector3(p.x + 2f, 0f, p.z + 2f).normalized;
                 Light l = SpotLight(parent, "Light_Flood", p + Vector3.down * 0.5f, Quaternion.LookRotation(Vector3.down * 2f + outward).eulerAngles,
-                    new Color(1f, 0.88f, 0.7f), 34f, 70f, 7f, LightmapBakeType.Realtime);
+                    new Color(1f, 0.9f, 0.75f), 55f, 75f, 1100f, LightmapBakeType.Realtime);
                 l.shadows = LightShadows.None;
             }
 
             foreach (Vector3 p in new[] { new Vector3(-12f, 8.2f, -20f), new Vector3(8f, 8.2f, -20f), new Vector3(-12f, 8.2f, 16f), new Vector3(8f, 8.2f, 16f) })
             {
                 Place(Kit + "SM_Kit_Beacon.fbx", parent, p, 0f, PropFlags);
-                PointLight(parent, "Light_Beacon", p + Vector3.up * 0.3f, new Color(1f, 0.15f, 0.08f), 9f, 2.5f, LightmapBakeType.Realtime);
+                PointLight(parent, "Light_Beacon", p + Vector3.up * 0.3f, new Color(1f, 0.15f, 0.08f), 12f, 18f, LightmapBakeType.Realtime);
             }
         }
 
@@ -576,9 +579,53 @@ namespace SubGame.EditorTools
             mr.shadowCastingMode = ShadowCastingMode.Off;
             GameObjectUtility.SetStaticEditorFlags(bed, StaticEditorFlags.OccludeeStatic);
 
+            // Fake god rays slanting down through the open water around the station.
+            Transform raysRoot = Child(parent, "GodRays");
+            var rayRenderers = new List<Renderer>();
+            Vector3[] rayBases = { new Vector3(-30f, 34f, 40f), new Vector3(10f, 36f, 70f), new Vector3(-6f, 35f, 120f), new Vector3(28f, 34f, 30f),
+                                   new Vector3(-40f, 36f, -20f), new Vector3(20f, 35f, 170f), new Vector3(-18f, 34f, 230f) };
+            Quaternion rayDir = Quaternion.LookRotation(Quaternion.Euler(72f, 28f, 0f) * Vector3.forward);
+            for (int i = 0; i < rayBases.Length; i++)
+            {
+                rayRenderers.Add(FxBuilder.FxObject("GodRay_" + i, raysRoot, FxBuilder.GodRayCone, FxBuilder.GodRay, rayBases[i], rayDir * Quaternion.Euler(0f, 0f, i * 37f),
+                    Vector3.one * (0.8f + 0.12f * (i % 3))));
+            }
+
+            raysRoot.gameObject.AddComponent<GodRays>().Configure(rayRenderers.ToArray());
+
+            // Bioluminescent clusters around the station legs and along the way out.
+            Transform bioRoot = Child(parent, "Bioluminescence");
+            var rng = new System.Random(7);
+            Vector3[] bioCenters = { new Vector3(-11f, -24.2f, -19f), new Vector3(7f, -24.2f, -19f), new Vector3(-11f, -24.2f, 15f), new Vector3(7f, -24.2f, 15f),
+                                     new Vector3(-14f, -24.2f, -2f), new Vector3(10f, -24.2f, -2f), new Vector3(4f, -24.2f, 60f), new Vector3(-9f, -24.2f, 110f),
+                                     new Vector3(15f, -24.2f, 160f), new Vector3(25f, -24.2f, 400f), new Vector3(36f, -24.2f, 430f) };
+            foreach (Vector3 c in bioCenters)
+            {
+                int n = 4 + rng.Next(5);
+                for (int k = 0; k < n; k++)
+                {
+                    var p = c + new Vector3((float)(rng.NextDouble() * 6 - 3), 0f, (float)(rng.NextDouble() * 6 - 3));
+                    float s = 0.6f + (float)rng.NextDouble() * 1.2f;
+                    FxBuilder.FxObject("Bio", bioRoot, FxBuilder.BioCard, FxBuilder.Bio, p, Quaternion.Euler(0f, rng.Next(360), 0f), Vector3.one * s);
+                }
+            }
+
+            // Leviathan silhouettes for the threat director (inactive until a pass starts).
+            Transform threat = Child(parent, "Threat");
+            var silhouettes = new List<Transform>();
+            for (int i = 0; i < 2; i++)
+            {
+                MeshRenderer lev = FxBuilder.FxObject("Leviathan_" + i, threat, FxBuilder.Leviathan, FxBuilder.Silhouette, new Vector3(0f, -40f, 200f + i * 50f),
+                    Quaternion.identity, Vector3.one * (1f + 0.35f * i));
+                lev.gameObject.SetActive(false);
+                silhouettes.Add(lev.transform);
+            }
+
+            threat.gameObject.AddComponent<ThreatDirector>().Configure(silhouettes.ToArray());
+
             // Placeholder ruin markers for each destination.
             var maps = new[] { "map_chapel", "map_foundry", "map_cathedral" };
-            Vector3[] spots = { new Vector3(30f, -60f, 420f), new Vector3(-520f, -170f, 780f), new Vector3(900f, -560f, 1850f) };
+            Vector3[] spots = { new Vector3(30f, -18f, 420f), new Vector3(-520f, -18f, 780f), new Vector3(900f, -18f, 1850f) };
             for (int i = 0; i < maps.Length; i++)
             {
                 var map = AssetDatabase.LoadAssetAtPath<MapDefinition>($"{DataAssetBuilder.Root}/Maps/{maps[i]}.asset");
@@ -592,7 +639,7 @@ namespace SubGame.EditorTools
                 if (leaning != null) leaning.transform.rotation = Quaternion.Euler(0f, 40f, 24f);
                 Place(Kit + "SM_Kit_WallPorthole_4x4.fbx", visuals.transform, spots[i] + new Vector3(0f, -4f, 3f), 180f, 0);
                 Place(Kit + "SM_Kit_Beacon.fbx", visuals.transform, spots[i] + new Vector3(-3f, 0.05f, 1f), 0f, 0);
-                Light beacon = PointLight(visuals.transform, "Beacon", spots[i] + new Vector3(-3f, 0.6f, 1f), new Color(1f, 0.55f, 0.2f), 40f, 6f, LightmapBakeType.Realtime);
+                Light beacon = PointLight(visuals.transform, "Beacon", spots[i] + new Vector3(-3f, 0.6f, 1f), new Color(1f, 0.55f, 0.2f), 60f, 420f, LightmapBakeType.Realtime);
                 root.AddComponent<RuinMarker>().Configure(map, beacon, visuals);
             }
         }
@@ -617,9 +664,8 @@ namespace SubGame.EditorTools
 
         private static void BuildSystems(Transform parent)
         {
-            // Networking
+            // Networking (NGO requires the NetworkManager to be a root object)
             var netGo = new GameObject("NetworkManager");
-            netGo.transform.SetParent(parent, false);
             var transport = netGo.AddComponent<UnityTransport>();
             transport.SetConnectionData("127.0.0.1", 7777, "0.0.0.0");
             var nm = netGo.AddComponent<NetworkManager>();
@@ -683,6 +729,10 @@ namespace SubGame.EditorTools
             audioGo.transform.SetParent(parent, false);
             var director = audioGo.AddComponent<AudioDirector>();
             AudioAssets.Wire(director);
+            var ambience = audioGo.AddComponent<AmbienceDirector>();
+            var mixer = AssetDatabase.LoadAssetAtPath<UnityEngine.Audio.AudioMixer>(AudioAssets.MixerPath);
+            ambience.Configure(AssetDatabase.LoadAssetAtPath<AudioClip>(AudioAssets.LoopFolder + "/Amb_Station.wav"),
+                AssetDatabase.LoadAssetAtPath<AudioClip>(AudioAssets.LoopFolder + "/Amb_Deep.wav"), AudioAssets.Group(mixer, "Ambience"));
 
             var uiGo = new GameObject("GameUI");
             uiGo.transform.SetParent(parent, false);
@@ -695,6 +745,19 @@ namespace SubGame.EditorTools
             es.transform.SetParent(parent, false);
             es.AddComponent<EventSystem>();
             es.AddComponent<InputSystemUIInputModule>();
+
+            // Camera + listener until the local diver spawns (and the fallback view if networking fails).
+            var bootCam = new GameObject("BootCamera");
+            bootCam.transform.SetParent(parent, false);
+            bootCam.transform.SetPositionAndRotation(new Vector3(-9.5f, 2.2f, 4f), Quaternion.LookRotation(new Vector3(1f, -0.12f, -0.3f)));
+            var bc = bootCam.AddComponent<Camera>();
+            bc.nearClipPlane = 0.05f;
+            bc.farClipPlane = 400f;
+            bc.fieldOfView = 70f;
+            var bcData = bootCam.AddComponent<UniversalAdditionalCameraData>();
+            bcData.renderPostProcessing = true;
+            bootCam.AddComponent<AudioListener>();
+            bootCam.AddComponent<BootCamera>();
 
             // Water surfaces
             WaterSurfaces.Place(parent.parent != null ? parent.parent : parent);
@@ -775,6 +838,8 @@ namespace SubGame.EditorTools
             settings.mixedBakeMode = MixedLightingMode.IndirectOnly;
             settings.directionalityMode = LightmapsMode.NonDirectional;
             settings.lightmapCompression = LightmapCompression.NormalQuality;
+            settings.indirectScale = 1.4f;
+            settings.albedoBoost = 1.2f;
             settings.ao = true;
             settings.aoMaxDistance = 1.2f;
             settings.filteringMode = LightingSettings.FilterMode.Auto;

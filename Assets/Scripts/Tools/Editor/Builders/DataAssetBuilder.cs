@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using SubGame.Core;
 using UnityEditor;
 using UnityEngine;
@@ -56,6 +57,7 @@ namespace SubGame.EditorTools
 
             var stats = BuildUtil.LoadOrCreate<SubmarineStatsDefinition>(Root + "/SubStats_Explorer.asset");
             var water = BuildUtil.LoadOrCreate<WaterEnvironmentProfile>(Root + "/WaterProfile_Default.asset");
+            ConfigureWater(water);
 
             var allItems = new List<ItemDefinition>();
             var stock = new List<ItemDefinition>();
@@ -113,6 +115,25 @@ namespace SubGame.EditorTools
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");
             return config;
+        }
+
+        /// <summary>The shelf-sea look: teal at the surface, green-black by 80 m, ink by 200 m.</summary>
+        private static void ConfigureWater(WaterEnvironmentProfile w)
+        {
+            w.fogColorByDepth = Grad((0f, new Color(0.10f, 0.34f, 0.36f)), (0.12f, new Color(0.05f, 0.21f, 0.23f)),
+                (0.4f, new Color(0.022f, 0.10f, 0.115f)), (1f, new Color(0.006f, 0.025f, 0.035f)));
+            w.ambientByDepth = Grad((0f, new Color(0.30f, 0.45f, 0.46f)), (0.15f, new Color(0.12f, 0.24f, 0.26f)),
+                (0.45f, new Color(0.05f, 0.10f, 0.12f)), (1f, new Color(0.02f, 0.035f, 0.05f)));
+            w.fogDensityByDepth = new AnimationCurve(new Keyframe(0f, 0.02f), new Keyframe(20f, 0.026f), new Keyframe(80f, 0.034f), new Keyframe(200f, 0.045f));
+            w.sunIntensityByDepth = new AnimationCurve(new Keyframe(0f, 1.2f), new Keyframe(25f, 0.5f), new Keyframe(60f, 0.12f), new Keyframe(100f, 0.02f));
+            EditorUtility.SetDirty(w);
+        }
+
+        private static Gradient Grad(params (float t, Color c)[] keys)
+        {
+            var g = new Gradient();
+            g.SetKeys(keys.Select(k => new GradientColorKey(k.c, k.t)).ToArray(), new[] { new GradientAlphaKey(1f, 0f), new GradientAlphaKey(1f, 1f) });
+            return g;
         }
 
         /// <summary>Links each scrap item to its pickup prefab (called by the prefab builder).</summary>

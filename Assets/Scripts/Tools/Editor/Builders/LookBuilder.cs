@@ -30,11 +30,11 @@ namespace SubGame.EditorTools
 
             Interior = Profile("VP_Interior", p =>
             {
-                Color(p, 0.25f, 14f, -6f, new Color(1f, 0.95f, 0.88f));
-                Bloom(p, 0.95f, 0.55f, 0.7f, new Color(1f, 0.85f, 0.7f));
-                Vignette(p, 0.28f, new Color(0.04f, 0.02f, 0.01f));
-                Balance(p, 6f, 2f);
-                Lgg(p, new Vector4(1f, 0.98f, 0.96f, -0.01f), new Vector4(1f, 1f, 1f, 0f), new Vector4(1f, 0.97f, 0.93f, 0f));
+                Color(p, 0.85f, 10f, -12f, new Color(1f, 0.985f, 0.965f));
+                Bloom(p, 1.0f, 0.5f, 0.7f, new Color(1f, 0.9f, 0.78f));
+                Vignette(p, 0.26f, new Color(0.02f, 0.02f, 0.02f));
+                Balance(p, -4f, 0f);
+                Lgg(p, new Vector4(0.97f, 0.99f, 1.03f, 0.005f), new Vector4(1f, 1f, 1f, 0.02f), new Vector4(1f, 0.985f, 0.96f, 0f));
                 Grain(p, 0.12f);
                 Chroma(p, 0.02f);
             });
@@ -52,10 +52,10 @@ namespace SubGame.EditorTools
 
             Shallow = Profile("VP_Shallow", p =>
             {
-                Color(p, 0.3f, 10f, -14f, new Color(0.78f, 1f, 0.97f));
+                Color(p, 0.55f, 10f, -10f, new Color(0.86f, 1f, 0.97f));
                 Bloom(p, 0.85f, 0.65f, 0.75f, new Color(0.7f, 1f, 0.92f));
                 Vignette(p, 0.3f, new Color(0f, 0.03f, 0.04f));
-                Balance(p, -20f, -6f);
+                Balance(p, -8f, -8f);
                 Lgg(p, new Vector4(0.9f, 1f, 1f, -0.005f), new Vector4(0.92f, 1f, 1f, 0f), new Vector4(0.85f, 1f, 0.98f, 0f));
                 Grain(p, 0.12f);
                 Chroma(p, 0.05f);
@@ -63,10 +63,10 @@ namespace SubGame.EditorTools
 
             Deep = Profile("VP_Deep", p =>
             {
-                Color(p, 0.15f, 18f, -24f, new Color(0.72f, 0.9f, 1f));
-                Bloom(p, 0.8f, 0.85f, 0.8f, new Color(0.65f, 0.9f, 1f));
-                Vignette(p, 0.4f, new Color(0f, 0.01f, 0.02f));
-                Balance(p, -28f, 0f);
+                Color(p, 0.6f, 14f, -16f, new Color(0.84f, 0.98f, 1f));
+                Bloom(p, 0.8f, 0.85f, 0.8f, new Color(0.65f, 0.95f, 1f));
+                Vignette(p, 0.38f, new Color(0f, 0.015f, 0.02f));
+                Balance(p, -10f, -10f);
                 Lgg(p, new Vector4(0.9f, 0.97f, 1.05f, -0.01f), new Vector4(0.9f, 0.98f, 1.05f, 0f), new Vector4(0.85f, 0.95f, 1f, 0f));
                 Grain(p, 0.18f);
                 Chroma(p, 0.08f);
@@ -74,10 +74,10 @@ namespace SubGame.EditorTools
 
             Abyss = Profile("VP_Abyss", p =>
             {
-                Color(p, 0.05f, 24f, -35f, new Color(0.7f, 0.82f, 1f));
-                Bloom(p, 0.75f, 1.05f, 0.85f, new Color(0.6f, 0.85f, 1f));
-                Vignette(p, 0.5f, new Color(0f, 0f, 0.01f));
-                Balance(p, -35f, 4f);
+                Color(p, 0.5f, 20f, -26f, new Color(0.8f, 0.93f, 1f));
+                Bloom(p, 0.75f, 1.05f, 0.85f, new Color(0.6f, 0.9f, 1f));
+                Vignette(p, 0.48f, new Color(0f, 0.005f, 0.01f));
+                Balance(p, -14f, -6f);
                 Lgg(p, new Vector4(0.88f, 0.93f, 1.05f, -0.015f), new Vector4(0.88f, 0.95f, 1.05f, 0f), new Vector4(0.8f, 0.9f, 1f, 0f));
                 Grain(p, 0.28f);
                 Chroma(p, 0.12f);
