@@ -1,0 +1,961 @@
+"""Explorer-class salvage submarine: original design (riveted bronze hull, brass bands, verdigris sail, glass dome bow).
+
+Run: blender -b --factory-startup -P build_submarine.py
+Output: Assets/Art/Submarine/Explorer/SM_Sub_Explorer.fbx, Art/BlenderSource/Submarine.blend, previews in previews/
+
+Sub-local Unity space: origin on the hull axis, +Z forward (bow), +Y up, +X starboard. Interior deck top at y = -0.8,
+so docking the sub with its origin 0.8 m above a walkway puts the deck flush with the walkway.
+
+Hierarchy (Unity names):
+  SM_Sub_Explorer
+    Exterior (Exterior_LOD0/1/2)       -> LODGroup created by the importer
+    Hatch_Outer, Propeller, BowPlanes, Rudder, Spotlight           (animated parts, pivots on their hinge/axle)
+    Interior
+      Int_Cockpit, Int_Crew, Int_Mid, Int_Cargo, Int_Engine       (culling zones)
+      Door_AirlockInner, Door_Engine, Needle_*, Lever_*, Switch_Lights, Screen_Sonar
+    InteriorCollision/Col_*_COL                                   (static proxy collision, imported as MeshColliders)
+    Anchors (empties): Light_*, Anchor_*, Seat_*
+"""
+import math
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import blib  # noqa: E402
+from blib import (MB, anchor, bridge, circle, mesh_at, opening_jambs, rounded_top_outline, set_unity_transform,  # noqa: E402
+                  trs)
+
+OUT = os.path.join(blib.ROOT, "Assets", "Art", "Submarine", "Explorer")
+IRON, BRASS, VERD, GRATE, TREAD = "M_Kit_IronPlate", "M_Kit_Brass", "M_Kit_Verdigris", "M_Kit_Grate", "M_Kit_TreadPlate"
+BLACK, GREEN, OCHRE, RED, CREAM = "M_Kit_PaintBlack", "M_Kit_PaintGreen", "M_Kit_PaintOchre", "M_Kit_PaintRed", "M_Kit_PaintCream"
+HAZ, RUB, GLASS, WOOD, LEATHER = "M_Kit_Hazard", "M_Kit_Rubber", "M_Kit_Glass", "M_Kit_Wood", "M_Kit_Leather"
+BULB, TEAL, AMBER, REDBULB, FACE, CHART, LENS = ("M_Emit_Tungsten", "M_Emit_Teal", "M_Emit_Amber", "M_Emit_Red", "M_Gauge_Face",
+                                                  "M_Prop_Chart", "M_Sub_HeadlightLens")
+blib.MAT_TEX["M_Prop_Chart"] = ("Props/T_Prop_Chart_BC", "Kit/T_Kit_Paint_N", "Kit/T_Kit_Paint_MAS")
+blib.FLAT["M_Sub_HeadlightLens"] = ((1.0, 0.95, 0.85), 0.0, 0.1, 10.0)
+blib.MAT_TEX["M_Sub_Hull"] = "Kit/T_Kit_IronPlate"
+blib.TILE["M_Sub_Hull"] = (4.0, 4.0)
+HULL = "M_Sub_Hull"
+blib.FLAT["M_Sub_NavRed"] = ((1.0, 0.1, 0.05), 0.0, 0.3, 6.0)
+blib.FLAT["M_Sub_NavGreen"] = ((0.1, 1.0, 0.3), 0.0, 0.3, 6.0)
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Dimensions
+# ----------------------------------------------------------------------------------------------------------------------
+R_OUT, R_IN = 2.5, 2.35
+FLOOR = -0.8
+Z_CYL_A, Z_CYL_B = -8.0, 7.5          # cylindrical pressure hull
+Z_DOME = 9.6                          # dome frame plane
+R_DOME = 1.3
+STERN = [(0.5, -11.6), (0.85, -11.35), (1.4, -10.9), (1.9, -10.3), (2.25, -9.6), (2.44, -8.8), (2.5, -8.0)]
+DOOR = dict(z0=-0.4, z1=1.0, y0=FLOOR, y1=1.4)  # outer airlock hatch, port side
+PORTHOLES = [(-1, 4.2), (-1, 5.9), (1, 4.0), (1, 0.3), (-1, -3.2), (1, -3.2), (-1, -5.0), (1, -5.0)]  # (side, z)
+PORT_Y, PORT_HALF = 0.55, 0.27
+B1, B2, B3, B4, B5 = 7.5, 2.6, -1.4, -6.5, -9.4
+ZONES = {"Cockpit": (B1, 10.95), "Crew": (B2, B1), "Mid": (B3, B2), "Cargo": (B4, B3), "Engine": (B5, B4)}
+RIBS = [6.7, 3.3, -2.3, -4.1, -5.8, -8.4]
+
+
+def theta_for_y(y, r, side):
+    return side * math.degrees(math.acos(max(-1.0, min(1.0, y / r))))
+
+
+DOOR_T0 = theta_for_y(DOOR["y0"], R_OUT, -1)   # ~ -108.7 (bottom edge)
+DOOR_T1 = theta_for_y(DOOR["y1"], R_OUT, -1)   # ~ -55.9 (top edge, hinge side)
+if DOOR_T0 > DOOR_T1:
+    DOOR_T0, DOOR_T1 = DOOR_T1, DOOR_T0
+
+
+def port_rect(side, z):
+    tc = theta_for_y(PORT_Y, R_OUT, side)
+    dt = math.degrees(PORT_HALF / R_OUT)
+    return (z - PORT_HALF, z + PORT_HALF, tc - dt, tc + dt)
+
+
+CUTOUTS = [(DOOR["z0"], DOOR["z1"], DOOR_T0, DOOR_T1)] + [port_rect(s, z) for s, z in PORTHOLES]
+
+
+def r_out_at(z):
+    if Z_CYL_A <= z <= Z_CYL_B:
+        return R_OUT
+    if z > Z_CYL_B:
+        s = min(1.0, (z - Z_CYL_B) / (Z_DOME - Z_CYL_B))
+        return R_OUT - 1.0 * s ** 1.35
+    for (r0, z0), (r1, z1) in zip(STERN, STERN[1:]):
+        if z0 <= z <= z1:
+            return r0 + (r1 - r0) * (z - z0) / (z1 - z0)
+    return STERN[0][0]
+
+
+def r_in_at(z):
+    return r_out_at(z) - 0.15
+
+
+def hp(r, t, z):
+    """Hull point: theta in degrees from +Y toward +X (port is negative)."""
+    a = math.radians(t)
+    return (r * math.sin(a), r * math.cos(a), z)
+
+
+def radial(t):
+    a = math.radians(t)
+    return (math.sin(a), math.cos(a), 0.0)
+
+
+def tangential(t):
+    a = math.radians(t)
+    return (math.cos(a), -math.sin(a), 0.0)
+
+
+def in_cutout(zc, tc, cuts):
+    for z0, z1, t0, t1 in cuts:
+        if z0 <= zc <= z1 and t0 <= tc <= t1:
+            return True
+    return False
+
+
+def norm_t(t):
+    while t >= 180.0:
+        t -= 360.0
+    while t < -180.0:
+        t += 360.0
+    return t
+
+
+def theta_list(seg, cuts, extra=()):
+    ts = {round(-180.0 + 360.0 * i / seg, 4) for i in range(seg)}
+    for z0, z1, t0, t1 in cuts:
+        ts.add(round(t0, 4))
+        ts.add(round(t1, 4))
+    for t in extra:
+        ts.add(round(t, 4))
+    return sorted(ts)
+
+
+def z_list(za, zb, step, cuts, extra=()):
+    zs = {round(za, 4), round(zb, 4)}
+    n = max(1, int(math.ceil((zb - za) / step)))
+    for i in range(1, n):
+        zs.add(round(za + (zb - za) * i / n, 4))
+    for z0, z1, t0, t1 in cuts:
+        for z in (z0, z1):
+            if za < z < zb:
+                zs.add(round(z, 4))
+    for z in extra:
+        if za < z < zb:
+            zs.add(round(z, 4))
+    return sorted(zs)
+
+
+def hull_grid(mb, mat, r, zs, ts, cuts=(), inward=False, t_range=None):
+    """Cylindrical surface over (z, theta). t_range=(t0, t1) builds an open patch instead of a closed ring."""
+    tu, tv = mb.tile(mat)
+    closed = t_range is None
+    if not closed:
+        ts = [t for t in ts if t_range[0] - 1e-6 <= t <= t_range[1] + 1e-6]
+    vert = {}
+
+    def V(i, j):
+        if (i, j) not in vert:
+            vert[(i, j)] = mb.bm.verts.new(blib.u2b(hp(r, ts[j], zs[i])))
+        return vert[(i, j)]
+
+    nt = len(ts)
+    for i in range(len(zs) - 1):
+        for j in range(nt if closed else nt - 1):
+            j2 = (j + 1) % nt
+            t0 = ts[j]
+            t1 = ts[j2] if j2 > j else ts[j2] + 360.0
+            tc = norm_t((t0 + t1) / 2)
+            zc = (zs[i] + zs[i + 1]) / 2
+            if in_cutout(zc, tc, cuts):
+                continue
+            n = radial(tc)
+            if inward:
+                n = tuple(-c for c in n)
+            u0 = math.radians(t0) * r / tu
+            u1 = math.radians(t1) * r / tu
+            uvs = [(u0, zs[i] / tv), (u1, zs[i] / tv), (u1, zs[i + 1] / tv), (u0, zs[i + 1] / tv)]
+            mb.face([V(i, j), V(i, j2), V(i + 1, j2), V(i + 1, j)], mat, n, uvs)
+
+
+def cut_jambs(mb, mat, cut, ts, r_a, r_b, outward=False, m=None):
+    """Surfaces lining a cutout between radii r_a (outer) and r_b (inner). outward=True for the edges of a solid patch."""
+    flip = -1 if outward else 1
+    mm = m if m is not None else blib.IDENTITY
+    z0, z1, t0, t1 = cut
+    inside = [t for t in ts if t0 - 1e-6 <= t <= t1 + 1e-6]
+    for t, sgn in ((t0, 1), (t1, -1)):
+        n = tuple(c * sgn * flip for c in tangential(t))
+        mb.poly([hp(r_a, t, z0), hp(r_a, t, z1), hp(r_b, t, z1), hp(r_b, t, z0)], mat, normal_u=n, m=mm)
+    for z, nz in ((z0, 1), (z1, -1)):
+        for k in range(len(inside) - 1):
+            ta, tb = inside[k], inside[k + 1]
+            mb.poly([hp(r_a, ta, z), hp(r_a, tb, z), hp(r_b, tb, z), hp(r_b, ta, z)], mat, normal_u=(0, 0, nz * flip), m=mm)
+
+
+def zframe():
+    return trs((0, 0, 0), (90, 0, 0))   # lathe frame: local Y -> +Z, angle a == theta - 90
+
+
+def arc_lathe(mb, profile, mat, t0, t1, segments, m=None):
+    mb.lathe(profile, mat, segments=segments, m=m or zframe(), a0=math.radians(t0 - 90.0), a1=math.radians(t1 - 90.0))
+
+
+def porthole_ring(mb, side, z, r_surface, outer=True, segments=20):
+    t = theta_for_y(PORT_Y, R_OUT, side)
+    n = radial(t)
+    c = hp(r_surface + (0.03 if outer else -0.02), t, z)
+    if outer:
+        mb.ring(c, n, 0.42, 0.24, 0.1, BRASS, segments=segments)
+    else:
+        mb.ring(c, n, 0.37, 0.25, 0.06, BRASS, segments=segments)
+
+
+def porthole_glass(mb, side, z, segments=20):
+    t = theta_for_y(PORT_Y, R_OUT, side)
+    n = radial(t)
+    a = hp(R_IN + 0.06, t, z)
+    b = hp(R_IN + 0.075, t, z)
+    mb.cylinder(a, b, 0.27, GLASS, segments=segments)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Exterior
+# ----------------------------------------------------------------------------------------------------------------------
+
+def build_exterior(lod, parent):
+    seg = {0: 48, 1: 24, 2: 12}[lod]
+    lseg = {0: 48, 1: 24, 2: 14}[lod]
+    mb = MB(f"Exterior_LOD{lod}")
+    cuts = CUTOUTS if lod < 2 else []
+    ts = theta_list(seg, cuts)
+    zs = z_list(Z_CYL_A, Z_CYL_B, {0: 0.75, 1: 1.5, 2: 15.5}[lod], cuts)
+    hull_grid(mb, HULL, R_OUT, zs, ts, cuts)
+    if lod < 2:
+        for c in cuts:
+            cut_jambs(mb, IRON, c, ts, R_OUT, R_IN)
+    # bow taper, dome frame and glass dome
+    bow = [(r_out_at(z), z) for z in [Z_CYL_B + (Z_DOME - Z_CYL_B) * i / (6 if lod < 2 else 3) for i in range((6 if lod < 2 else 3) + 1)]]
+    mb.lathe(bow, HULL, segments=lseg, m=zframe())
+    mb.lathe([(1.25, Z_DOME - 0.08), (1.58, Z_DOME - 0.08), (1.58, Z_DOME + 0.1), (1.25, Z_DOME + 0.1), (1.25, Z_DOME - 0.08)], BRASS, segments=lseg, m=zframe())
+    dsteps = {0: 10, 1: 6, 2: 4}[lod]
+    dome = [(R_DOME * math.cos(math.pi / 2 * i / dsteps), Z_DOME + 0.1 + R_DOME * math.sin(math.pi / 2 * i / dsteps)) for i in range(dsteps + 1)]
+    dome[-1] = (0.0, dome[-1][1])
+    mb.lathe(dome, GLASS, segments=lseg, m=zframe())
+    if lod == 0:
+        for k in range(4):   # brass meridian ribs over the dome
+            a = math.radians(45 + 90 * k)
+            pts = [((R_DOME + 0.02) * math.cos(math.pi / 2 * i / 8) * math.cos(a), (R_DOME + 0.02) * math.cos(math.pi / 2 * i / 8) * math.sin(a),
+                    Z_DOME + 0.1 + (R_DOME + 0.02) * math.sin(math.pi / 2 * i / 8)) for i in range(9)]
+            mb.tube(pts[:-1], 0.035, BRASS, segments=6, caps=False)
+        mb.lathe([(0, Z_DOME + 1.37), (0.1, Z_DOME + 1.38), (0.13, Z_DOME + 1.43), (0.07, Z_DOME + 1.49), (0, Z_DOME + 1.5)], BRASS, segments=12, m=zframe())
+    # stern taper + tail cap + shaft
+    mb.lathe(STERN, HULL, segments=lseg, m=zframe())
+    mb.lathe([(0, -11.6), (0.5, -11.6)], HULL, segments=lseg // 2, m=zframe())
+    mb.cylinder((0, 0, -11.6), (0, 0, -12.0), 0.16, BRASS, segments=max(8, lseg // 4))
+    # brass hull bands
+    for zb in ((-7.2, -4.4, -1.6, 2.2, 5.0, 7.45) if lod < 2 else (-4.4, 2.2)):
+        mb.lathe([(R_OUT, zb - 0.09), (R_OUT + 0.05, zb - 0.07), (R_OUT + 0.05, zb + 0.07), (R_OUT, zb + 0.09)], BRASS, segments=lseg, m=zframe())
+    # conning tower (sail)
+    tower(mb, lod)
+    # ballast tanks
+    for sx in (-1, 1):
+        tank = [(0, -6.6), (0.3, -6.5), (0.52, -6.25), (0.6, -5.8), (0.6, 4.3), (0.52, 4.75), (0.3, 5.0), (0, 5.1)]
+        mb.lathe(tank, BLACK, segments=max(10, lseg // 2), m=trs((sx * 2.35, -1.55, 0), (90, 0, 0)))
+        if lod < 2:
+            for zz in (-5.0, -2.0, 1.0, 3.8):
+                mb.lathe([(0.6, zz - 0.06), (0.63, zz - 0.05), (0.63, zz + 0.05), (0.6, zz + 0.06)], BRASS, segments=max(10, lseg // 2), m=trs((sx * 2.35, -1.55, 0), (90, 0, 0)))
+                mb.box((sx * 1.95, -1.15, zz), (0.5, 0.18, 0.16), IRON, bevel=0.02 if lod == 0 else 0)
+    # fixed cruciform fins + propeller duct
+    # cruciform fins: convex profile in (radial s, z); the root edge stays hidden inside the stern cone
+    fin_poly = [(2.1, -9.25), (2.85, -10.6), (2.85, -11.9), (0.15, -11.8)]
+    fin_base = blib.Matrix(((0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # local x->+Y(radial), y->+Z, z->+X
+    for k in range(4):
+        m = trs((0, 0, 0), (0, 0, -90.0 * k)) @ fin_base @ trs((0, 0, -0.07))
+        mb.prism(fin_poly, 0.14, VERD if lod < 2 else IRON, m=m)
+    duct = [(1.45, -12.55), (1.45, -11.55), (1.6, -11.6), (1.66, -11.95), (1.6, -12.5), (1.45, -12.55)]
+    mb.lathe(duct, BRASS, segments=lseg, m=zframe())
+    if lod < 2:
+        # headlight housings (light anchors are added separately)
+        for sx in (-1, 1):
+            c = (sx * 1.92, -0.98, 8.3)
+            mb.cylinder((c[0], c[1], c[2] - 0.35), (c[0], c[1], c[2] + 0.3), 0.3, GREEN, segments=16 if lod == 0 else 10)
+            mb.ring((c[0], c[1], c[2] + 0.3), (0, 0, 1), 0.33, 0.24, 0.08, BRASS, segments=16 if lod == 0 else 10)
+            mb.cylinder((c[0], c[1], c[2] + 0.26), (c[0], c[1], c[2] + 0.28), 0.25, LENS, segments=16 if lod == 0 else 10)
+            mb.box((c[0] * 0.92, c[1] + 0.25, c[2] - 0.05), (0.18, 0.28, 0.4), IRON, bevel=0.02 if lod == 0 else 0)
+        # spotlight base on the bow top (the lamp itself is the separate 'Spotlight' object)
+        mb.cylinder((0, r_out_at(7.9) - 0.05, 7.9), (0, r_out_at(7.9) + 0.25, 7.9), 0.16, IRON, segments=12)
+    if lod < 2:
+        openings_dressing(mb, 20 if lod == 0 else 10)
+    if lod == 0:
+        hull_details(mb)
+    obj = mb.build()
+    obj.parent = parent
+    return obj
+
+
+def tower(mb, lod):
+    base_y, top_y = 2.15, 4.65
+    pts = []
+    for i in range(9 if lod < 2 else 5):        # rounded front (semicircle around z = 4.45)
+        a = math.pi * i / (8 if lod < 2 else 4)
+        pts.append((0.75 * math.cos(a), 4.45 + 0.75 * math.sin(a)))
+    pts.append((-0.75, 2.6))
+    pts.append((-0.15, 1.45))
+    pts.append((0.15, 1.45))
+    pts.append((0.75, 2.6))
+    pts = [(x, z) for x, z in pts]
+    # prism extrudes along local +Z; rotate so local Z -> world +Y and local Y -> world -Z
+    m = trs((0, base_y, 0), (-90, 0, 0))
+    mb.prism([(x, -z) for x, z in pts], top_y - base_y, VERD, m=m)
+    if lod < 2:
+        rim = [(x * 1.04, top_y + 0.04, z if z < 3 else 4.45 + (z - 4.45) * 1.04) for x, z in pts]
+        mb.sweep([(-0.05, -0.04), (0.05, -0.04), (0.05, 0.04), (-0.05, 0.04)], rim, BRASS, closed=True, up=(0, 1, 0))
+        mb.lathe([(0, top_y), (0.38, top_y), (0.36, top_y + 0.12), (0.22, top_y + 0.22), (0, top_y + 0.25)], BRASS, segments=16, m=trs((0, 0, 4.0)))
+        mb.cylinder((0.0, top_y, 3.2), (0.0, top_y + 1.25, 3.2), 0.08, BRASS, segments=10)
+        mb.box((0.0, top_y + 1.3, 3.28), (0.14, 0.18, 0.3), BRASS, bevel=0.02)
+        mb.cylinder((0.0, top_y, 2.3), (0.0, top_y + 1.8, 2.3), 0.025, IRON, segments=6)
+        for sx in (-1, 1):
+            for zz in (3.3, 4.2):
+                mb.ring((sx * 0.76, 3.6, zz), (sx, 0, 0), 0.17, 0.1, 0.06, BRASS, segments=14)
+                mb.cylinder((sx * 0.74, 3.6, zz), (sx * 0.77, 3.6, zz), 0.11, GLASS, segments=14)
+            mb.lathe([(0, 0), (0.07, 0.0), (0.08, 0.06), (0, 0.12)], "M_Sub_NavGreen" if sx > 0 else "M_Sub_NavRed", segments=10,
+                     m=trs((sx * 0.8, 4.25, 4.6), (0, 0, -90 * sx)))
+
+
+def hull_details(mb):
+    # deck walkway strip
+    for (za, zb) in ((-6.4, 1.3), (5.3, 7.2)):
+        mb.box((0, R_OUT - 0.02, (za + zb) / 2), (0.9, 0.08, zb - za), IRON, bevel=0.02, mats={"+y": TREAD})
+    # bollards and an aft deck hatch
+    for z in (-5.8, 6.6):
+        mb.lathe([(0, 0), (0.11, 0), (0.09, 0.18), (0.13, 0.22), (0.13, 0.27), (0, 0.27)], BLACK, segments=12, m=trs((0.0, R_OUT + 0.02, z)))
+    mb.lathe([(0, 0), (0.42, 0), (0.42, 0.12), (0.36, 0.18), (0, 0.18)], IRON, segments=20, m=trs((0, R_OUT - 0.02, -3.6)))
+    mb.torus((0, R_OUT + 0.2, -3.6), (0, 1, 0), 0.18, 0.025, BRASS, seg_major=16, seg_minor=5)
+    # external pipes along the flanks
+    for sx in (-1, 1):
+        t = theta_for_y(0.25, R_OUT, sx)
+        mb.tube([hp(R_OUT + 0.07, t, -6.8), hp(R_OUT + 0.07, t, -0.9)], 0.06, VERD, segments=8)
+        mb.tube([hp(R_OUT + 0.07, t, 1.5), hp(R_OUT + 0.07, t, 6.8)], 0.06, VERD, segments=8)
+        for z in (-6.0, -3.0, 2.5, 5.5):
+            mb.box((0, 0, 0), (0.06, 0.16, 0.08), BRASS, m=trs(hp(R_OUT + 0.04, t, z), (0, 0, -t)))
+    # boarding grab-rails beside the hatch (they follow the hull curve)
+    z0, z1, t0, t1 = DOOR["z0"], DOOR["z1"], DOOR_T0, DOOR_T1
+    for z in (z0 - 0.22, z1 + 0.22):
+        mb.tube([hp(R_OUT + 0.12, t0 + 6 + (t1 - t0 - 12) * i / 6, z) for i in range(7)], 0.025, BRASS, segments=6)
+
+
+def openings_dressing(mb, seg):
+    for side, z in PORTHOLES:
+        porthole_ring(mb, side, z, R_OUT, outer=True, segments=seg)
+        porthole_glass(mb, side, z, segments=seg)
+    z0, z1, t0, t1 = DOOR["z0"], DOOR["z1"], DOOR_T0, DOOR_T1
+    for t, off in ((t0, -1.4), (t1, 1.4)):
+        mb.box((0, 0, 0), (0.12, 0.1, z1 - z0 + 0.24), BRASS, m=trs(hp(R_OUT + 0.05, t + off, (z0 + z1) / 2), (0, 0, -(t + off))))
+    for z in (z0 - 0.06, z1 + 0.06):
+        arc = [hp(R_OUT + 0.05, t0 - 2.5 + (t1 - t0 + 5.0) * i / 10, z) for i in range(11)]
+        mb.sweep([(-0.05, -0.06), (0.05, -0.06), (0.05, 0.06), (-0.05, 0.06)], arc, BRASS, up=(0, 0, 1))
+    th = t1 + 2.6
+    mb.cylinder(hp(R_OUT + 0.11, th, z0 - 0.02), hp(R_OUT + 0.11, th, z1 + 0.02), 0.065, BRASS, segments=10)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Moving exterior parts
+# ----------------------------------------------------------------------------------------------------------------------
+
+def build_hatch(parent):
+    z0, z1 = DOOR["z0"] + 0.03, DOOR["z1"] - 0.03
+    t0, t1 = DOOR_T0 + 0.5, DOOR_T1 - 0.5
+    th = DOOR_T1 + 2.6
+    hinge = hp(R_OUT + 0.11, th, (z0 + z1) / 2)
+    pivot = trs(hinge)
+
+    def body(mb):
+        off = trs((-hinge[0], -hinge[1], -hinge[2]))
+        ts = [t0 + (t1 - t0) * i / 10 for i in range(11)]
+        zs = [z0, (z0 + z1) / 2, z1]
+        # outer and inner skins
+        for r, inward in ((R_OUT + 0.012, False), (R_IN + 0.03, True)):
+            for i in range(2):
+                for j in range(10):
+                    pts = [hp(r, ts[j], zs[i]), hp(r, ts[j + 1], zs[i]), hp(r, ts[j + 1], zs[i + 1]), hp(r, ts[j], zs[i + 1])]
+                    n = radial((ts[j] + ts[j + 1]) / 2)
+                    if inward:
+                        n = tuple(-c for c in n)
+                    mb.poly(pts, IRON, normal_u=n, m=off)
+        cut_jambs(mb, IRON, (z0, z1, t0, t1), ts, R_OUT + 0.012, R_IN + 0.03, outward=True, m=off)
+        tc = (t0 + t1) / 2
+        zc = (z0 + z1) / 2
+        n = radial(tc)
+        wheel_c = hp(R_OUT + 0.12, tc, zc)
+        mb.torus(wheel_c, n, 0.22, 0.026, RED, seg_major=20, seg_minor=6, m=off)
+        mb.cylinder(hp(R_OUT, tc, zc), hp(R_OUT + 0.14, tc, zc), 0.05, BRASS, segments=10, m=off)
+        for k in range(4):
+            a = math.radians(45 + 90 * k)
+            tang = tangential(tc)
+            d = tuple(math.cos(a) * tang[i] + math.sin(a) * (0, 0, 1)[i] for i in range(3))
+            p1 = tuple(wheel_c[i] + d[i] * 0.21 for i in range(3))
+            mb.tube([wheel_c, p1], 0.014, RED, segments=5, caps=False, m=off)
+        inner_c = hp(R_IN - 0.02, tc, zc)
+        mb.box((0, 0, 0), (0.06, 0.08, 0.5), BRASS, bevel=0.01, m=off @ trs(inner_c, (0, 0, -tc)))
+        for zz in (z0 + 0.15, z1 - 0.15):
+            mb.cylinder(hp(R_OUT + 0.11, th, zz - 0.12), hp(R_OUT + 0.11, th, zz + 0.12), 0.075, BRASS, segments=10, m=off)
+            mb.box((0, 0, 0), (0.08, 0.04, 0.2), BRASS, m=off @ trs(hp(R_OUT + 0.04, (th + DOOR_T1) / 2 - 1.5, zz), (0, 0, -th)))
+
+    return mesh_at("Hatch_Outer", pivot, body, parent=parent)
+
+
+def build_propeller(parent):
+    def body(mb):
+        mb.lathe([(0, -0.33), (0.08, -0.3), (0.2, -0.18), (0.24, 0.0), (0.2, 0.1), (0, 0.12)], BRASS, segments=16, m=zframe())
+        blade = [(0.18, -0.12), (0.6, -0.18), (1.25, -0.1), (1.32, 0.02), (1.1, 0.1), (0.5, 0.12), (0.18, 0.08)]
+        for k in range(4):
+            # blade in local (x = radius, y = chord), pitched 32 degrees about the radius, 0.05 thick
+            mb.prism(blade, 0.05, BRASS, m=trs((0, 0, 0), (0, 0, 90.0 * k + 20)) @ trs((0, 0, 0), (32, 0, 0)) @ trs((0, 0, -0.025)))
+    return mesh_at("Propeller", trs((0, 0, -12.15)), body, parent=parent)
+
+
+def build_bow_planes(parent):
+    """Both bow planes on one object pivoting about local X (pitch) on the hull axis line."""
+    def body(mb):
+        poly = [(0.0, -0.45), (0.0, 0.45), (1.05, 0.25), (1.15, -0.1), (1.0, -0.4)]
+        for sx in (-1, 1):
+            mb.prism([(sx * (x + 2.42), y) for x, y in poly], 0.08, VERD, m=trs((0, 0, 0), (-90, 0, 0)) @ trs((0, 0, -0.04)))
+            mb.cylinder((sx * 2.2, 0, 0), (sx * 2.5, 0, 0), 0.07, BRASS, segments=10)
+    return mesh_at("BowPlanes", trs((0, -0.35, 6.35)), body, parent=parent)
+
+
+def build_rudder(parent):
+    def body(mb):
+        poly = [(-0.05, -1.5), (-0.05, 1.5), (-0.55, 1.35), (-0.75, 0.0), (-0.55, -1.35)]
+        mb.prism([(z, y) for z, y in poly], 0.1, VERD, m=trs((0, 0, 0), (0, -90, 0)) @ trs((0, 0, -0.05)))
+        mb.cylinder((0, -1.62, 0), (0, 1.62, 0), 0.05, BRASS, segments=8)
+    return mesh_at("Rudder", trs((0, 0, -12.62)), body, parent=parent)
+
+
+def build_spotlight(parent):
+    def body(mb):
+        mb.box((0, 0.05, 0), (0.42, 0.1, 0.3), IRON, bevel=0.02)
+        for sx in (-1, 1):
+            mb.box((sx * 0.22, 0.22, 0), (0.05, 0.36, 0.14), IRON, bevel=0.01)
+        mb.cylinder((0, 0.32, -0.25), (0, 0.32, 0.18), 0.17, GREEN, segments=14)
+        mb.ring((0, 0.32, 0.18), (0, 0, 1), 0.19, 0.14, 0.06, BRASS, segments=14)
+        mb.cylinder((0, 0.32, 0.15), (0, 0.32, 0.17), 0.145, LENS, segments=14)
+    return mesh_at("Spotlight", trs((0, r_out_at(7.9) + 0.25, 7.9)), body, parent=parent)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Interior
+# ----------------------------------------------------------------------------------------------------------------------
+
+def floor_strip(mb, za, zb, mat=TREAD, step=0.5):
+    zs = [za + (zb - za) * i / max(1, int(math.ceil((zb - za) / step))) for i in range(int(math.ceil((zb - za) / step)) + 1)]
+    for i in range(len(zs) - 1):
+        w0 = math.sqrt(max(0.0, r_in_at(zs[i]) ** 2 - FLOOR ** 2)) - 0.02
+        w1 = math.sqrt(max(0.0, r_in_at(zs[i + 1]) ** 2 - FLOOR ** 2)) - 0.02
+        mb.poly([(-w0, FLOOR, zs[i]), (w0, FLOOR, zs[i]), (w1, FLOOR, zs[i + 1]), (-w1, FLOOR, zs[i + 1])], mat, normal_u=(0, 1, 0))
+        for sx in (-1, 1):   # dark gutter strip where the deck meets the hull
+            mb.poly([(sx * (w0 - 0.12), FLOOR + 0.004, zs[i]), (sx * w0, FLOOR + 0.004, zs[i]), (sx * w1, FLOOR + 0.004, zs[i + 1]),
+                     (sx * (w1 - 0.12), FLOOR + 0.004, zs[i + 1])], BLACK, normal_u=(0, 1, 0))
+
+
+def inner_hull(mb, za, zb, seg=40, step=0.75):
+    za_c, zb_c = max(za, Z_CYL_A), min(zb, Z_CYL_B)
+    cuts = [c for c in CUTOUTS if c[1] > za_c and c[0] < zb_c]
+    if zb_c > za_c:
+        ts = theta_list(seg, cuts)
+        zs = z_list(za_c, zb_c, step, cuts)
+        hull_grid(mb, IRON, R_IN, zs, ts, cuts, inward=True)
+        for side, z in PORTHOLES:
+            if za_c < z < zb_c:
+                porthole_ring(mb, side, z, R_IN, outer=False)
+    if zb > Z_CYL_B:     # bow taper (cockpit)
+        zs = [Z_CYL_B + (Z_DOME - Z_CYL_B) * i / 6 for i in range(7)]
+        mb.lathe([(r_in_at(z), z) for z in zs][::-1], IRON, segments=seg, m=zframe())
+    if za < Z_CYL_A:     # stern taper (engine room)
+        zs = [Z_CYL_A - (Z_CYL_A - za) * i / 4 for i in range(5)]
+        mb.lathe([(r_in_at(z), z) for z in zs], IRON, segments=seg, m=zframe())
+
+
+def ribs(mb, za, zb):
+    for z in RIBS:
+        if za < z < zb:
+            r = r_in_at(z)
+            arc_lathe(mb, [(r, z - 0.07), (r - 0.11, z - 0.06), (r - 0.11, z + 0.06), (r, z + 0.07)], IRON, -112, 112, 28)
+
+
+def bulkhead(mb, z, opening=None, x_center=0.0, thickness=0.14, mat=IRON, frame=True):
+    r = r_in_at(z) + 0.01
+    disc = circle(r, 40)
+    if opening is None:
+        for zz, nz in ((z + thickness / 2, 1), (z - thickness / 2, -1)):
+            mb.poly([(x, y, zz) for x, y in disc], mat, normal_u=(0, 0, nz))
+        return
+    w, h, rr = opening
+    outline = [(x + x_center, y + FLOOR) for x, y in rounded_top_outline(w, h, rr, 6)]
+    center = (x_center, FLOOR + h * 0.5)
+    for zz, nz in ((z + thickness / 2, 1), (z - thickness / 2, -1)):
+        bridge(mb, center, disc, outline, zz, nz, mat, samples=40)
+    opening_jambs(mb, outline, z + thickness / 2, z - thickness / 2, mat)
+    if frame:
+        for zz in (z + thickness / 2 + 0.035, z - thickness / 2 - 0.035):
+            path = [(x + x_center, y + FLOOR, zz) for x, y in rounded_top_outline(w + 0.16, h + 0.08, rr + 0.08, 6)[2:]]
+            path = [(x_center + (w + 0.16) / 2, FLOOR, zz)] + path + [(x_center - (w + 0.16) / 2, FLOOR, zz)]
+            mb.sweep([(-0.08, -0.04), (0.08, -0.04), (0.08, 0.04), (-0.08, 0.04)], path, BRASS, up=(0, 0, 1))
+    # sill
+    mb.box((x_center, FLOOR + 0.02, z), (w, 0.04, thickness + 0.1), BRASS, bevel=0.01)
+
+
+def cage_lamp_ceiling(mb, pos):
+    x, y, z = pos
+    mb.box((x, y + 0.03, z), (0.22, 0.06, 0.22), IRON, bevel=0.01)
+    mb.lathe([(0, 0.0), (0.06, 0.0), (0.075, -0.06), (0.06, -0.13), (0, -0.15)], BULB, segments=10, m=trs((x, y, z), (180, 0, 0)) @ trs((0, 0, 0), (180, 0, 0)))
+    for k in range(5):
+        a = 2 * math.pi * k / 5
+        mb.tube([(x + 0.05 * math.cos(a), y, z + 0.05 * math.sin(a)), (x + 0.1 * math.cos(a), y - 0.1, z + 0.1 * math.sin(a)),
+                 (x, y - 0.21, z)], 0.006, IRON, segments=4, caps=False)
+    mb.torus((x, y - 0.1, z), (0, 1, 0), 0.1, 0.008, IRON, seg_major=12, seg_minor=4)
+
+
+def emergency_light(mb, pos, facing):
+    mb.box(pos, (0.16, 0.08, 0.1), IRON, bevel=0.01)
+    p = (pos[0] + facing[0] * 0.05, pos[1] + facing[1] * 0.05, pos[2] + facing[2] * 0.05)
+    mb.box(p, (0.12, 0.05, 0.06), REDBULB, bevel=0.01)
+
+
+def gauge(mb, center, rot, radius):
+    m = trs(center, rot)
+    mb.ring((0, 0, 0.02), (0, 0, 1), radius, radius * 0.86, 0.05, BRASS, segments=20, m=m)
+    mb.cylinder((0, 0, -0.02), (0, 0, 0.01), radius * 0.88, FACE, segments=20, m=m)
+
+
+def needle_obj(name, center, rot, length, parent):
+    def body(mb):
+        mb.box((0, length * 0.4, 0.012), (length * 0.07, length, 0.006), RED)
+        mb.cylinder((0, 0, 0.0), (0, 0, 0.026), length * 0.09, BRASS, segments=8)
+    return mesh_at(name, trs(center, rot), body, parent=parent, weighted=False)
+
+
+def lever_obj(name, base, rot, length, knob_mat, parent):
+    """Lever handle rotating around its local X axis (pivot at the base)."""
+    def body(mb):
+        mb.cylinder((0, 0, 0), (0, length, 0), 0.016, BRASS, segments=8)
+        mb.lathe([(0, 0), (0.035, 0.0), (0.04, 0.05), (0.025, 0.09), (0, 0.1)], knob_mat, segments=10, m=trs((0, length - 0.02, 0)))
+        mb.cylinder((-0.04, 0, 0), (0.04, 0, 0), 0.03, BRASS, segments=10)
+    return mesh_at(name, trs(base, rot), body, parent=parent, weighted=False)
+
+
+COL = {k: [] for k in ZONES}   # collision boxes per zone: (center, size, rotation)
+
+
+def col_box(zone, center, size, rot=(0, 0, 0)):
+    COL[zone].append((center, size, rot))
+
+
+def build_cockpit(parent):
+    mb = MB("Int_Cockpit")
+    za, zb = ZONES["Cockpit"]
+    inner_hull(mb, B1, Z_DOME)
+    floor_strip(mb, B1, Z_DOME - 0.05)
+    # pilot seat
+    sz = 8.1
+    mb.cylinder((0, FLOOR, sz), (0, FLOOR + 0.38, sz), 0.1, IRON, segments=12)
+    mb.cylinder((0, FLOOR, sz), (0, FLOOR + 0.04, sz), 0.3, IRON, segments=16)
+    mb.box((0, FLOOR + 0.43, sz), (0.62, 0.1, 0.56), BRASS, bevel=0.02)
+    mb.box((0, FLOOR + 0.52, sz + 0.02), (0.56, 0.1, 0.52), LEATHER, bevel=0.04)
+    back = trs((0, FLOOR + 0.5, sz - 0.27), (-12, 0, 0))
+    mb.box((0, 0.42, 0), (0.56, 0.84, 0.1), LEATHER, bevel=0.04, m=back)
+    mb.box((0, 0.42, -0.07), (0.6, 0.88, 0.05), BRASS, bevel=0.015, m=back)
+    mb.box((0, 0.98, -0.02), (0.3, 0.16, 0.1), LEATHER, bevel=0.04, m=back)
+    for sx in (-1, 1):
+        mb.box((sx * 0.34, FLOOR + 0.72, sz + 0.05), (0.07, 0.05, 0.45), WOOD, bevel=0.015)
+        mb.box((sx * 0.34, FLOOR + 0.6, sz - 0.12), (0.04, 0.22, 0.04), BRASS)
+    col_box("Cockpit", (0, FLOOR + 0.5, sz - 0.05), (0.64, 1.0, 0.64))
+    # console
+    cz = 8.95
+    mb.box((0, FLOOR + 0.36, cz + 0.12), (2.9, 0.72, 0.42), WOOD, bevel=0.02)
+    mb.box((0, FLOOR + 0.74, cz + 0.12), (2.96, 0.05, 0.48), BRASS, bevel=0.01)
+    panel = trs((0, FLOOR + 0.92, cz), (-35, 180, 0))
+    mb.box((0, 0, -0.03), (2.1, 0.5, 0.06), BLACK, bevel=0.015, m=panel)
+    mb.box((0, -0.27, -0.03), (2.12, 0.04, 0.08), BRASS, m=panel)
+    mb.box((0, 0.27, -0.03), (2.12, 0.04, 0.08), BRASS, m=panel)
+    col_box("Cockpit", (0, FLOOR + 0.5, cz + 0.1), (2.96, 1.0, 0.6))
+    gauges = {"Depth": -0.78, "Fuel": -0.46, "Hull": 0.46, "Speed": 0.78}
+    from mathutils import Vector
+    rot_panel = (-35, 180, 0)
+    for name, x in gauges.items():
+        c = panel @ Vector((x, 0.02, 0.0))
+        gauge(mb, tuple(c), rot_panel, 0.13)
+        needle_obj(f"Needle_{name}", tuple(panel @ Vector((x, 0.02, 0.035))), rot_panel, 0.105, parent)
+    # sonar CRT in the middle
+    mb.box((0, 0.03, 0.0), (0.46, 0.38, 0.04), GREEN, bevel=0.02, m=panel)
+    for (bx, by, bw, bh) in ((0, 0.19, 0.42, 0.03), (0, -0.13, 0.42, 0.03), (-0.2, 0.03, 0.03, 0.32), (0.2, 0.03, 0.03, 0.32)):
+        mb.box((bx, by, 0.03), (bw, bh, 0.02), BRASS, m=panel)
+
+    def screen(sb):
+        sb.poly([(-0.185, -0.145, 0.0), (0.185, -0.145, 0.0), (0.185, 0.145, 0.0), (-0.185, 0.145, 0.0)], TEAL, normal_u=(0, 0, 1),
+                uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+    mesh_at("Screen_Sonar", panel @ trs((0, 0.03, 0.026)), screen, parent=parent, weighted=False)
+    # levers on the console flanks (rotate around local X)
+    # levers on the console wings beside the instrument panel (they rotate around local X)
+    levers = {"Lever_Ballast": (-1.32, BLACK, 0.32), "Lever_Clamps": (-1.15, RED, 0.26), "Lever_Throttle": (1.3, BLACK, 0.32),
+              "Switch_Lights": (1.13, "M_Emit_Amber", 0.14)}
+    for name, (x, knob, length) in levers.items():
+        base = (x, FLOOR + 0.78, cz + 0.05)
+        mb.box((x, FLOOR + 0.77, cz + 0.05), (0.1, 0.04, 0.24), BRASS, bevel=0.01)
+        lever_obj(name, base, (0, 0, 0), length, knob, parent)
+    # side panels: speaking tube, clock, valves, cockpit lamp
+    for sx in (-1, 1):
+        x = sx * 2.02
+        mb.box((x, 0.25, 8.0), (0.08, 0.7, 0.9), GREEN, bevel=0.02)
+        gauge(mb, (x - sx * 0.05, 0.4, 7.85), (0, -90 * sx, 0), 0.1)
+        mb.torus((x - sx * 0.12, 0.05, 8.25), (sx, 0, 0), 0.09, 0.012, RED, seg_major=14, seg_minor=4)
+        mb.cylinder((x, 0.05, 8.25), (x - sx * 0.12, 0.05, 8.25), 0.025, BRASS, segments=8)
+    mb.tube([(-1.95, 1.4, 7.6), (-1.8, 0.95, 7.9), (-1.65, 0.8, 8.15)], 0.03, BRASS, segments=8, bend=0.2)
+    mb.lathe([(0.03, 0), (0.07, 0.08), (0.08, 0.1)], BRASS, segments=10, m=trs((-1.65, 0.8, 8.15), (60, 0, 0)))
+    cage_lamp_ceiling(mb, (0, 2.12, 8.05))
+    mb.tube([(-0.5, 2.05, 7.55), (-0.4, 1.9, 8.6), (-0.2, 1.4, 9.25)], 0.04, VERD, segments=8, bend=0.3)
+    mb.tube([(0.5, 2.05, 7.55), (0.4, 1.9, 8.6), (0.2, 1.4, 9.25)], 0.04, RED, segments=8, bend=0.3)
+    obj = mb.build()
+    obj.parent = parent
+    return obj
+
+
+def build_crew(parent):
+    mb = MB("Int_Crew")
+    za, zb = ZONES["Crew"]
+    inner_hull(mb, za, zb)
+    floor_strip(mb, za, zb)
+    ribs(mb, za, zb)
+    bulkhead(mb, B1, opening=(1.3, 2.25, 0.45), x_center=0.0)
+    # starboard double bunk (z 4.6 .. 6.6)
+    bx, bz0, bz1 = 1.48, 4.6, 6.6
+    for y in (FLOOR + 0.4, FLOOR + 1.6):
+        mb.box((bx, y, (bz0 + bz1) / 2), (0.76, 0.06, bz1 - bz0), IRON, bevel=0.01)
+        mb.box((bx, y + 0.09, (bz0 + bz1) / 2), (0.7, 0.12, bz1 - bz0 - 0.08), LEATHER, bevel=0.035)
+        mb.box((bx, y + 0.19, bz1 - 0.3), (0.5, 0.1, 0.4), CREAM, bevel=0.04)
+    for z in (bz0, bz1):
+        mb.box((bx - 0.37, FLOOR + 1.1, z), (0.05, 2.2, 0.05), IRON)
+    mb.tube([(bx - 0.38, FLOOR + 1.0, bz0 + 0.1), (bx - 0.38, FLOOR + 1.0, bz1 - 0.1)], 0.018, BRASS, segments=6)
+    col_box("Crew", (bx, FLOOR + 1.1, (bz0 + bz1) / 2), (0.8, 2.2, bz1 - bz0))
+    # starboard locker
+    mb.box((1.72, FLOOR + 0.95, 3.25), (0.5, 1.9, 0.62), GREEN, bevel=0.02)
+    mb.box((1.46, FLOOR + 1.1, 3.25), (0.02, 0.18, 0.04), BRASS)
+    col_box("Crew", (1.72, FLOOR + 0.95, 3.25), (0.52, 1.9, 0.64))
+    # port chart table (z 5.0 .. 6.5) and lockers
+    mb.box((-1.5, FLOOR + 0.84, 5.75), (0.85, 0.05, 1.4), WOOD, bevel=0.012)
+    mb.poly([(-1.85, FLOOR + 0.868, 5.15), (-1.15, FLOOR + 0.868, 5.15), (-1.15, FLOOR + 0.868, 6.35), (-1.85, FLOOR + 0.868, 6.35)], CHART,
+            normal_u=(0, 1, 0), uvs=[(0.05, 0.05), (0.95, 0.05), (0.95, 0.95), (0.05, 0.95)])
+    for z in (5.15, 6.35):
+        mb.box((-1.25, FLOOR + 0.42, z), (0.06, 0.84, 0.06), IRON)
+    mb.box((-1.5, FLOOR + 0.25, 5.75), (0.8, 0.04, 1.3), IRON)
+    col_box("Crew", (-1.5, FLOOR + 0.45, 5.75), (0.9, 0.9, 1.45))
+    for z in (2.95, 3.6):
+        mb.box((-1.78, FLOOR + 0.95, z), (0.45, 1.9, 0.6), GREEN, bevel=0.02)
+        mb.box((-1.545, FLOOR + 1.1, z + 0.2), (0.02, 0.18, 0.04), BRASS)
+        for i in range(4):
+            mb.box((-1.545, FLOOR + 1.6 - i * 0.05, z), (0.01, 0.012, 0.3), BLACK)
+    col_box("Crew", (-1.78, FLOOR + 0.95, 3.27), (0.48, 1.9, 1.26))
+    # ladder to the sail (decorative; hatch above stays shut)
+    lx, lz = -0.45, 2.95
+    for sx in (-0.22, 0.22):
+        mb.box((lx + sx, (FLOOR + 2.35) / 2, lz), (0.05, 2.35 - FLOOR, 0.05), BRASS)
+    for i in range(9):
+        y = FLOOR + 0.3 + i * 0.32
+        mb.cylinder((lx - 0.22, y, lz), (lx + 0.22, y, lz), 0.016, IRON, segments=6)
+    col_box("Crew", (lx, 0.8, lz), (0.5, 3.2, 0.12))
+    # periscope
+    px, pz = 0.45, 4.4
+    mb.cylinder((px, 2.3, pz), (px, FLOOR + 2.3, pz), 0.09, BRASS, segments=12)
+    mb.box((px, FLOOR + 2.22, pz + 0.05), (0.2, 0.2, 0.25), BRASS, bevel=0.03)
+    for sx in (-1, 1):
+        mb.cylinder((px, FLOOR + 2.18, pz + 0.05), (px + sx * 0.25, FLOOR + 2.18, pz + 0.05), 0.02, BRASS, segments=6)
+        mb.cylinder((px + sx * 0.25, FLOOR + 2.18, pz + 0.05), (px + sx * 0.25, FLOOR + 2.05, pz + 0.05), 0.025, WOOD, segments=8)
+    # ceiling pipes, lamps
+    for (x, y, rad, mat) in ((-0.55, 2.1, 0.06, VERD), (0.55, 2.12, 0.05, RED), (0.0, 2.25, 0.07, GREEN)):
+        mb.cylinder((x, y, za + 0.1), (x, y, zb - 0.1), rad, mat, segments=10, caps=False)
+    for z in (3.9, 6.2):
+        cage_lamp_ceiling(mb, (0.05, 2.15, z))
+    obj = mb.build()
+    obj.parent = parent
+    return obj
+
+
+AIR_X = -0.6        # airlock inner wall plane
+AIR_TOP = 1.75
+
+
+def build_mid(parent):
+    mb = MB("Int_Mid")
+    za, zb = ZONES["Mid"]
+    inner_hull(mb, za, zb)
+    floor_strip(mb, za, zb)
+    bulkhead(mb, B2, opening=(1.3, 2.25, 0.45), x_center=0.8)
+    bulkhead(mb, B3, opening=(1.3, 2.25, 0.45), x_center=0.8)
+    # airlock inner wall (plane x = AIR_X), door opening z -0.45..1.05
+    wall_len = zb - za
+    zc = (za + zb) / 2
+    outline = [(x + (0.3 - zc), y) for x, y in rounded_top_outline(1.5, 2.25, 0.3, 4)]
+    m = trs((AIR_X + 0.04, FLOOR, zc), (0, -90, 0))
+    blib.face_around_opening(mb, wall_len, AIR_TOP - FLOOR, outline, 0.0, -1, IRON, m=m)
+    blib.face_around_opening(mb, wall_len, AIR_TOP - FLOOR, outline, 0.08, 1, IRON, m=m)
+    opening_jambs(mb, outline, 0.0, 0.08, IRON, m=m)
+    mb.box((AIR_X, AIR_TOP + 0.02, zc), (0.12, 0.05, wall_len), BRASS)
+    # airlock ceiling plate
+    xh = -math.sqrt(R_IN ** 2 - AIR_TOP ** 2)
+    mb.poly([(xh, AIR_TOP, za), (AIR_X, AIR_TOP, za), (AIR_X, AIR_TOP, zb), (xh, AIR_TOP, zb)], IRON, normal_u=(0, -1, 0))
+    col_box("Mid", ((xh + AIR_X) / 2, AIR_TOP + 0.1, zc), (AIR_X - xh, 0.2, wall_len))
+    # collision for the wall pieces beside the opening
+    col_box("Mid", (AIR_X, (FLOOR + AIR_TOP) / 2, (za + (-0.45)) / 2), (0.1, AIR_TOP - FLOOR, -0.45 - za))
+    col_box("Mid", (AIR_X, (FLOOR + AIR_TOP) / 2, (1.05 + zb) / 2), (0.1, AIR_TOP - FLOOR, zb - 1.05))
+    col_box("Mid", (AIR_X, (1.45 + AIR_TOP) / 2 + 0.02, 0.3), (0.1, AIR_TOP - 1.45, 1.5))
+    # airlock dressing: hazard floor, status lamps, flood valve, gauge
+    mb.box((-1.45, FLOOR + 0.005, 0.3), (1.4, 0.01, 1.45), HAZ)
+    for (x, mat) in ((AIR_X - 0.06, REDBULB), (AIR_X + 0.06, REDBULB)):
+        mb.box((x, 1.62, 0.3), (0.05, 0.08, 0.16), IRON)
+        mb.box((x - 0.01 if x < AIR_X else x + 0.01, 1.62, 0.3), (0.03, 0.06, 0.12), mat)
+    gauge(mb, (AIR_X - 0.05, 0.85, 1.6), (0, -90, 0), 0.11)
+    mb.torus((AIR_X - 0.13, 0.25, 1.9), (1, 0, 0), 0.13, 0.016, RED, seg_major=16, seg_minor=5)
+    mb.cylinder((AIR_X - 0.04, 0.25, 1.9), (AIR_X - 0.13, 0.25, 1.9), 0.03, BRASS, segments=8)
+    for z in (-0.9, 1.6):    # grab handles inside the airlock
+        mb.tube([(-2.05, 0.2, z), (-1.95, 0.2, z + 0.05), (-1.95, 1.0, z + 0.05), (-2.05, 1.0, z)], 0.02, BRASS, segments=6)
+    # corridor dressing: fuse box, pipes, emergency light
+    mb.box((2.0, 0.6, 1.8), (0.16, 0.6, 0.45), GREEN, bevel=0.02)
+    mb.box((1.915, 0.6, 1.8), (0.01, 0.12, 0.2), HAZ)
+    for (y, rad, mat) in ((1.8, 0.05, VERD), (1.93, 0.04, RED)):
+        mb.cylinder((1.2, y, za + 0.1), (1.2, y, zb - 0.1), rad, mat, segments=8, caps=False)
+    emergency_light(mb, (0.8, 2.15, 0.3), (0, -1, 0))
+    cage_lamp_ceiling(mb, (0.8, 2.12, 1.4))
+    cage_lamp_ceiling(mb, (-1.2, AIR_TOP - 0.02, 0.3))
+    obj = mb.build()
+    obj.parent = parent
+    return obj
+
+
+def build_cargo(parent):
+    mb = MB("Int_Cargo")
+    za, zb = ZONES["Cargo"]
+    inner_hull(mb, za, zb)
+    floor_strip(mb, za, zb)
+    ribs(mb, za, zb)
+    # low racks along both walls (below the portholes)
+    for sx in (-1, 1):
+        x = sx * 1.75
+        for y in (FLOOR + 0.05, FLOOR + 0.5, FLOOR + 0.98):
+            mb.box((x, y, (za + zb) / 2), (0.6, 0.04, zb - za - 0.6), IRON, bevel=0.005)
+        for z in [za + 0.35 + i * (zb - za - 0.7) / 4 for i in range(5)]:
+            mb.box((x - sx * 0.28, FLOOR + 0.5, z), (0.04, 1.0, 0.04), OCHRE)
+        mb.tube([(sx * 1.85, 1.25, za + 0.4), (sx * 1.85, 1.25, zb - 0.4)], 0.022, BRASS, segments=6)
+        col_box("Cargo", (x, FLOOR + 0.52, (za + zb) / 2), (0.62, 1.04, zb - za - 0.6))
+        # a few crates on the racks
+        for k, z in enumerate((za + 1.0, za + 2.3, zb - 1.3)):
+            mb.box((x, FLOOR + 0.07 + 0.2, z), (0.5, 0.4, 0.55), WOOD if k % 2 else GREEN, bevel=0.02)
+    # cargo hold hatch in the floor (the store/withdraw interactable sits on it)
+    hz = (za + zb) / 2
+    mb.box((0, FLOOR + 0.06, hz), (1.5, 0.12, 1.5), IRON, bevel=0.02)
+    mb.box((0, FLOOR + 0.125, hz), (1.3, 0.01, 1.3), GRATE)
+    for sx in (-1, 1):
+        mb.box((sx * 0.7, FLOOR + 0.13, hz), (0.08, 0.02, 1.5), HAZ)
+    mb.tube([(-0.2, FLOOR + 0.13, hz + 0.5), (-0.2, FLOOR + 0.22, hz + 0.55), (0.2, FLOOR + 0.22, hz + 0.55), (0.2, FLOOR + 0.13, hz + 0.5)], 0.018, BRASS, segments=6)
+    col_box("Cargo", (0, FLOOR + 0.06, hz), (1.5, 0.12, 1.5))
+    # winch on the ceiling
+    mb.cylinder((-0.4, 2.05, hz - 1.2), (0.4, 2.05, hz - 1.2), 0.16, OCHRE, segments=14)
+    mb.cylinder((0.0, 1.9, hz - 1.2), (0.0, 1.5, hz - 1.2), 0.012, IRON, segments=5, caps=False)
+    mb.box((0.0, 1.45, hz - 1.2), (0.1, 0.12, 0.06), IRON, bevel=0.01)
+    for z in (za + 1.4, zb - 1.4):
+        cage_lamp_ceiling(mb, (0.0, 2.18, z))
+    obj = mb.build()
+    obj.parent = parent
+    return obj
+
+
+def build_engine(parent):
+    mb = MB("Int_Engine")
+    za, zb = ZONES["Engine"]
+    inner_hull(mb, za, zb)
+    floor_strip(mb, za, zb)
+    ribs(mb, za, zb)
+    bulkhead(mb, B4, opening=(1.2, 2.2, 0.35), x_center=0.0)
+    bulkhead(mb, B5)
+    # engine: base, crankcase, cylinders, heads, flywheel, exhaust
+    ez = -8.6
+    mb.box((0, FLOOR + 0.12, ez), (1.8, 0.24, 1.5), IRON, bevel=0.03)
+    mb.box((0, FLOOR + 0.62, ez), (1.3, 0.76, 1.15), GREEN, bevel=0.06)
+    for k, x in enumerate((-0.4, 0.0, 0.4)):
+        mb.cylinder((x, FLOOR + 1.0, ez), (x, FLOOR + 1.55, ez), 0.17, IRON, segments=14)
+        mb.cylinder((x, FLOOR + 1.55, ez), (x, FLOOR + 1.67, ez), 0.2, BRASS, segments=14)
+        mb.tube([(x, FLOOR + 1.67, ez), (x, FLOOR + 1.95, ez + 0.1), (x * 0.5, 2.0, ez + 0.45)], 0.05, IRON, segments=8, bend=0.15)
+    mb.cylinder((0.72, FLOOR + 0.62, ez), (0.86, FLOOR + 0.62, ez), 0.55, IRON, segments=24)
+    mb.cylinder((0.86, FLOOR + 0.62, ez), (0.9, FLOOR + 0.62, ez), 0.2, BRASS, segments=12)
+    col_box("Engine", (0, FLOOR + 0.8, ez), (1.9, 1.6, 1.55))
+    # fuel tanks with gauges
+    for sx in (-1, 1):
+        tx, tz = sx * 1.45, -7.15
+        mb.lathe([(0, 0), (0.36, 0), (0.38, 0.05), (0.38, 1.5), (0.3, 1.62), (0, 1.66)], OCHRE, segments=18, m=trs((tx, FLOOR, tz)))
+        for y in (0.3, 1.2):
+            mb.lathe([(0.38, y - 0.03), (0.4, y - 0.02), (0.4, y + 0.02), (0.38, y + 0.03)], BRASS, segments=18, m=trs((tx, FLOOR, tz)))
+        gauge(mb, (tx - sx * 0.39, FLOOR + 1.0, tz), (0, -90 * sx, 0), 0.09)
+        mb.tube([(tx, FLOOR + 1.62, tz), (tx * 0.6, 2.0, tz - 0.4), (sx * 0.4, FLOOR + 1.2, ez + 0.5)], 0.035, BRASS, segments=8, bend=0.25)
+        col_box("Engine", (tx, FLOOR + 0.83, tz), (0.8, 1.66, 0.8))
+    # engine telegraph by the door
+    mb.lathe([(0, 0), (0.12, 0), (0.08, 0.9), (0.12, 0.95), (0, 0.95)], BRASS, segments=12, m=trs((0.95, FLOOR, -6.95)))
+    gauge(mb, (0.95, FLOOR + 1.12, -6.95), (0, 180, 0), 0.16)
+    col_box("Engine", (0.95, FLOOR + 0.6, -6.95), (0.35, 1.2, 0.35))
+    # dripping ceiling pipe
+    mb.tube([(-1.4, 1.72, -7.6), (0.0, 1.95, -7.6), (1.4, 1.72, -7.6)], 0.06, VERD, segments=8, bend=0.4)
+    mb.cylinder((0.5, 1.88, -7.6), (0.5, 1.8, -7.6), 0.075, RUB, segments=8)
+    emergency_light(mb, (-0.9, 1.9, -6.7), (0, -1, 0))
+    cage_lamp_ceiling(mb, (0.0, 2.05, -7.4))
+    obj = mb.build()
+    obj.parent = parent
+    return obj
+
+
+def build_inner_doors(parent):
+    def airlock_door(mb):
+        mb.box((0, 1.12, 0.0), (0.06, 2.24, 1.46), IRON, bevel=0.015)
+        mb.box((0.04, 1.12, 0.0), (0.02, 2.0, 1.25), GREEN, bevel=0.01)
+        mb.box((0.06, 1.05, -0.55), (0.04, 0.5, 0.05), BRASS, bevel=0.01)
+        mb.box((0.04, 0.12, 0.0), (0.02, 0.12, 1.3), HAZ)
+        mb.ring((0.04, 1.75, 0.0), (1, 0, 0), 0.13, 0.08, 0.04, BRASS, segments=14)
+        mb.cylinder((0.03, 1.75, 0.0), (0.05, 1.75, 0.0), 0.085, GLASS, segments=14)
+    mesh_at("Door_AirlockInner", trs((AIR_X + 0.09, FLOOR, 0.3)), airlock_door, parent=parent)
+
+    def engine_door(mb):
+        w, h = 1.16, 2.16
+        outline = [(x + w / 2, y) for x, y in rounded_top_outline(w, h, 0.33, 5)]
+        mb.prism(outline, 0.08, IRON, m=trs((0, 0, -0.04)))
+        mb.torus((w / 2, 1.1, 0.1), (0, 0, 1), 0.2, 0.022, RED, seg_major=18, seg_minor=5)
+        mb.torus((w / 2, 1.1, -0.1), (0, 0, 1), 0.2, 0.022, BRASS, seg_major=18, seg_minor=5)
+        for zz in (0.04, -0.04):
+            mb.cylinder((w / 2, 1.1, zz), (w / 2, 1.1, zz * 2.5), 0.04, BRASS, segments=8)
+        for y in (0.3, 1.7):
+            mb.cylinder((0.0, y, 0), (0.0, y + 0.25, 0), 0.045, BRASS, segments=8)
+    mesh_at("Door_Engine", trs((-0.6, FLOOR + 0.01, B4 + 0.12)), engine_door, parent=parent)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Collision (proxy space)
+# ----------------------------------------------------------------------------------------------------------------------
+
+def build_collision(parent):
+    objs = []
+    for zone, (za, zb) in ZONES.items():
+        mb = MB(f"Col_{zone}_COL")
+        zt = min(zb, Z_DOME)
+        # floor slab
+        mb.box((0, FLOOR - 0.15, (za + zt) / 2), (6.0, 0.3, zt - za), IRON)
+        # low-res hull walls facing the walkable space (with the hatch opening)
+        za_c, zb_c = max(za, Z_CYL_A), min(zt, Z_CYL_B)
+        if zb_c > za_c:
+            cuts = [CUTOUTS[0]] if zone == "Mid" else []
+            ts = theta_list(18, cuts)
+            zs = z_list(za_c, zb_c, 10.0, cuts)
+            hull_grid(mb, IRON, R_IN - 0.02, zs, ts, cuts, inward=True)
+        if zt > Z_CYL_B:
+            zs = [Z_CYL_B + (Z_DOME - Z_CYL_B) * i / 3 for i in range(4)]
+            mb.lathe([(r_in_at(z) - 0.02, z) for z in zs][::-1], IRON, segments=18, m=zframe())
+            mb.lathe([(0, Z_DOME + 0.05), (1.35, Z_DOME + 0.05)], IRON, segments=18, m=zframe())   # cap behind the dome
+        if za < Z_CYL_A:
+            zs = [Z_CYL_A - (Z_CYL_A - za) * i / 3 for i in range(4)]
+            mb.lathe([(r_in_at(z) - 0.02, z) for z in zs], IRON, segments=18, m=zframe())
+        for (c, s, rot) in COL[zone]:
+            mb.box(c, s, IRON, m=trs((0, 0, 0), rot) if rot != (0, 0, 0) else blib.IDENTITY)
+        objs.append(mb)
+    # bulkheads with openings: boxes either side + lintel
+    def bulk_boxes(mb, z, x_center, w, h, t=0.16):
+        r = 2.35
+        mb.box(((-r + x_center - w / 2) / 2, 0.75, z), ((x_center - w / 2) + r, 3.2, t), IRON)
+        mb.box(((r + x_center + w / 2) / 2, 0.75, z), (r - (x_center + w / 2), 3.2, t), IRON)
+        mb.box((x_center, (FLOOR + h + 2.4) / 2, z), (w, 2.4 - (FLOOR + h), t), IRON)
+    zone_mb = {mb.name: mb for mb in objs}
+    bulk_boxes(zone_mb["Col_Crew_COL"], B1, 0.0, 1.3, 2.25)
+    bulk_boxes(zone_mb["Col_Mid_COL"], B2, 0.8, 1.3, 2.25)
+    bulk_boxes(zone_mb["Col_Mid_COL"], B3, 0.8, 1.3, 2.25)
+    bulk_boxes(zone_mb["Col_Engine_COL"], B4, 0.0, 1.2, 2.2)
+    zone_mb["Col_Engine_COL"].box((0, 0.5, B5), (5.0, 3.0, 0.2), IRON)
+    # doorstep outside the hatch so the proxy capsule can leave the hull before handing back to world physics
+    zone_mb["Col_Mid_COL"].box((-3.0, FLOOR - 0.1, 0.3), (1.4, 0.2, 1.6), IRON)
+    group = blib.empty("InteriorCollision", parent=parent)
+    out = []
+    for mb in objs:
+        o = mb.build(weighted=False)
+        o.parent = group
+        out.append(o)
+    return group, out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Anchors (lights, interaction points)
+# ----------------------------------------------------------------------------------------------------------------------
+
+def build_anchors(root):
+    group = blib.empty("Anchors", parent=root)
+    A = {
+        "Light_Head_L": trs((-1.92, -0.98, 8.65), (8, -6, 0)),
+        "Light_Head_R": trs((1.92, -0.98, 8.65), (8, 6, 0)),
+        "Light_Spot": trs((0, r_out_at(7.9) + 0.57, 8.1), (12, 0, 0)),
+        "Light_Cockpit": trs((0, 1.7, 8.05), (90, 0, 0)),
+        "Light_Crew_A": trs((0.05, 1.9, 3.9), (90, 0, 0)),
+        "Light_Crew_B": trs((0.05, 1.9, 6.2), (90, 0, 0)),
+        "Light_Mid": trs((0.8, 1.88, 1.4), (90, 0, 0)),
+        "Light_Airlock": trs((-1.2, AIR_TOP - 0.25, 0.3), (90, 0, 0)),
+        "Light_Cargo_A": trs((0.0, 1.93, ZONES["Cargo"][0] + 1.4), (90, 0, 0)),
+        "Light_Cargo_B": trs((0.0, 1.93, ZONES["Cargo"][1] - 1.4), (90, 0, 0)),
+        "Light_Engine": trs((0.0, 1.8, -7.4), (90, 0, 0)),
+        "Light_Emergency_Mid": trs((0.8, 2.05, 0.3), (90, 0, 0)),
+        "Light_Emergency_Engine": trs((-0.9, 1.8, -6.7), (90, 0, 0)),
+        "Light_Instruments": trs((0, FLOOR + 1.35, 8.75), (35, 0, 0)),
+        "Seat_Pilot": trs((0, FLOOR + 0.57, 8.1)),
+        "Seat_PilotEye": trs((0, FLOOR + 1.18, 8.2)),
+        "Anchor_CargoHold": trs((0, FLOOR + 0.15, (ZONES["Cargo"][0] + ZONES["Cargo"][1]) / 2)),
+        "Anchor_HatchOutside": trs((-3.0, FLOOR, 0.3), (0, 90, 0)),
+        "Anchor_HatchInside": trs((-1.5, FLOOR, 0.3), (0, -90, 0)),
+        "Anchor_Drip": trs((0.5, 1.76, -7.6)),
+        "Anchor_EngineAudio": trs((0, 0.2, -8.6)),
+        "Anchor_PropAudio": trs((0, 0, -12.0)),
+        "Spawn_Interior": trs((0.8, FLOOR, 1.6), (0, 180, 0)),
+    }
+    for name, m in A.items():
+        anchor(name, m, parent=group)
+    return group
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+
+def main():
+    blib.reset_scene()
+    root = blib.empty("SM_Sub_Explorer")
+    ext = blib.empty("Exterior", parent=root)
+    lods = [build_exterior(l, ext) for l in (0, 1, 2)]
+    hatch = build_hatch(root)
+    prop = build_propeller(root)
+    planes = build_bow_planes(root)
+    rudder = build_rudder(root)
+    spot = build_spotlight(root)
+    interior = blib.empty("Interior", parent=root)
+    zones = [build_cockpit(interior), build_crew(interior), build_mid(interior), build_cargo(interior), build_engine(interior)]
+    build_inner_doors(interior)
+    col_group, cols = build_collision(root)
+    build_anchors(root)
+    for o in lods + zones:
+        print(f"PART {o.name} tris={blib.tri_count([o])}")
+    for o in (hatch, prop, planes, rudder, spot):
+        print(f"PART {o.name} tris={blib.tri_count([o])}")
+    for o in cols:
+        o.hide_render = True
+        o.display_type = "WIRE"
+    blib.export_fbx(os.path.join(OUT, "SM_Sub_Explorer.fbx"), [root])
+    blib.save_blend("Submarine")
+    # previews: exterior 3/4, side, cutaway interior views
+    lod_others = lods[1:]
+    for o in lod_others:
+        o.hide_render = True
+    vis = [lods[0], hatch, prop, planes, rudder, spot]
+    blib.render_preview(os.path.join(blib.PREVIEW_DIR, "sub_ext_34.png"), vis, size=(1400, 800), view=(1.0, 0.45, 0.8), lens=45, margin=0.85)
+    blib.render_preview(os.path.join(blib.PREVIEW_DIR, "sub_ext_port.png"), vis, size=(1400, 600), view=(-1.0, 0.12, 0.0), lens=45, margin=0.8)
+    blib.render_preview(os.path.join(blib.PREVIEW_DIR, "sub_ext_rear.png"), vis, size=(1000, 800), view=(0.5, 0.35, -1.0), lens=45, margin=0.9)
+
+
+main()
