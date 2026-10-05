@@ -76,14 +76,7 @@ namespace SubGame
             {
                 lensInitialized = true;
                 lensState = lens;
-                Material m = lens ? lensOn : lensOff;
-                if (m != null)
-                {
-                    for (int i = 0; i < lensRenderers.Length; i++)
-                    {
-                        if (lensRenderers[i] != null) lensRenderers[i].sharedMaterial = m;
-                    }
-                }
+                SwapLens(lens ? lensOff : lensOn, lens ? lensOn : lensOff);
             }
 
             // Interior: brown out in emergency, dark without power except the red emergency lamps.
@@ -105,6 +98,41 @@ namespace SubGame
             }
 
             Flicker(dt);
+        }
+
+        /// <summary>Replaces one lens material with the other in every slot (lenses share renderers with the hull).</summary>
+        private void SwapLens(Material from, Material to)
+        {
+            if (from == null || to == null) return;
+            for (int i = 0; i < lensRenderers.Length; i++)
+            {
+                Renderer r = lensRenderers[i];
+                if (r == null) continue;
+                Material[] mats = r.sharedMaterials;
+                bool changed = false;
+                for (int m = 0; m < mats.Length; m++)
+                {
+                    if (mats[m] == from)
+                    {
+                        mats[m] = to;
+                        changed = true;
+                    }
+                }
+
+                if (changed) r.sharedMaterials = mats;
+            }
+        }
+
+        public void Configure(Light[] heads, Light search, Renderer[] lenses, Material on, Material off, Light[] interior, Light[] emergency, Light flicker)
+        {
+            headlights = heads;
+            searchlight = search;
+            lensRenderers = lenses;
+            lensOn = on;
+            lensOff = off;
+            interiorLights = interior;
+            emergencyLights = emergency;
+            flickerLight = flicker;
         }
 
         private void Flicker(float dt)

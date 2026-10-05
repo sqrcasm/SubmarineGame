@@ -50,6 +50,7 @@ namespace SubGame
         private Vector3 headScale = Vector3.one;
         private bool headHidden;
         private float stepAccumulator;
+        private float airborneTime;
 
         private void Awake()
         {
@@ -110,7 +111,9 @@ namespace SubGame
             bool seated = (flags & DiverController.FlagSeated) != 0;
             bool dead = (flags & DiverController.FlagDead) != 0;
 
-            animator.SetBool(GroundedId, grounded || seated);
+            // Debounce: a frame or two without ground contact (steps, slopes) must not start the fall animation.
+            airborneTime = grounded || seated || swimming ? 0f : airborneTime + dt;
+            animator.SetBool(GroundedId, airborneTime < 0.15f);
             animator.SetBool(SwimmingId, swimming);
             animator.SetBool(SeatedId, seated);
             animator.SetBool(DeadId, dead);

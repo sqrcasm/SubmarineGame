@@ -1,0 +1,161 @@
+using System.Collections.Generic;
+using SubGame.Core;
+using UnityEditor;
+using UnityEngine;
+
+namespace SubGame.EditorTools
+{
+    /// <summary>
+    /// Creates (or refreshes in place, keeping GUIDs) every gameplay ScriptableObject: items, upgrades, maps,
+    /// difficulties, the hull stats, the water look and the GameConfig that ties them together.
+    /// </summary>
+    public static class DataAssetBuilder
+    {
+        public const string Root = "Assets/Data";
+        public const string ConfigPath = Root + "/GameConfig.asset";
+
+        private struct ItemSpec
+        {
+            public string Id, Name, Desc, Mesh;
+            public ItemCategory Category;
+            public Vector2Int Value;
+            public int Price;
+            public float Kg;
+        }
+
+        public static readonly (string id, string mesh)[] ScrapMeshes =
+        {
+            ("scrap_brass_gear", "SM_Scrap_BrassGear"),
+            ("scrap_copper_coil", "SM_Scrap_CopperCoil"),
+            ("scrap_compass", "SM_Scrap_Compass"),
+            ("scrap_pressure_gauge", "SM_Scrap_PressureGauge"),
+            ("scrap_idol", "SM_Scrap_Idol"),
+            ("scrap_lantern", "SM_Scrap_Lantern"),
+        };
+
+        private static readonly ItemSpec[] Items =
+        {
+            new ItemSpec { Id = "scrap_brass_gear", Name = "Brass Gear", Desc = "Heavy, toothed, still greased. Foundries pay by the kilo.", Category = ItemCategory.Scrap, Value = new Vector2Int(30, 55), Kg = 6f },
+            new ItemSpec { Id = "scrap_copper_coil", Name = "Copper Coil", Desc = "Hand-wound windings from a drowned dynamo.", Category = ItemCategory.Scrap, Value = new Vector2Int(40, 70), Kg = 4f },
+            new ItemSpec { Id = "scrap_compass", Name = "Ship's Compass", Desc = "Gimballed binnacle compass. The needle won't settle.", Category = ItemCategory.Scrap, Value = new Vector2Int(70, 110), Kg = 3f },
+            new ItemSpec { Id = "scrap_pressure_gauge", Name = "Pressure Gauge", Desc = "Pegged past the red. Somebody went too deep.", Category = ItemCategory.Scrap, Value = new Vector2Int(45, 80), Kg = 2f },
+            new ItemSpec { Id = "scrap_idol", Name = "Verdigris Idol", Desc = "Many-eyed and faintly warm. The buyers ask no questions.", Category = ItemCategory.Scrap, Value = new Vector2Int(150, 260), Kg = 5f },
+            new ItemSpec { Id = "scrap_lantern", Name = "Storm Lantern", Desc = "Brass hurricane lamp, glass intact. A small mercy.", Category = ItemCategory.Scrap, Value = new Vector2Int(35, 60), Kg = 2f },
+            new ItemSpec { Id = "supply_patch_kit", Name = "Hull Patch Kit", Desc = "Rivets, sealant and a prayer. Stowed aboard for emergencies.", Category = ItemCategory.Supply, Price = 80, Kg = 8f },
+            new ItemSpec { Id = "supply_flares", Name = "Flare Bundle", Desc = "Six magnesium flares. The dark is very large.", Category = ItemCategory.Supply, Price = 35, Kg = 2f },
+            new ItemSpec { Id = "supply_lamp_cells", Name = "Spare Lamp Cells", Desc = "Fresh accumulator cells for the hand lamps.", Category = ItemCategory.Supply, Price = 45, Kg = 3f },
+            new ItemSpec { Id = "supply_rations", Name = "Ration Crate", Desc = "Tinned fish, hard tack, chicory. Morale is a resource.", Category = ItemCategory.Supply, Price = 20, Kg = 10f },
+        };
+
+        public static GameConfig Build()
+        {
+            BuildUtil.EnsureFolder(Root + "/Items");
+            BuildUtil.EnsureFolder(Root + "/Upgrades");
+            BuildUtil.EnsureFolder(Root + "/Maps");
+            BuildUtil.EnsureFolder(Root + "/Difficulty");
+
+            var stats = BuildUtil.LoadOrCreate<SubmarineStatsDefinition>(Root + "/SubStats_Explorer.asset");
+            var water = BuildUtil.LoadOrCreate<WaterEnvironmentProfile>(Root + "/WaterProfile_Default.asset");
+
+            var allItems = new List<ItemDefinition>();
+            var stock = new List<ItemDefinition>();
+            foreach (ItemSpec spec in Items)
+            {
+                var item = BuildUtil.LoadOrCreate<ItemDefinition>($"{Root}/Items/{spec.Id}.asset");
+                item.EditorSetup(spec.Id, spec.Name, spec.Desc, spec.Category, spec.Value, spec.Price, spec.Kg);
+                EditorUtility.SetDirty(item);
+                allItems.Add(item);
+                if (spec.Category == ItemCategory.Supply) stock.Add(item);
+            }
+
+            var upgrades = new List<UpgradeDefinition>
+            {
+                Upgrade("upg_hull", "Hull Plating", "Doubled riveted plates over the pressure hull. More to dent before it gives.",
+                    T(350, "+25 hull, 10% less damage", M(SubStat.MaxHull, ModifierOp.Add, 25f), M(SubStat.DamageResistance, ModifierOp.Add, 0.10f)),
+                    T(700, "+55 hull, 20% less damage", M(SubStat.MaxHull, ModifierOp.Add, 55f), M(SubStat.DamageResistance, ModifierOp.Add, 0.20f)),
+                    T(1300, "+90 hull, 30% less damage", M(SubStat.MaxHull, ModifierOp.Add, 90f), M(SubStat.DamageResistance, ModifierOp.Add, 0.30f))),
+                Upgrade("upg_engine", "Engine Overhaul", "Rebored cylinders and a coarser screw. Pushes harder, runs faster.",
+                    T(400, "+15% thrust, +10% top speed", M(SubStat.EngineThrust, ModifierOp.AddPercent, 0.15f), M(SubStat.MaxSpeed, ModifierOp.AddPercent, 0.10f)),
+                    T(850, "+30% thrust, +20% top speed", M(SubStat.EngineThrust, ModifierOp.AddPercent, 0.30f), M(SubStat.MaxSpeed, ModifierOp.AddPercent, 0.20f)),
+                    T(1500, "+50% thrust, +30% top speed", M(SubStat.EngineThrust, ModifierOp.AddPercent, 0.50f), M(SubStat.MaxSpeed, ModifierOp.AddPercent, 0.30f))),
+                Upgrade("upg_tanks", "Auxiliary Tanks", "Saddle tanks strapped along the keel. Range is life.",
+                    T(300, "+80 L capacity", M(SubStat.FuelCapacity, ModifierOp.Add, 80f)),
+                    T(650, "+180 L capacity", M(SubStat.FuelCapacity, ModifierOp.Add, 180f)),
+                    T(1100, "+320 L capacity", M(SubStat.FuelCapacity, ModifierOp.Add, 320f))),
+                Upgrade("upg_lamps", "Arc-Lamp Headlights", "Carbon-arc lamps behind thicker lenses. See it before it sees you.",
+                    T(250, "+12 m reach, +30% output", M(SubStat.LightRange, ModifierOp.Add, 12f), M(SubStat.LightIntensity, ModifierOp.AddPercent, 0.30f)),
+                    T(600, "+24 m reach, +60% output", M(SubStat.LightRange, ModifierOp.Add, 24f), M(SubStat.LightIntensity, ModifierOp.AddPercent, 0.60f))),
+                Upgrade("upg_economizer", "Fuel Economizer", "A governor and a better injector pump. Fewer liters per league.",
+                    T(450, "12% lower fuel burn", M(SubStat.FuelEfficiency, ModifierOp.Add, 0.12f)),
+                    T(900, "25% lower fuel burn", M(SubStat.FuelEfficiency, ModifierOp.Add, 0.25f))),
+                Upgrade("upg_sonar", "Hydrophone Array", "Wider ears on the hull. Hear the ruins, and what lives in them.",
+                    T(300, "+80 m sonar range", M(SubStat.SonarRange, ModifierOp.Add, 80f)),
+                    T(700, "+200 m sonar range", M(SubStat.SonarRange, ModifierOp.Add, 200f))),
+            };
+
+            var maps = new List<MapDefinition>
+            {
+                Map("map_chapel", "The Sunken Chapel", "A drowned seminary on the shelf edge. Shallow enough for a first salvage run.", "Ruin_Chapel", 420f, 140f, 2, true, water),
+                Map("map_foundry", "Drowned Foundry", "Furnaces and gantries down the slope. Something keeps the boilers warm.", "Ruin_Foundry", 950f, 260f, 3, true, water),
+                Map("map_cathedral", "Trench Cathedral", "Uncharted. The hydrophones pick up singing.", "Ruin_Cathedral", 2100f, 640f, 5, false, water),
+            };
+
+            var difficulties = new List<DifficultyDefinition>
+            {
+                Difficulty("diff_salvager", "Salvager", "Forgiving seas: cheaper fuel, better prices, softer knocks, lazier monsters.", 0.8f, 1.2f, 0.6f, 0.7f, 0.85f),
+                Difficulty("diff_diver", "Diver", "The intended experience.", 1f, 1f, 1f, 1f, 1f),
+                Difficulty("diff_abyssal", "Abyssal", "Dear fuel, stingy buyers, brittle hulls and hungry things.", 1.35f, 0.85f, 1.6f, 1.4f, 1.2f),
+            };
+
+            var config = BuildUtil.LoadOrCreate<GameConfig>(ConfigPath);
+            config.EditorSetup(600, 0.35f, 1f, 2f, 4f, 4, stats, allItems, stock, upgrades, maps, difficulties, difficulties[1], maps[0]);
+            EditorUtility.SetDirty(config);
+            AssetDatabase.SaveAssets();
+            BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");
+            return config;
+        }
+
+        /// <summary>Links each scrap item to its pickup prefab (called by the prefab builder).</summary>
+        public static void LinkPrefabs(Dictionary<string, GameObject> prefabsByItemId)
+        {
+            foreach (KeyValuePair<string, GameObject> kv in prefabsByItemId)
+            {
+                var item = AssetDatabase.LoadAssetAtPath<ItemDefinition>($"{Root}/Items/{kv.Key}.asset");
+                if (item == null) continue;
+                item.EditorSetPrefab(kv.Value);
+                EditorUtility.SetDirty(item);
+            }
+
+            AssetDatabase.SaveAssets();
+        }
+
+        private static StatModifier M(SubStat stat, ModifierOp op, float value) => new StatModifier(stat, op, value);
+
+        private static UpgradeDefinition.Tier T(int cost, string summary, params StatModifier[] mods) =>
+            new UpgradeDefinition.Tier { cost = cost, summary = summary, modifiers = mods };
+
+        private static UpgradeDefinition Upgrade(string id, string name, string desc, params UpgradeDefinition.Tier[] tiers)
+        {
+            var u = BuildUtil.LoadOrCreate<UpgradeDefinition>($"{Root}/Upgrades/{id}.asset");
+            u.EditorSetup(id, name, desc, tiers);
+            EditorUtility.SetDirty(u);
+            return u;
+        }
+
+        private static MapDefinition Map(string id, string name, string desc, string scene, float distance, float depth, int threat, bool unlocked, WaterEnvironmentProfile water)
+        {
+            var m = BuildUtil.LoadOrCreate<MapDefinition>($"{Root}/Maps/{id}.asset");
+            m.EditorSetup(id, name, desc, scene, distance, depth, threat, unlocked, water);
+            EditorUtility.SetDirty(m);
+            return m;
+        }
+
+        private static DifficultyDefinition Difficulty(string id, string name, string desc, float fuel, float scrap, float aggression, float hull, float upgrades)
+        {
+            var d = BuildUtil.LoadOrCreate<DifficultyDefinition>($"{Root}/Difficulty/{id}.asset");
+            d.EditorSetup(id, name, desc, fuel, scrap, aggression, hull, upgrades);
+            EditorUtility.SetDirty(d);
+            return d;
+        }
+    }
+}
