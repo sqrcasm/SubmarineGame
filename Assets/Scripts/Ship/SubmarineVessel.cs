@@ -78,6 +78,7 @@ namespace SubGame
 
         // ISubmarineProbe
         public Vector3 Position => transform.position;
+        public Quaternion Rotation => transform.rotation;
         public Vector3 Velocity => smoothedVelocity;
 
         public void DebugUndock()

@@ -18,27 +18,38 @@ namespace SubGame
         private readonly NetworkVariable<int> itemIndex = new NetworkVariable<int>(-1);
         private readonly NetworkVariable<int> value = new NetworkVariable<int>(0);
         private bool initialized;
+        private int pendingIndex = -1;
+        private int pendingValue;
         private string prompt;
         private int promptValue = int.MinValue;
 
         public ItemDefinition Item => item;
         public int Value => value.Value;
 
+        /// <summary>Call before Spawn(); the values are applied to the network variables when the object spawns.</summary>
         public void ServerInit(int newItemIndex, int newValue)
         {
-            itemIndex.Value = newItemIndex;
-            value.Value = newValue;
+            pendingIndex = newItemIndex;
+            pendingValue = newValue;
             initialized = true;
         }
 
         public override void OnNetworkSpawn()
         {
             GameConfig config = GameSession.ActiveConfig;
-            if (IsServer && !initialized && config != null && item != null)
+            if (IsServer)
             {
-                itemIndex.Value = config.IndexOfItem(item);
-                value.Value = presetValue > 0 ? presetValue : item.RollValue(GameSession.Random);
-                initialized = true;
+                if (initialized)
+                {
+                    itemIndex.Value = pendingIndex;
+                    value.Value = pendingValue;
+                }
+                else if (config != null && item != null)
+                {
+                    itemIndex.Value = config.IndexOfItem(item);
+                    value.Value = presetValue > 0 ? presetValue : item.RollValue(GameSession.Random);
+                    initialized = true;
+                }
             }
 
             if (item == null && config != null && itemIndex.Value >= 0 && itemIndex.Value < config.Items.Count)

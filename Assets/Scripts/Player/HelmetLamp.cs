@@ -7,7 +7,7 @@ namespace SubGame
     public class HelmetLamp : MonoBehaviour
     {
         [SerializeField] private DiverController diver;
-        [SerializeField] private float intensity = 6f;
+        [SerializeField] private float intensity = 40f;
         [SerializeField] private float warmUp = 0.6f;
 
         private Light lamp;

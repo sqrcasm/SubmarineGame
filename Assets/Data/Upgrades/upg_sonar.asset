@@ -1,0 +1,31 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dc22be83678b1d44a88876def6ba9f48, type: 3}
+  m_Name: upg_sonar
+  m_EditorClassIdentifier: SubGame.Core::SubGame.Core.UpgradeDefinition
+  id: upg_sonar
+  displayName: Hydrophone Array
+  description: Wider ears on the hull. Hear the ruins, and what lives in them.
+  icon: {fileID: 0}
+  tiers:
+  - cost: 300
+    summary: +80 m sonar range
+    modifiers:
+    - stat: 8
+      op: 0
+      value: 80
+  - cost: 700
+    summary: +200 m sonar range
+    modifiers:
+    - stat: 8
+      op: 0
+      value: 200

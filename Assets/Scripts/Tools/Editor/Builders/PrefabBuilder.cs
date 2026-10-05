@@ -77,11 +77,13 @@ namespace SubGame.EditorTools
             var input = root.AddComponent<DiverInput>();
             BuildUtil.Set(input, "actions", actions);
             input.enabled = false;
+            // DiverController first: DiverInteractor [RequireComponent]s it and would otherwise auto-add a duplicate.
+            var diver = root.AddComponent<DiverController>();
             root.AddComponent<PlayerInventory>();
             var anim = root.AddComponent<DiverAnimator>();
             var interactor = root.AddComponent<DiverInteractor>();
             interactor.enabled = false;
-            var diver = root.AddComponent<DiverController>();
+            Debug.Assert(root.GetComponents<DiverController>().Length == 1, "duplicate DiverController");
 
             var body = (GameObject)PrefabUtility.InstantiatePrefab(model);
             body.name = "Model";
@@ -108,6 +110,8 @@ namespace SubGame.EditorTools
             cam.nearClipPlane = 0.05f;
             cam.farClipPlane = 450f;
             cam.fieldOfView = 72f;
+            cam.clearFlags = CameraClearFlags.SolidColor;
+            cam.backgroundColor = Color.black;
             cam.enabled = false;
             var urp = camGo.AddComponent<UniversalAdditionalCameraData>();
             urp.renderPostProcessing = true;
@@ -118,6 +122,7 @@ namespace SubGame.EditorTools
             var rig = camGo.AddComponent<CameraRig>();
             rig.enabled = false;
             camGo.AddComponent<CameraQuality>();
+            camGo.AddComponent<WaterlineOverlay>().Configure(FxBuilder.Waterline);
 
             var lampGo = new GameObject("HelmetLamp");
             lampGo.transform.SetParent(pivot.transform, false);
@@ -128,7 +133,7 @@ namespace SubGame.EditorTools
             lamp.spotAngle = 62f;
             lamp.innerSpotAngle = 30f;
             lamp.color = new Color(1f, 0.9f, 0.75f);
-            lamp.intensity = 6f;
+            lamp.intensity = 40f;
             lamp.shadows = LightShadows.None;
             lamp.lightmapBakeType = LightmapBakeType.Realtime;
             var helmet = lampGo.AddComponent<HelmetLamp>();
@@ -302,25 +307,26 @@ namespace SubGame.EditorTools
             Light headL = Spot(root, "Light_Head_L", 32f, 58f, 22f, new Color(1f, 0.93f, 0.8f), LightShadows.Soft, cookie);
             Light headR = Spot(root, "Light_Head_R", 32f, 58f, 22f, new Color(1f, 0.93f, 0.8f), LightShadows.Soft, cookie);
             Light search = Spot(root, "Light_Spot", 40f, 26f, 12f, new Color(1f, 0.96f, 0.88f), LightShadows.None, cookie);
-            var warm = new Color(1f, 0.78f, 0.52f);
+            var warm = new Color(1f, 0.84f, 0.64f);
             var interiorLights = new List<Light>
             {
-                Point(root, "Light_Cockpit", 4.5f, 1.4f, warm),
-                Point(root, "Light_Crew_A", 4f, 1.2f, warm),
-                Point(root, "Light_Crew_B", 4f, 1.2f, warm),
-                Point(root, "Light_Mid", 4.5f, 1.3f, warm),
-                Point(root, "Light_Airlock", 3.2f, 1.1f, new Color(0.85f, 0.9f, 1f)),
-                Point(root, "Light_Cargo_A", 4.5f, 1.1f, warm),
-                Point(root, "Light_Cargo_B", 4.5f, 1.1f, warm),
-                Point(root, "Light_Instruments", 1.6f, 0.5f, new Color(0.6f, 1f, 0.85f)),
+                Point(root, "Light_Cockpit", 5.5f, 10f, warm),
+                Point(root, "Light_Crew_A", 5f, 8f, warm),
+                Point(root, "Light_Crew_B", 5f, 8f, warm),
+                Point(root, "Light_Mid", 5.5f, 9f, warm),
+                Point(root, "Light_Airlock", 4f, 6f, new Color(0.85f, 0.9f, 1f)),
+                Point(root, "Light_Cargo_A", 5.5f, 8f, warm),
+                Point(root, "Light_Cargo_B", 5.5f, 8f, warm),
+                Point(root, "Light_Instruments", 1.8f, 1.5f, new Color(0.6f, 1f, 0.85f)),
             };
-            Light flicker = Point(root, "Light_Engine", 4.8f, 1.5f, warm);
+            Light flicker = Point(root, "Light_Engine", 5.5f, 9f, warm);
             flicker.shadows = LightShadows.Hard;
+            BuildUtil.SetInt(flicker.GetComponent<UniversalAdditionalLightData>(), "m_AdditionalLightsShadowResolutionTier", UniversalAdditionalLightData.AdditionalLightsShadowResolutionTierLow);
             flicker.shadowStrength = 0.8f;
             interiorLights.Add(flicker);
             var red = new Color(1f, 0.12f, 0.06f);
-            Light emA = Point(root, "Light_Emergency_Mid", 5f, 2.2f, red);
-            Light emB = Point(root, "Light_Emergency_Engine", 5f, 2.2f, red);
+            Light emA = Point(root, "Light_Emergency_Mid", 5.5f, 9f, red);
+            Light emB = Point(root, "Light_Emergency_Engine", 5.5f, 9f, red);
             emA.enabled = false;
             emB.enabled = false;
             var lensRenderers = new List<Renderer>();
@@ -334,6 +340,18 @@ namespace SubGame.EditorTools
                 BuildUtil.Load<Material>("Assets/Art/Materials/M_Sub_HeadlightLens.mat"),
                 BuildUtil.Load<Material>("Assets/Art/Materials/M_Sub_HeadlightLens_Off.mat"),
                 interiorLights.ToArray(), new[] { emA, emB }, flicker);
+
+            // Fake volumetric beams on the lamps (scattering in the water).
+            var beams = new[]
+            {
+                FxBuilder.FxObject("Beam", headL.transform, FxBuilder.HeadCone, FxBuilder.Beam, new Vector3(0f, 0f, 0.2f), Quaternion.identity, Vector3.one),
+                FxBuilder.FxObject("Beam", headR.transform, FxBuilder.HeadCone, FxBuilder.Beam, new Vector3(0f, 0f, 0.2f), Quaternion.identity, Vector3.one),
+                FxBuilder.FxObject("Beam", search.transform, FxBuilder.SpotCone, FxBuilder.Beam, new Vector3(0f, 0f, 0.2f), Quaternion.identity, Vector3.one),
+            };
+            foreach (MeshRenderer b in beams) b.gameObject.layer = GameLayers.Submarine;
+            inst.AddComponent<HeadlightCones>().Configure(new[] { headL, headR, search }, beams);
+            Transform sonarScreen = BuildUtil.FindDeep(root, "Screen_Sonar");
+            if (sonarScreen != null && sonarScreen.GetComponent<Renderer>() != null) sonarScreen.GetComponent<Renderer>().sharedMaterial = FxBuilder.Sonar;
 
             // Interior culling
             var interiorRenderers = new List<Renderer>();
