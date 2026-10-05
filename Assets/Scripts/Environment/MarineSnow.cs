@@ -38,7 +38,8 @@ namespace SubGame
 
             Vector3 p = cam.transform.position;
             transform.position = p;
-            bool wet = UnderwaterEnvironment.CameraUnderwater || (DiverController.Local != null && DiverController.Local.CurrentInterior != null);
+            // Only in open water: the particles live around the camera, so emitting aboard would put snow inside the cabin.
+            bool wet = UnderwaterEnvironment.CameraUnderwater;
             float rate = wet ? baseRate * tierScale * water.Profile.marineSnowByDepth.Evaluate(Mathf.Max(0f, water.DepthAt(p))) : 0f;
             emission.rateOverTime = rate;
             if (rate > 0f && !particles.isPlaying) particles.Play();

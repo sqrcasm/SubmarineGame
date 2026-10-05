@@ -17,6 +17,8 @@ namespace SubGame
         private IInteractable target;
         private Component targetComponent;
         private string prompt;
+        private Collider lastHitCollider;
+        private IInteractable lastHitTarget;
 
         public bool HasTarget => target != null && prompt != null;
         public string Prompt => prompt;
@@ -76,8 +78,22 @@ namespace SubGame
             }
             else if (Physics.Raycast(cam.position, cam.forward, out RaycastHit hitInfo, distance, GameLayers.InteractMask, QueryTriggerInteraction.Collide))
             {
-                target = hitInfo.collider.GetComponentInParent<IInteractable>();
+                // The mask includes floors and walls, so the ray hits something nearly every frame: only look the target
+                // up again when the collider changes.
+                if (hitInfo.collider != lastHitCollider)
+                {
+                    lastHitCollider = hitInfo.collider;
+                    lastHitTarget = lastHitCollider.GetComponentInParent<IInteractable>();
+                }
+
+                target = lastHitTarget;
                 targetComponent = target as Component;
+                if (targetComponent == null)
+                {
+                    // Destroyed since it was cached (a picked-up scrap, a despawned prop).
+                    target = null;
+                    targetComponent = null;
+                }
             }
 
             if (target != null) prompt = target.GetPrompt(diver);

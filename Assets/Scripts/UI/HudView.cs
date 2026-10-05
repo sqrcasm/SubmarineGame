@@ -43,7 +43,7 @@ namespace SubGame
         private readonly CachedText liters = new CachedText(v => "FUEL  " + v + " L");
         private readonly CachedText hullPct = new CachedText(v => "HULL  " + v + "%");
         private readonly CachedText handsText = new CachedText(v => "HANDS  " + (v >> 16) + "/" + (v & 0xFFFF));
-        private CachedText moneyText;
+        private readonly CachedText moneyText = new CachedText(FormatMoney);
 
         private DiverController cachedLocal;
         private DiverInteractor cachedInteractor;
@@ -65,7 +65,7 @@ namespace SubGame
             root.pickingMode = PickingMode.Ignore;
 
             crosshair = UiBuild.Div(root, "hud-crosshair");
-            promptRow = UiBuild.Div(root, "hud-prompt");
+            promptRow = UiBuild.Div(root, "hud-prompt sg-hidden");   // hidden until a prompt exists (Tick only reacts to changes)
             UiBuild.Text(promptRow, "E", "keycap");
             promptText = UiBuild.Text(promptRow, string.Empty, "hud-prompt__text");
 
@@ -141,6 +141,12 @@ namespace SubGame
             for (int i = 0; i < ToastSlots; i++) UiBuild.Show(toasts[i], toastUntil[i] > Time.unscaledTime);
         }
 
+        private static string FormatMoney(int value)
+        {
+            GameSession session = GameSession.Instance;
+            return session != null ? session.FormatMoney(value) : "$" + value;
+        }
+
         public void Tick(bool modalOpen)
         {
             float now = Time.unscaledTime;
@@ -177,7 +183,6 @@ namespace SubGame
             UiBuild.Show(bottomLeft, ready && local != null);
             if (ready)
             {
-                if (moneyText == null) moneyText = new CachedText(v => session.FormatMoney(v));
                 if (session.Money != lastMoney)
                 {
                     lastMoney = session.Money;

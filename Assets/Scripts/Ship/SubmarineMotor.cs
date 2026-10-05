@@ -47,6 +47,9 @@ namespace SubGame
         [SerializeField] private float verticalDragFactor = 4f;
         [Tooltip("Linear water damping (fraction of mass per second) so the sub creeps to a stop.")]
         [SerializeField] private float creepDamping = 0.08f;
+        [Tooltip("Depth-keeping trim (per second) while the ballast control is centred and the sub has power. Without it a "
+                 + "full-rate dive carried on for about 11 m after release.")]
+        [SerializeField] private float depthHold = 0.7f;
 
         [Header("Rotation")]
         [SerializeField] private float maxYawRate = 0.3f;
@@ -140,7 +143,10 @@ namespace SubGame
             float mass = body.mass;
             float thrust = Mathf.Max(0f, stats.engineThrust);
             float vMax = Mathf.Max(0.5f, stats.maxSpeed);
-            float kf = thrust / (vMax * vMax);                       // full throttle settles at exactly vMax
+            // Quadratic drag sized so thrust = drag + creep damping at exactly vMax. Leaving the creep term out made full
+            // throttle settle about 12% short of the stat (upgrades under-delivered; the speed gauge never reached FULL).
+            float creep = mass * creepDamping;
+            float kf = Mathf.Max(0f, thrust - creep * vMax) / (vMax * vMax);
             Vector3 v = body.linearVelocity;
             Vector3 lv = transform.InverseTransformDirection(v);
 
@@ -149,11 +155,14 @@ namespace SubGame
             local.z -= kf * lv.z * Mathf.Abs(lv.z);
             local.x -= kf * lateralDragFactor * lv.x * Mathf.Abs(lv.x);
             local.y -= kf * verticalDragFactor * lv.y * Mathf.Abs(lv.y);
-            local -= lv * (mass * creepDamping);
+            local -= lv * creep;
             Vector3 force = transform.TransformDirection(local);
 
             float verticalForce = definition != null ? definition.VerticalForce : 70000f;
             force.y += vertical * verticalForce;
+            // The trim pumps hold depth when the pilot lets go of the ballast control (fades in over the centre 20%).
+            float hold = hasPower ? 1f - Mathf.Clamp01(Mathf.Abs(input.Vertical) / 0.2f) : 0f;
+            force.y -= v.y * mass * depthHold * hold;
             force.y += Mathf.Sin(Time.time * 0.37f) * mass * idleBob * 0.1f;
 
             // Surfaced ceiling: above the waterline the hull loses buoyancy and settles back.

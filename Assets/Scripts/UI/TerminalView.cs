@@ -20,7 +20,8 @@ namespace SubGame
         private StationTerminal current;
         private PlayerInventory watchedInventory;
 
-        public bool IsOpen => current != null;
+        // Reference check on purpose: a terminal destroyed while open must still count as open so Close() runs.
+        public bool IsOpen => !ReferenceEquals(current, null);
 
         public TerminalView(VisualElement parent)
         {
@@ -50,7 +51,8 @@ namespace SubGame
         public void Open(StationTerminal terminal)
         {
             if (terminal == null) return;
-            if (current == null) UIState.PushBlock();
+            if (IsOpen) Unwatch();
+            else UIState.PushBlock();
             current = terminal;
             UiBuild.Show(shade, true);
             AudioDirector.PlayUI(SfxId.UiOpen);
@@ -66,21 +68,27 @@ namespace SubGame
 
         public void Close()
         {
-            if (current == null) return;
+            if (!IsOpen) return;
+            Unwatch();
             current = null;
             UiBuild.Show(shade, false);
-            GameSession.StateChanged -= Rebuild;
-            if (watchedInventory != null) watchedInventory.Changed -= Rebuild;
-            watchedInventory = null;
             AudioDirector.PlayUI(SfxId.UiClose);
             UIState.PopBlock();
         }
 
+        private void Unwatch()
+        {
+            GameSession.StateChanged -= Rebuild;
+            if (watchedInventory != null) watchedInventory.Changed -= Rebuild;
+            watchedInventory = null;
+        }
+
         public void Tick()
         {
-            if (current == null) return;
+            if (!IsOpen) return;
             DiverController local = DiverController.Local;
-            if (local == null || (local.transform.position - current.transform.position).sqrMagnitude > 16f) Close();
+            // Walked away, or the terminal was destroyed (scene change, despawn): close and release the input block.
+            if (current == null || local == null || (local.transform.position - current.transform.position).sqrMagnitude > 16f) Close();
         }
 
         private void Rebuild()

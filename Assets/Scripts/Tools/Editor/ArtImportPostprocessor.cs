@@ -62,7 +62,9 @@ namespace SubGame.EditorTools
                 importer.importAnimation = false;
             }
 
-            bool lightmapped = IsStaticGeometry(assetPath);
+            // The open-water seabed and rocks are lit by probes and the sub's realtime lights. Lightmapping a square
+            // kilometre of silt would need tens of millions of texels, so they get no lightmap UVs.
+            bool lightmapped = IsStaticGeometry(assetPath) && !assetPath.StartsWith("Assets/Art/Environment/");
             importer.generateSecondaryUV = lightmapped;
             if (lightmapped)
             {

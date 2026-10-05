@@ -13,6 +13,9 @@ namespace SubGame
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(DiverInput))]
+    // Runs before UnderwaterEnvironment (-50) so the environment samples this frame's camera pose (eye height, bob,
+    // shake) when the camera crosses the waterline. Input is read on demand, so running early adds no latency.
+    [DefaultExecutionOrder(-60)]
     public class DiverController : NetworkBehaviour, IPlayerProbe
     {
         public static DiverController Local { get; private set; }
@@ -136,6 +139,21 @@ namespace SubGame
         }
 
         public void DebugSetMoveInput(Vector2 move) => input.OverrideMove = move;
+
+        /// <summary>Test/demo helper: put the diver on foot at a world position, looking at a point.</summary>
+        public void DebugTeleportWorld(Vector3 position, Vector3 lookAt)
+        {
+            if (seat != null) seat.RequestStandUp();
+            if (interior != null) ExitInterior();
+            Vector3 flat = lookAt - position;
+            Vector3 eye = position + Vector3.up * standingEyeHeight;
+            yaw = Quaternion.LookRotation(new Vector3(flat.x, 0f, flat.z).normalized).eulerAngles.y;
+            pitch = -Mathf.Atan2(lookAt.y - eye.y, new Vector2(flat.x, flat.z).magnitude) * Mathf.Rad2Deg;
+            worldCC.enabled = false;
+            transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
+            worldCC.enabled = true;
+            velocity = Vector3.zero;
+        }
 
         // ------------------------------------------------------------------ lifecycle
 

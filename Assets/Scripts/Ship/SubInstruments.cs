@@ -14,8 +14,9 @@ namespace SubGame
         public class Gauge
         {
             public Transform needle;
-            public float minAngle = 135f;
-            public float maxAngle = -135f;
+            [Tooltip("The dial faces the pilot along its local +Z, so positive angles read clockwise from the seat.")]
+            public float minAngle = -135f;
+            public float maxAngle = 135f;
             public Vector3 axis = Vector3.forward;
             [NonSerialized] public Quaternion rest;
             [NonSerialized] public float value;

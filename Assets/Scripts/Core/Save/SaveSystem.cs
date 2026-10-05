@@ -34,8 +34,10 @@ namespace SubGame.Core
             string target = PathFor(slot);
             string tmp = target + ".tmp";
             File.WriteAllText(tmp, contents);
-            if (File.Exists(target)) File.Delete(target);
-            File.Move(tmp, target);
+            // Replace is atomic on NTFS. Deleting and then moving left a moment with no save on disk, so a crash
+            // there lost the game.
+            if (File.Exists(target)) File.Replace(tmp, target, null);
+            else File.Move(tmp, target);
         }
 
         public void Delete(string slot)

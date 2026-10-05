@@ -140,6 +140,25 @@ namespace SubGame.Tests
             storage.Write(SaveSystem.DefaultSlot, "{ not json");
             Assert.IsFalse(new SaveSystem(storage).TryLoad(out _));
         }
+
+        [Test]
+        public void FileStorage_FirstWriteAndOverwrite_LeaveOneCompleteFile()
+        {
+            string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "SubGameSaveTest_" + System.Guid.NewGuid().ToString("N"));
+            try
+            {
+                var storage = new FileSaveStorage(dir);
+                storage.Write("slot", "first");                    // no file yet: move into place
+                storage.Write("slot", "second, longer contents");  // existing file: atomic replace
+                Assert.IsTrue(storage.Exists("slot"));
+                Assert.AreEqual("second, longer contents", storage.Read("slot"));
+                Assert.AreEqual(1, System.IO.Directory.GetFiles(dir).Length, "temp or backup files were left behind");
+            }
+            finally
+            {
+                if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
+            }
+        }
     }
 
     public class WaterProfileTests
