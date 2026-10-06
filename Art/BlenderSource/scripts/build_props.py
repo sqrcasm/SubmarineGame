@@ -148,15 +148,28 @@ def SM_Prop_Terminal():
         mb.cylinder((x, 1.25, 0.15), (x, 1.25, 0.17), 0.025, BRASS, segments=10)
     mb.box((0, 1.82, -0.05), (0.3, 0.06, 0.06), BRASS, bevel=0.01)   # nameplate
     mb.tube([(0.12, 1.3, -0.3), (0.2, 0.9, -0.4), (0.25, 0.1, -0.35), (0.4, 0.02, -0.3)], 0.025, RUB, segments=6, bend=0.15)
+    # Thermal receipt printer bolted beside the CRT housing (playtest pass C; the face looks along +Z, so -X is on the
+    # right of someone using the terminal), at screen height so the slip
+    # is in view while the terminal has the camera. Slip slot on its front face.
+    mb.box((-0.42, 1.45, 0.0), (0.16, 0.14, 0.26), IRON, bevel=0.012)
+    mb.box((-0.42, 1.525, 0.0), (0.12, 0.012, 0.2), BRASS, bevel=0.004)   # tear bar on top
+    mb.cylinder((-0.37, 1.405, 0.131), (-0.37, 1.405, 0.142), 0.008, BRASS, segments=8)   # feed lamp bezel
     term = mb.build()
     sc = MB("Screen")
+    # U runs right-to-left here: the FBX axis conversion mirrors X, so in Unity it reads left-to-right from the front.
     sc.poly([(-0.25, 1.26, 0.152), (0.25, 1.26, 0.152), (0.25, 1.68, 0.152), (-0.25, 1.68, 0.152)], TEAL, normal_u=(0, 0, 1),
-            uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+            uvs=[(1, 0), (0, 0), (0, 1), (1, 1)])
     screen = sc.build(weighted=False)
     screen.parent = term
+    # Slip slot (dark opening); Unity hangs the printed receipt from this object's origin side.
+    ps = MB("PrinterSlot")
+    ps.poly([(-0.48, 1.464, 0.1315), (-0.36, 1.464, 0.1315), (-0.36, 1.476, 0.1315), (-0.48, 1.476, 0.1315)], BLACK, normal_u=(0, 0, 1))
+    slot = ps.build(weighted=False)
+    slot.parent = term
     col = MB("SM_Prop_Terminal_COL")
     col.box((0, 0.9, 0), (0.7, 1.8, 0.6), IRON)
-    return [term, screen, col.build(weighted=False)]
+    col.box((-0.42, 1.45, 0.0), (0.16, 0.14, 0.26), IRON)
+    return [term, screen, slot, col.build(weighted=False)]
 
 
 @asset

@@ -1,0 +1,25 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>S7 Assist HUD on</title><link rel="stylesheet" href="mockup.css">
+<style>
+  :root { --s: calc(100vh / 1080); }
+  .dash.crt { --h: calc(258 * var(--s)); position: absolute; width: calc(350 * var(--s)); height: var(--h); border-radius: calc(10 * var(--s));
+              left: calc(50vw + (var(--x) - 0.5) * 100vh * 16 / 9); top: calc(var(--y) * 100vh); }
+  .dash .rows { font-size: calc(26 * var(--s)); }
+  .dash .row { width: calc(318 * var(--s)); height: calc(28 * var(--s)); line-height: calc(28 * var(--s)); }
+</style></head>
+<body>
+<img class="bg" src="../Screenshots/ui_src/helm_seated.jpg" alt="">
+<div class="dash crt on-image" style="--x: 0.4104; --y: 0.5185;"><div class="rows">
+<div class="row inv"> LAUNCH CHECK     CLAMPED</div>
+<div class="row"> FUEL 140 L    TRIP 132 L</div>
+<div class="row"> CRS THE SUNKEN CHAPEL</div>
+<div class="row"> HOLD C  RELEASE CLAMPS_</div>
+<div class="row"> </div>
+<div class="row dim"> W/S THRUST  A/D RUDDER</div>
+<div class="row dim"> R/F PLANES</div>
+<div class="row dim"> SPACE/CTRL BALLAST L LAMPS</div>
+</div></div>
+<div class="reticle"></div>
+<div class="assist"><span><b>HULL</b>100 %</span><span><b>FUEL</b>140 L</span><span><b>DEPTH</b>039 M</span><span class="caution"><b>CLAMPED</b>HOLD C</span></div>
+<div class="note">S7. Assist mirror (accessibility, off by default): one strip that repeats hull, fuel, depth and the current alarm in plain text, for players who can't read the gauges.</div>
+</body></html>

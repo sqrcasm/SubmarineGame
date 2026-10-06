@@ -82,12 +82,12 @@ Dependency: the cockpit layout change (A1) is done in the Blender generator, so 
 
 ## Pass C: UI redesign (after `UIResearch.md`, done)
 
-- [ ] **C1 (M) `UIRedesign.md`:** critique, red flags, art direction, Figma (or the HTML mockup fallback).
-- [ ] **C2 (S) Fonts:** Barlow Condensed and VT323 (OFL, from google/fonts), SDF assets, credits.
-- [ ] **C3 (L) Diegetic terminals:** world-space CRT screens rendered to a RenderTexture; the camera eases onto the terminal; VT323 type-on, scanlines and boot; a thermal receipt printer for transactions; stamped plates and label tape; physical feedback (pump meter, relays).
-- [ ] **C4 (M) HUD minimisation:** reticle dot, label-tape interaction tags with device glyphs, no money or sub panel on screen, the dashboard as the HUD (dashboard CRT checklist, CLAMPED/CLEAR lamps), and an Assist toggle that mirrors critical values.
-- [ ] **C5 (S) Pause and settings:** stamped-plate menu; comfort, controls and audio pages; real pause in solo play.
-- [ ] **C6 (S) Fidelity check:** mockup vs Unity side by side at 1280×720, 1920×1080, 2560×1440 and 21:9 (`Screenshots/ui_compare/`).
+- [x] **C1 (M) `UIRedesign.md`:** critique, red flags, art direction, Figma (or the HTML mockup fallback). *Done: `UIRedesign.md`; Figma kit + S1–S3, HTML for all (D-24).*
+- [x] **C2 (S) Fonts:** Barlow Condensed and VT323 (OFL, from google/fonts), SDF assets, credits. *Done: FixLog 23, `Credits.md`.*
+- [x] **C3 (L) Diegetic terminals:** world-space CRT screens rendered to a RenderTexture; the camera eases onto the terminal; VT323 type-on, scanlines and boot; a thermal receipt printer for transactions; stamped plates and label tape; physical feedback (pump meter, relays). *Done: FixLog 25 (D-25, D-26). The pump's counter wheels are not modelled; the receipt, relay and pump sound carry the sale.*
+- [x] **C4 (M) HUD minimisation:** reticle dot, label-tape interaction tags with device glyphs, no money or sub panel on screen, the dashboard as the HUD (dashboard CRT checklist, CLAMPED/CLEAR lamps), and an Assist toggle that mirrors critical values. *Done: FixLog 24, 26 (D-28 to D-30).*
+- [x] **C5 (S) Pause and settings:** stamped-plate menu; comfort, controls and audio pages; real pause in solo play. *Done: FixLog 28.*
+- [x] **C6 (S) Fidelity check:** mockup vs Unity side by side at 1280×720, 1920×1080, 2560×1440 and 21:9 (`Screenshots/ui_compare/`). *Done: FixLog 29, `UIRedesign.md` §5.*
 
 ## Pass D: graphics and atmosphere (realistic AAA target)
 

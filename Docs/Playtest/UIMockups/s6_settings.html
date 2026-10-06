@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>S6 Settings: comfort</title><link rel="stylesheet" href="mockup.css">
+<style>
+  .groove .tick { height: calc(6 * var(--u)); top: calc(3 * var(--u)); }
+  .groove .tick.major { height: calc(10 * var(--u)); top: 0; }
+</style></head>
+<body>
+<img class="bg" src="../Screenshots/ui_src/onfoot_fuelpump.jpg" alt="">
+<div class="shade"></div>
+<div class="plate" style="width: calc(1180 * var(--u));">
+<span class="rivet tl"></span><span class="rivet tr"></span><span class="rivet bl"></span><span class="rivet br"></span>
+<div class="eyebrow">SETTINGS</div>
+<div class="tabs"><span class="tab on">COMFORT</span><span class="tab">CONTROLS</span><span class="tab">AUDIO</span><span class="tab">DISPLAY</span><span class="tab">ASSIST</span></div>
+<div class="rule"></div>
+<div class="setting focus"><span class="name">HEAD BOB</span><span class="groove" data-v="0.7"></span><span class="value">070 %</span></div>
+<div class="setting"><span class="name">CAMERA SHAKE</span><span class="groove" data-v="0.5"></span><span class="value">050 %</span></div>
+<div class="setting"><span class="name">FIELD OF VIEW</span><span class="groove" data-v="0.5"></span><span class="value">090 °</span></div>
+<div class="setting"><span class="name">CRT SCANLINES</span><span class="switch"><span class="on">ON</span><span>OFF</span></span></div>
+<div class="setting"><span class="name">CRT CURVATURE</span><span class="switch"><span class="on">ON</span><span>OFF</span></span></div>
+<div class="setting"><span class="name">SCREEN FLICKER</span><span class="switch"><span>ON</span><span class="on">OFF</span></span></div>
+<div class="setting"><span class="name">CHROMATIC ABERRATION</span><span class="switch"><span>ON</span><span class="on">OFF</span></span></div>
+<div class="setting"><span class="name">TEXT SIZE</span><span class="groove" data-v="0.0"></span><span class="value">100 %</span></div>
+<div class="rule"></div>
+<div class="body">HEAD BOB &nbsp; Follows your footsteps, lowest at heel strike. 0 % keeps the camera level.</div>
+<div class="hint">[Q/E] TAB &nbsp;&nbsp; [W/S] MOVE &nbsp;&nbsp; [A/D] ADJUST &nbsp;&nbsp; [ESC] BACK</div>
+</div>
+<div class="note">S6. Comfort, Controls, Audio, Display and Assist pages. Sliders step 5 %; every effect that moves the camera or the CRT image can be turned down or off.</div>
+<script>
+  // Builds the stamped groove: 11 notches (major every 50 %) and the brass knob at data-v.
+  for (const g of document.querySelectorAll(".groove")) {
+    const v = parseFloat(g.dataset.v);
+    let html = '<span class="track"></span>';
+    for (let i = 0; i <= 10; i++) html += '<span class="tick' + (i % 5 === 0 ? " major" : "") + '" style="left: calc(' + (i * 29.8) + ' * var(--u));"></span>';
+    html += '<span class="knob" style="left: calc(' + (v * 300 - 7) + ' * var(--u));"></span>';
+    g.innerHTML = html;
+  }
+</script>
+</body></html>

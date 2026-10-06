@@ -74,5 +74,17 @@ smoothness). Some are re-hued (for example, the paint colours come from one gree
 | Universal Animation Library (UAL1), Standard | Quaternius | https://quaternius.itch.io/universal-animation-library (free tier, downloaded without an account) | CC0 1.0 | Diver locomotion, idle, jump, sit, swim, interact, pick-up, hit and death clips; mannequin skeleton and base body for the rebuilt diver |
 | Universal Animation Library 2 (UAL2), Standard | Quaternius | https://quaternius.itch.io/universal-animation-library-2 (free tier, downloaded without an account) | CC0 1.0 | Carry, climb-up, knockback and interaction clips |
 
+### Fonts (playtest pass C)
+
+| Font | Designer / copyright | Source | License | Used for |
+|---|---|---|---|---|
+| Barlow Condensed (Regular, Medium, SemiBold, Bold) | Jeremy Tribby; Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | https://github.com/google/fonts/tree/main/ofl/barlowcondensed (files and `METADATA.pb` in `Art/FontSource/`) | SIL Open Font License 1.1 (`Assets/UI/Fonts/barlowcondensed-OFL.txt`) | Human-made labels: the interaction tag, subtitle line, stamped pause and settings plates, the Assist strip; the annunciator lens legends (`build_annunciators.py` renders them into a texture) |
+| VT323 | Peter Hull; Copyright 2011 The VT323 Project Authors | https://github.com/google/fonts/tree/main/ofl/vt323 (files and `METADATA.pb` in `Art/FontSource/`) | SIL Open Font License 1.1 (`Assets/UI/Fonts/vt323-OFL.txt`) | Company machine text: the terminal and dash CRTs, the thermal receipts, the sonar scope's north mark |
+
+The font files ship unmodified (the OFL permits bundling with software, commercial included); the SDF font assets in
+`Assets/Resources/Fonts` are generated from them by `FontBuilder.cs`. The reserved font names are not used for any
+modified version.
+
 Engine packages used (Netcode for GameObjects, URP, Shader Graph, Input System, UI Toolkit, Test Framework) are Unity
-packages under the Unity Companion License. UI text uses Unity's default runtime theme font.
+packages under the Unity Companion License. UI text uses the two OFL families above (it used Unity's default runtime
+theme font before pass C).

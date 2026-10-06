@@ -1,0 +1,131 @@
+/* Hadal Salvage, diegetic UI mockups (Pass C). Tokens from UIResearch.md section 8.
+   Every size is in 1080p pixels times --u, so a screen scales with its height, as the Unity UI does
+   (PanelSettings scale with screen size, match height). Render: headless Chrome, see render.sh. */
+
+@font-face { font-family: "Barlow Condensed"; font-weight: 500; src: url("../../../Art/FontSource/barlowcondensed_BarlowCondensed-Medium.ttf"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; src: url("../../../Art/FontSource/barlowcondensed_BarlowCondensed-SemiBold.ttf"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url("../../../Art/FontSource/barlowcondensed_BarlowCondensed-Bold.ttf"); }
+@font-face { font-family: "VT323"; font-weight: 400; src: url("../../../Art/FontSource/vt323_VT323-Regular.ttf"); }
+
+:root {
+  --abyss: #0B0F10; --iron: #1A1614; --bone: #D9D2C1; --phosphor: #FFC07A;
+  --caution: #E0A030; --danger: #E5533D; --ok: #7FA88A; --dim: #8A8272;
+  --paper: #DCD5C3; --ink: #2A2724; --rust: #8E2A1C; --verdigris: #3E5554;
+  --teal: #45D6C8; --brass: #9C7A3C;
+  --u: calc(100vh / 1080);
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100vw; height: 100vh; overflow: hidden; background: var(--abyss); }
+body { position: relative; font-family: "Barlow Condensed", sans-serif; color: var(--bone); }
+
+/* Backdrops: clean game captures (no UI), 16:9, fitted to the screen height. The game keeps its vertical field
+   of view, so a wider screen shows more at the sides (left dark here), never less at the top and bottom.
+   Overlays that sit on world objects use image coordinates (--x, --y in 0..1 of the capture). */
+.bg { position: absolute; left: 50%; top: 0; width: calc(100vh * 16 / 9); height: 100vh; transform: translateX(-50%); }
+.on-image { position: absolute; left: calc(50vw + (var(--x) - 0.5) * 100vh * 16 / 9); top: calc(var(--y) * 100vh); }
+.shade { position: absolute; inset: 0; background: var(--abyss); opacity: 0.72; }
+
+/* Reticle: the only always-on element. */
+.reticle { position: absolute; left: 50%; top: 50%; width: calc(4 * var(--u)); height: calc(4 * var(--u)); min-width: 3px; min-height: 3px;
+           border-radius: 50%; background: var(--bone); transform: translate(-50%, -50%); opacity: 0.5; }
+.reticle.active { opacity: 1; }
+
+/* Label-tape tag with a device glyph. */
+.tag { display: inline-flex; align-items: center; gap: calc(14 * var(--u)); white-space: nowrap;
+       padding: calc(8 * var(--u)) calc(18 * var(--u)) calc(8 * var(--u)) calc(10 * var(--u));
+       background: var(--iron); border: 1px solid rgba(217, 210, 193, 0.16); border-radius: 2px;
+       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+       font-weight: 600; font-size: calc(28 * var(--u)); letter-spacing: 0.06em; line-height: 1.2; }
+.keycap { display: inline-flex; align-items: center; justify-content: center; min-width: calc(36 * var(--u)); height: calc(36 * var(--u));
+          padding: 0 calc(6 * var(--u)); border: 2px solid var(--bone); border-radius: 2px; background: rgba(11, 15, 16, 0.55);
+          font-weight: 600; font-size: calc(26 * var(--u)); letter-spacing: 0; }
+
+/* CRT text mode: 40 x 16, VT323, amber phosphor on ABYSS, inverse selection. */
+.crt { position: absolute; background: var(--abyss); overflow: hidden; border-radius: calc(var(--h) * 0.03);
+       width: var(--w); height: var(--h); left: calc(50vw - var(--w) / 2); top: var(--top);
+       display: flex; flex-direction: column; justify-content: center; align-items: center; }
+.crt .rows { font-family: "VT323", monospace; font-size: calc(var(--h) * 0.0573); line-height: 1; color: var(--phosphor);
+             text-shadow: 0 0 calc(var(--h) * 0.012) rgba(255, 192, 122, 0.55); }
+.crt .row { white-space: pre; height: 1em; padding: 0 0.25em; width: calc(40ch + 0.5em); }
+.crt .inv { background: var(--phosphor); color: var(--abyss); text-shadow: none; }
+.crt .dim { color: var(--dim); text-shadow: none; }
+.crt .ok { color: var(--ok); text-shadow: 0 0 calc(var(--h) * 0.012) rgba(127, 168, 138, 0.5); }
+.crt::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+               background: repeating-linear-gradient(to bottom, rgba(11, 15, 16, 0.32) 0, rgba(11, 15, 16, 0.32) 1px, transparent 1px, transparent 4px); }
+.crt::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+              background: radial-gradient(ellipse at center, rgba(10, 15, 15, 0) 55%, rgba(5, 8, 8, 0.75) 100%); }
+
+/* Thermal receipt. */
+.receipt { position: absolute; background: var(--paper); color: var(--ink); font-family: "VT323", monospace;
+           font-size: calc(26 * var(--u)); line-height: 1.05; padding: calc(18 * var(--u)) calc(22 * var(--u)) calc(26 * var(--u));
+           box-shadow: calc(6 * var(--u)) calc(10 * var(--u)) calc(18 * var(--u)) rgba(0, 0, 0, 0.55); transform-origin: top left; }
+.receipt .line { display: flex; justify-content: space-between; width: calc(296 * var(--u)); white-space: pre; }
+.slot { position: absolute; background: var(--abyss); border: 1px solid var(--dim); border-radius: 2px; }
+
+/* Stamped iron plates (pause, settings). */
+.plate { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+         background: var(--iron); border: 3px solid var(--abyss);
+         box-shadow: inset 0 2px 0 rgba(217, 210, 193, 0.10), 0 calc(12 * var(--u)) calc(40 * var(--u)) rgba(0, 0, 0, 0.7);
+         padding: calc(48 * var(--u)) calc(56 * var(--u)) calc(44 * var(--u)); display: flex; flex-direction: column; gap: calc(14 * var(--u)); }
+.rivet { position: absolute; width: calc(12 * var(--u)); height: calc(12 * var(--u)); border-radius: 50%; background: var(--dim); border: 2px solid var(--abyss); }
+.rivet.tl { left: calc(14 * var(--u)); top: calc(14 * var(--u)); } .rivet.tr { right: calc(14 * var(--u)); top: calc(14 * var(--u)); }
+.rivet.bl { left: calc(14 * var(--u)); bottom: calc(14 * var(--u)); } .rivet.br { right: calc(14 * var(--u)); bottom: calc(14 * var(--u)); }
+.eyebrow { font-weight: 600; font-size: calc(24 * var(--u)); letter-spacing: 0.14em; color: var(--dim); }
+.title { font-weight: 700; font-size: calc(64 * var(--u)); letter-spacing: 0.04em; line-height: 1.1; }
+.rule { height: 2px; background: var(--dim); opacity: 0.5; }
+.item { display: flex; align-items: center; gap: calc(16 * var(--u)); padding: calc(8 * var(--u)) calc(24 * var(--u)) calc(8 * var(--u)) calc(18 * var(--u));
+        font-weight: 600; font-size: calc(34 * var(--u)); letter-spacing: 0.06em; line-height: 1.2; color: rgba(217, 210, 193, 0.6); }
+.item::before { content: ""; width: calc(4 * var(--u)); height: calc(30 * var(--u)); background: transparent; }
+.item.focus { color: var(--bone); background: rgba(217, 210, 193, 0.07); }
+.item.focus::before { background: var(--bone); }
+.body { font-weight: 500; font-size: calc(26 * var(--u)); letter-spacing: 0.02em; line-height: 1.4; }
+.hint { font-weight: 500; font-size: calc(22 * var(--u)); letter-spacing: 0.02em; color: var(--dim); }
+.tabs { display: flex; gap: calc(36 * var(--u)); }
+.tab { font-weight: 600; font-size: calc(34 * var(--u)); letter-spacing: 0.06em; color: var(--dim); padding-bottom: calc(6 * var(--u)); border-bottom: 3px solid transparent; }
+.tab.on { color: var(--bone); border-color: var(--bone); }
+.setting { display: flex; align-items: center; gap: calc(24 * var(--u)); padding: calc(10 * var(--u)) calc(22 * var(--u)); background: var(--iron); border: 2px solid transparent; }
+.setting.focus { border-color: var(--bone); }
+.setting .name { width: calc(260 * var(--u)); font-weight: 500; font-size: calc(26 * var(--u)); letter-spacing: 0.02em; }
+.groove { position: relative; width: calc(300 * var(--u)); height: calc(32 * var(--u)); }
+.groove .track { position: absolute; left: 0; right: 0; top: calc(12 * var(--u)); height: calc(8 * var(--u)); background: var(--abyss); border: 1px solid rgba(217, 210, 193, 0.2); }
+.groove .tick { position: absolute; width: 2px; background: var(--dim); }
+.groove .knob { position: absolute; top: calc(1 * var(--u)); width: calc(14 * var(--u)); height: calc(30 * var(--u)); background: var(--brass); border: 1px solid var(--abyss); }
+.value { font-weight: 600; font-size: calc(28 * var(--u)); letter-spacing: 0.04em; min-width: calc(90 * var(--u)); }
+.switch { display: flex; }
+.switch span { padding: calc(4 * var(--u)) calc(16 * var(--u)); border: 1px solid rgba(217, 210, 193, 0.45); font-weight: 600; font-size: calc(28 * var(--u)); color: var(--dim); }
+.switch span.on { background: var(--bone); color: var(--iron); }
+
+/* Dashboard objects drawn onto the helm capture. */
+.lamp { position: absolute; display: flex; flex-direction: column; align-items: center; gap: calc(6 * var(--u));
+        padding: calc(9 * var(--u)) calc(14 * var(--u)); background: var(--iron); transform: translate(-50%, -50%); }
+.lamp .lens { width: calc(26 * var(--u)); height: calc(26 * var(--u)); }
+.lamp .lens.tri { clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.lamp .lens.circ { border-radius: 50%; }
+.lamp.lit .lens { filter: drop-shadow(0 0 calc(10 * var(--u)) currentColor); }
+.lamp:not(.lit) .lens { opacity: 0.35; }
+.lamp .label { font-weight: 600; font-size: calc(15 * var(--u)); letter-spacing: 0.14em; }
+.placard { position: absolute; transform: translate(-50%, 0); background: var(--brass); color: var(--ink); border: 2px solid var(--ink);
+           box-shadow: inset 0 2px 0 rgba(255, 242, 204, 0.25), 0 calc(4 * var(--u)) calc(8 * var(--u)) rgba(0, 0, 0, 0.6);
+           padding: calc(12 * var(--u)) calc(36 * var(--u)); text-align: center; font-weight: 600; font-size: calc(22 * var(--u));
+           letter-spacing: 0.14em; line-height: 1.5; white-space: nowrap; }
+.gyro { position: absolute; transform: translate(-50%, 0); width: calc(150 * var(--u)); height: calc(150 * var(--u)); border-radius: 50%;
+        background: var(--brass); border: 2px solid var(--ink); }
+.gyro .card { position: absolute; inset: calc(14 * var(--u)); border-radius: 50%; background: var(--bone); color: var(--ink);
+              font-weight: 600; font-size: calc(20 * var(--u)); letter-spacing: 0.1em; }
+.gyro .card span { position: absolute; transform: translate(-50%, -50%); }
+.gyro .lubber { position: absolute; left: calc(50% - 2 * var(--u)); top: calc(12 * var(--u)); width: calc(4 * var(--u)); height: calc(22 * var(--u)); background: var(--danger); }
+.gyro .bug { position: absolute; width: calc(18 * var(--u)); height: calc(16 * var(--u)); background: var(--caution);
+             clip-path: polygon(50% 0, 100% 100%, 0 100%); transform: translate(-50%, -50%) rotate(32deg); }
+
+/* Assist mirror (accessibility, off by default). */
+.assist { position: absolute; left: calc(48 * var(--u)); bottom: calc(48 * var(--u)); display: flex; gap: calc(28 * var(--u));
+          padding: calc(8 * var(--u)) calc(22 * var(--u)) calc(8 * var(--u)) calc(18 * var(--u)); background: var(--iron); border: 1px solid var(--dim);
+          font-weight: 600; font-size: calc(26 * var(--u)); letter-spacing: 0.06em; }
+.assist b { font-weight: 600; color: var(--dim); margin-right: calc(10 * var(--u)); }
+.assist .caution { color: var(--caution); }
+
+/* Mockup caption strip (outside the game view, only on the index). */
+.note { position: absolute; left: 0; right: 0; bottom: 0; padding: 8px 16px; background: rgba(11, 15, 16, 0.85); color: var(--dim);
+        font: 500 15px/1.35 "Barlow Condensed", sans-serif; letter-spacing: 0.02em; display: none; }
+body.annotate .note { display: block; }
