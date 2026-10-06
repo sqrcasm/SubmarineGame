@@ -1,4 +1,6 @@
-"""Explorer-class salvage submarine: original design (riveted bronze hull, brass bands, verdigris sail, glass dome bow).
+"""Explorer-class salvage submarine: original design. Pass D2 (StyleGuide.md "Hadal Industrial"): dark steel-grey hull
+over oxide anti-fouling, faded international-orange sail and planes, welded seams, a faired sail with an open bridge,
+foil-section planes, a ducted five-blade bronze propeller, caged lamps, deck rails and a stowed salvage manipulator.
 
 Run: blender -b --factory-startup -P build_submarine.py
 Output: Assets/Art/Submarine/Explorer/SM_Sub_Explorer.fbx, Art/BlenderSource/Submarine.blend, previews in previews/
@@ -22,6 +24,7 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blib  # noqa: E402
+import sub_parts as parts  # noqa: E402
 from blib import (MB, anchor, bridge, circle, mesh_at, opening_jambs, rounded_top_outline, set_unity_transform,  # noqa: E402
                   trs)
 
@@ -36,6 +39,11 @@ blib.FLAT["M_Sub_HeadlightLens"] = ((1.0, 0.95, 0.85), 0.0, 0.1, 10.0)
 blib.MAT_TEX["M_Sub_Hull"] = "Kit/T_Kit_IronPlate"
 blib.TILE["M_Sub_Hull"] = (4.0, 4.0)
 HULL = "M_Sub_Hull"
+ORANGE, ANTIF, DECAL = "M_Sub_PaintOrange", "M_Sub_AntiFouling", "M_Decal_Grime"
+blib.FLAT["M_Decal_Grime"] = ((0.3, 0.16, 0.08), 0.0, 0.7, 0.0)
+blib.TILE["M_Sub_AntiFouling"] = (4.0, 4.0)
+blib.FLAT["M_Sub_PaintOrange"] = ((0.56, 0.29, 0.17), 0.0, 0.55, 0.0)
+blib.FLAT["M_Sub_AntiFouling"] = ((0.25, 0.1, 0.08), 0.0, 0.6, 0.0)
 blib.FLAT["M_Sub_NavRed"] = ((1.0, 0.1, 0.05), 0.0, 0.3, 6.0)
 blib.FLAT["M_Sub_NavGreen"] = ((0.1, 1.0, 0.3), 0.0, 0.3, 6.0)
 
@@ -150,8 +158,9 @@ def z_list(za, zb, step, cuts, extra=()):
     return sorted(zs)
 
 
-def hull_grid(mb, mat, r, zs, ts, cuts=(), inward=False, t_range=None):
-    """Cylindrical surface over (z, theta). t_range=(t0, t1) builds an open patch instead of a closed ring."""
+def hull_grid(mb, mat, r, zs, ts, cuts=(), inward=False, t_range=None, mat_fn=None):
+    """Cylindrical surface over (z, theta). t_range=(t0, t1) builds an open patch instead of a closed ring.
+    mat_fn(theta, z) picks a material per face (the two-tone exterior)."""
     tu, tv = mb.tile(mat)
     closed = t_range is None
     if not closed:
@@ -179,7 +188,7 @@ def hull_grid(mb, mat, r, zs, ts, cuts=(), inward=False, t_range=None):
             u0 = math.radians(t0) * r / tu
             u1 = math.radians(t1) * r / tu
             uvs = [(u0, zs[i] / tv), (u1, zs[i] / tv), (u1, zs[i + 1] / tv), (u0, zs[i + 1] / tv)]
-            mb.face([V(i, j), V(i, j2), V(i + 1, j2), V(i + 1, j)], mat, n, uvs)
+            mb.face([V(i, j), V(i, j2), V(i + 1, j2), V(i + 1, j)], mat_fn(tc, zc) if mat_fn else mat, n, uvs)
 
 
 def cut_jambs(mb, mat, cut, ts, r_a, r_b, outward=False, m=None):
@@ -210,7 +219,8 @@ def porthole_ring(mb, side, z, r_surface, outer=True, segments=20):
     n = radial(t)
     c = hp(r_surface + (0.03 if outer else -0.02), t, z)
     if outer:
-        mb.ring(c, n, 0.42, 0.24, 0.1, BRASS, segments=segments)
+        mb.ring(c, n, 0.42, 0.24, 0.1, HULL, segments=segments)
+        mb.ring(tuple(c[i] + n[i] * 0.055 for i in range(3)), n, 0.3, 0.255, 0.02, RUB, segments=segments)
     else:
         mb.ring(c, n, 0.37, 0.25, 0.06, BRASS, segments=segments)
 
@@ -227,126 +237,266 @@ def porthole_glass(mb, side, z, segments=20):
 # Exterior
 # ----------------------------------------------------------------------------------------------------------------------
 
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Decals (pass D2): build_decals.py atlas, 2x2 cells: 0 rust streak, 1 grime wash, 2 rust bloom, 3 hull number
+# ----------------------------------------------------------------------------------------------------------------------
+
+def _cell_uv(cell, u, v):
+    col, row = cell % 2, cell // 2
+    return ((col + u) / 2.0, 1.0 - (row + 1.0 - v) / 2.0)
+
+
+def hull_decal(mb, side, t_top, z_c, width, length_deg, cell, r=R_OUT + 0.005, nt=4, nz=3):
+    """A patch on the cylinder hull: across z (width m), down the hull from theta t_top by length_deg (the texture's top
+    is at t_top). side = +1 starboard, -1 port (viewed from outside the u axis runs toward the viewer's right)."""
+    ts = [t_top + side * length_deg * j / nt for j in range(nt + 1)]
+    zs = [z_c - width / 2 + width * i / nz for i in range(nz + 1)]
+    for j in range(nt):
+        for i in range(nz):
+            pts, uvs = [], []
+            for (jj, ii) in ((j, i), (j, i + 1), (j + 1, i + 1), (j + 1, i)):
+                pts.append(hp(r, ts[jj], zs[ii]))
+                u = ii / nz if side > 0 else 1.0 - ii / nz
+                v = 1.0 - jj / nt
+                uvs.append(_cell_uv(cell, u, v))
+            mb.poly(pts, DECAL, normal_u=radial(ts[j] + side * length_deg / nt / 2), uvs=uvs)
+
+
+def sail_side_point(sx, y, z):
+    """A point on the sail's flat flank (outline segment (0.62, 2.4)-(0.72, 3.2)), with the loft's taper."""
+    f = (y - 2.15) / (4.65 - 0.09 - 2.15)
+    sc = 1.0 - 0.1 * max(0.0, min(1.0, f))
+    front = [4.45 + 0.75 * math.sin(math.pi * i / 10) for i in range(11)]
+    cz = (sum(front) + 3.2 + 2.4 + 1.55 + 1.55 + 2.4 + 3.2) / 17.0     # the loft scales about the outline's vertex mean
+    zz = cz + (z - cz) * sc
+    base_x = 0.62 + (z - 2.4) / 0.8 * 0.1 if z <= 3.2 else 0.72 + (z - 3.2) / 1.25 * 0.03
+    return (sx * (base_x * sc + 0.006), y, zz)
+
+
+def sail_decal(mb, sx, y0, y1, z0, z1, cell):
+    pts = [sail_side_point(sx, y0, z0), sail_side_point(sx, y0, z1), sail_side_point(sx, y1, z1), sail_side_point(sx, y1, z0)]
+    if sx > 0:
+        uvs = [_cell_uv(cell, 0, 0), _cell_uv(cell, 1, 0), _cell_uv(cell, 1, 1), _cell_uv(cell, 0, 1)]
+    else:
+        uvs = [_cell_uv(cell, 1, 0), _cell_uv(cell, 0, 0), _cell_uv(cell, 0, 1), _cell_uv(cell, 1, 1)]
+    mb.poly(pts, DECAL, normal_u=(sx, 0, 0), uvs=uvs)
+
+
+def decals(mb):
+    deg = 180.0 / math.pi
+    for side, z in PORTHOLES:
+        t = theta_for_y(PORT_Y, R_OUT, side)
+        hull_decal(mb, side, t + side * 0.34 / R_OUT * deg, z, 0.55, 26.0, 0)
+    for sx in (-1, 1):
+        ta = theta_for_y(-1.6, R_OUT, sx)
+        for z in (-6.2, -1.0, 3.0):
+            hull_decal(mb, sx, ta - sx * 6.0, z, 0.55, 12.0, 2)
+        for z in (-6.0, -2.0, 2.4, 5.6):
+            hull_decal(mb, sx, sx * (WATERLINE_T - 8.0), z, 2.6, 14.0, 1)
+        # rust runs from the deck rail feet down the flanks
+        for z in (-5.2, -0.4, 6.0):
+            hull_decal(mb, sx, sx * 18.0, z, 0.5, 30.0, 0)
+        # the sail: hull number, and streaks from the bridge rim and the windows
+        sail_decal(mb, sx, 3.0, 3.75, 2.5, 3.15, 3)
+        sail_decal(mb, sx, 3.85, 4.5, 3.2, 3.6, 0)
+        sail_decal(mb, sx, 2.6, 3.45, 3.3, 3.62, 0)
+    # under the boarding hatch's hinge
+    hull_decal(mb, -1, DOOR_T1 + 3.0, (DOOR["z0"] + DOOR["z1"]) / 2, 0.45, 20.0, 0)
+
+
+WATERLINE_T = 118.0   # anti-fouling below theta +-118 (y < -1.17 on the hull)
+
+
+def hull_mat(tc, zc):
+    return ANTIF if abs(norm_t(tc)) > WATERLINE_T else HULL
+
+
+def two_tone_lathe(mb, profile, segments):
+    """A full revolution in two paints: hull grey above the anti-fouling line, oxide below."""
+    arc_lathe(mb, profile, HULL, -WATERLINE_T, WATERLINE_T, max(4, int(segments * 236 / 360)))
+    arc_lathe(mb, profile, ANTIF, WATERLINE_T, 360 - WATERLINE_T, max(3, int(segments * 124 / 360)))
+
+
 def build_exterior(lod, parent):
-    seg = {0: 48, 1: 24, 2: 12}[lod]
-    lseg = {0: 48, 1: 24, 2: 14}[lod]
+    seg = {0: 64, 1: 32, 2: 14}[lod]
+    lseg = {0: 64, 1: 32, 2: 16}[lod]
     mb = MB(f"Exterior_LOD{lod}")
     cuts = CUTOUTS if lod < 2 else []
-    ts = theta_list(seg, cuts)
-    zs = z_list(Z_CYL_A, Z_CYL_B, {0: 0.75, 1: 1.5, 2: 15.5}[lod], cuts)
-    hull_grid(mb, HULL, R_OUT, zs, ts, cuts)
+    ts = theta_list(seg, cuts, extra=(-WATERLINE_T, WATERLINE_T))
+    zs = z_list(Z_CYL_A, Z_CYL_B, {0: 0.5, 1: 1.0, 2: 15.5}[lod], cuts)
+    hull_grid(mb, HULL, R_OUT, zs, ts, cuts, mat_fn=hull_mat)
     if lod < 2:
         for c in cuts:
-            cut_jambs(mb, IRON, c, ts, R_OUT, R_IN)
-    # bow taper, dome frame and glass dome
-    bow = [(r_out_at(z), z) for z in [Z_CYL_B + (Z_DOME - Z_CYL_B) * i / (6 if lod < 2 else 3) for i in range((6 if lod < 2 else 3) + 1)]]
-    mb.lathe(bow, HULL, segments=lseg, m=zframe())
-    mb.lathe([(1.25, Z_DOME - 0.08), (1.58, Z_DOME - 0.08), (1.58, Z_DOME + 0.1), (1.25, Z_DOME + 0.1), (1.25, Z_DOME - 0.08)], BRASS, segments=lseg, m=zframe())
-    dsteps = {0: 10, 1: 6, 2: 4}[lod]
+            cut_jambs(mb, HULL, c, ts, R_OUT, R_IN)
+    # bow taper and stern cone, two-tone
+    nb = 8 if lod < 2 else 3
+    bow = [(r_out_at(z), z) for z in [Z_CYL_B + (Z_DOME - Z_CYL_B) * i / nb for i in range(nb + 1)]]
+    two_tone_lathe(mb, bow, lseg)
+    two_tone_lathe(mb, STERN, lseg)
+    mb.lathe([(0, -11.6), (0.5, -11.6)], ANTIF, segments=lseg // 2, m=zframe())
+    mb.cylinder((0, 0, -11.6), (0, 0, -12.0), 0.16, IRON, segments=max(8, lseg // 4))
+    # Dome: steel clamp ring over a rubber gasket, bolted; the acrylic dome; four steel guard ribs.
+    mb.lathe([(1.25, Z_DOME - 0.08), (1.6, Z_DOME - 0.08), (1.6, Z_DOME + 0.06), (1.25, Z_DOME + 0.06), (1.25, Z_DOME - 0.08)], HULL, segments=lseg, m=zframe())
+    mb.lathe([(1.3, Z_DOME + 0.06), (1.42, Z_DOME + 0.06), (1.42, Z_DOME + 0.11), (1.3, Z_DOME + 0.11), (1.3, Z_DOME + 0.06)], RUB, segments=lseg, m=zframe())
+    dsteps = {0: 14, 1: 8, 2: 4}[lod]
     dome = [(R_DOME * math.cos(math.pi / 2 * i / dsteps), Z_DOME + 0.1 + R_DOME * math.sin(math.pi / 2 * i / dsteps)) for i in range(dsteps + 1)]
     dome[-1] = (0.0, dome[-1][1])
     mb.lathe(dome, GLASS, segments=lseg, m=zframe())
     if lod == 0:
-        for k in range(4):   # brass meridian ribs over the dome
+        for k in range(24):   # clamp ring bolts
+            a = 2 * math.pi * k / 24
+            c = (1.51 * math.cos(a), 1.51 * math.sin(a), Z_DOME + 0.06)
+            mb.cylinder(c, (c[0], c[1], c[2] + 0.035), 0.028, IRON, segments=6)
+        for k in range(4):   # guard ribs over the dome
             a = math.radians(45 + 90 * k)
-            pts = [((R_DOME + 0.02) * math.cos(math.pi / 2 * i / 8) * math.cos(a), (R_DOME + 0.02) * math.cos(math.pi / 2 * i / 8) * math.sin(a),
-                    Z_DOME + 0.1 + (R_DOME + 0.02) * math.sin(math.pi / 2 * i / 8)) for i in range(9)]
-            mb.tube(pts[:-1], 0.035, BRASS, segments=6, caps=False)
-        mb.lathe([(0, Z_DOME + 1.37), (0.1, Z_DOME + 1.38), (0.13, Z_DOME + 1.43), (0.07, Z_DOME + 1.49), (0, Z_DOME + 1.5)], BRASS, segments=12, m=zframe())
-    # stern taper + tail cap + shaft
-    mb.lathe(STERN, HULL, segments=lseg, m=zframe())
-    mb.lathe([(0, -11.6), (0.5, -11.6)], HULL, segments=lseg // 2, m=zframe())
-    mb.cylinder((0, 0, -11.6), (0, 0, -12.0), 0.16, BRASS, segments=max(8, lseg // 4))
-    # brass hull bands
-    for zb in ((-7.2, -4.4, -1.6, 2.2, 5.0, 7.45) if lod < 2 else (-4.4, 2.2)):
-        mb.lathe([(R_OUT, zb - 0.09), (R_OUT + 0.05, zb - 0.07), (R_OUT + 0.05, zb + 0.07), (R_OUT, zb + 0.09)], BRASS, segments=lseg, m=zframe())
-    # conning tower (sail)
+            pts = [((R_DOME + 0.03) * math.cos(math.pi / 2 * i / 10) * math.cos(a), (R_DOME + 0.03) * math.cos(math.pi / 2 * i / 10) * math.sin(a),
+                    Z_DOME + 0.1 + (R_DOME + 0.03) * math.sin(math.pi / 2 * i / 10)) for i in range(11)]
+            mb.tube(pts[:-1], 0.03, IRON, segments=6, caps=False)
+        mb.lathe([(0, Z_DOME + 1.38), (0.1, Z_DOME + 1.39), (0.12, Z_DOME + 1.43), (0.07, Z_DOME + 1.48), (0, Z_DOME + 1.49)], IRON, segments=12, m=zframe())
+    # Welded circumferential seams (the old brass bands), slightly proud of the plate.
+    for zb in ((-7.2, -5.8, -4.4, -3.0, -1.6, 0.2, 2.2, 3.6, 5.0, 6.3, 7.45) if lod == 0 else (-4.4, -1.6, 2.2, 5.0) if lod == 1 else ()):
+        two_tone_lathe(mb, [(R_OUT, zb - 0.035), (R_OUT + 0.012, zb - 0.02), (R_OUT + 0.012, zb + 0.02), (R_OUT, zb + 0.035)], lseg)
+    if lod == 0:
+        # Longitudinal plate seams between the circumferential welds (skipping the openings).
+        for t in (-150.0, -98.0, -40.0, 40.0, 98.0, 150.0):
+            mat = ANTIF if abs(t) > WATERLINE_T else HULL
+            for za, zb in ((-7.95, -3.6), (-3.0, 7.45)):
+                pts = [hp(R_OUT + 0.008, t, za + (zb - za) * i / 8) for i in range(9)]
+                if any(in_cutout(p[2], t, CUTOUTS) for p in pts):
+                    continue
+                mb.sweep([(-0.025, -0.008), (0.025, -0.008), (0.025, 0.006), (-0.025, 0.006)], pts, mat, up=radial(t))
     tower(mb, lod)
-    # ballast tanks
+    # Ballast tanks: anti-fouled cylinders with steel straps and end valves.
     for sx in (-1, 1):
         tank = [(0, -6.6), (0.3, -6.5), (0.52, -6.25), (0.6, -5.8), (0.6, 4.3), (0.52, 4.75), (0.3, 5.0), (0, 5.1)]
-        mb.lathe(tank, BLACK, segments=max(10, lseg // 2), m=trs((sx * 2.35, -1.55, 0), (90, 0, 0)))
+        mb.lathe(tank, ANTIF, segments=max(12, lseg // 2), m=trs((sx * 2.35, -1.55, 0), (90, 0, 0)))
         if lod < 2:
             for zz in (-5.0, -2.0, 1.0, 3.8):
-                mb.lathe([(0.6, zz - 0.06), (0.63, zz - 0.05), (0.63, zz + 0.05), (0.6, zz + 0.06)], BRASS, segments=max(10, lseg // 2), m=trs((sx * 2.35, -1.55, 0), (90, 0, 0)))
+                mb.lathe([(0.6, zz - 0.07), (0.625, zz - 0.06), (0.625, zz + 0.06), (0.6, zz + 0.07)], IRON, segments=max(12, lseg // 2), m=trs((sx * 2.35, -1.55, 0), (90, 0, 0)))
                 mb.box((sx * 1.95, -1.15, zz), (0.5, 0.18, 0.16), IRON, bevel=0.02 if lod == 0 else 0)
-    # fixed cruciform fins + propeller duct
-    # cruciform fins: convex profile in (radial s, z); the root edge stays hidden inside the stern cone
-    fin_poly = [(2.1, -9.25), (2.85, -10.6), (2.85, -11.9), (0.15, -11.8)]
-    fin_base = blib.Matrix(((0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)))   # local x->+Y(radial), y->+Z, z->+X
+            for zz in (-6.62, 5.12):
+                mb.cylinder((sx * 2.35, -1.55, zz), (sx * 2.35, -1.55, zz + (0.12 if zz > 0 else -0.12)), 0.08, IRON, segments=8)
+    # Cruciform stern fins: NACA sections, swept, the roots buried in the stern cone; they carry the duct.
     for k in range(4):
-        m = trs((0, 0, 0), (0, 0, -90.0 * k)) @ fin_base @ trs((0, 0, -0.07))
-        mb.prism(fin_poly, 0.14, VERD if lod < 2 else IRON, m=m)
-    duct = [(1.45, -12.55), (1.45, -11.55), (1.6, -11.6), (1.66, -11.95), (1.6, -12.5), (1.45, -12.55)]
-    mb.lathe(duct, BRASS, segments=lseg, m=zframe())
+        a = math.radians(-90.0 * k)
+        rd = (math.sin(a), math.cos(a), 0.0)
+        side = (math.cos(a), -math.sin(a), 0.0)
+
+        def P(sr, z, rd=rd):
+            return (rd[0] * sr, rd[1] * sr, z)
+        parts.foil(mb, P(1.55, -9.85), P(0.25, -11.9), P(2.82, -10.7), P(2.82, -11.95), side, ORANGE,
+                   t_root=0.1, t_tip=0.09, n=7 if lod == 0 else 4, tip_round=0.06 if lod == 0 else 0.0)
+    # Kort nozzle around the propeller: a foil-section ring.
+    duct = [(1.47, -11.55), (1.6, -11.52), (1.68, -11.62), (1.71, -11.85), (1.67, -12.2), (1.56, -12.55), (1.5, -12.56),
+            (1.455, -12.2), (1.445, -11.85), (1.452, -11.62), (1.47, -11.55)]
+    mb.lathe(duct, ORANGE, segments=lseg, m=zframe())
     if lod < 2:
-        # headlight housings (light anchors are added separately)
+        # Headlights: caged cans on brackets either side of the dome.
         for sx in (-1, 1):
             c = (sx * 1.92, -0.98, 8.3)
-            mb.cylinder((c[0], c[1], c[2] - 0.35), (c[0], c[1], c[2] + 0.3), 0.3, GREEN, segments=16 if lod == 0 else 10)
-            mb.ring((c[0], c[1], c[2] + 0.3), (0, 0, 1), 0.33, 0.24, 0.08, BRASS, segments=16 if lod == 0 else 10)
-            mb.cylinder((c[0], c[1], c[2] + 0.26), (c[0], c[1], c[2] + 0.28), 0.25, LENS, segments=16 if lod == 0 else 10)
+            parts.caged_lamp(mb, (c[0], c[1], c[2] + 0.3), (c[0], c[1], c[2] - 0.35), 0.3, HULL, LENS, IRON,
+                             segs=20 if lod == 0 else 12, cage=lod == 0)
             mb.box((c[0] * 0.92, c[1] + 0.25, c[2] - 0.05), (0.18, 0.28, 0.4), IRON, bevel=0.02 if lod == 0 else 0)
         # spotlight base on the bow top (the lamp itself is the separate 'Spotlight' object)
         mb.cylinder((0, r_out_at(7.9) - 0.05, 7.9), (0, r_out_at(7.9) + 0.25, 7.9), 0.16, IRON, segments=12)
-    if lod < 2:
-        openings_dressing(mb, 20 if lod == 0 else 10)
+        openings_dressing(mb, 24 if lod == 0 else 12)
     if lod == 0:
         hull_details(mb)
+        decals(mb)
     obj = mb.build()
     obj.parent = parent
     return obj
 
 
+
 def tower(mb, lod):
     base_y, top_y = 2.15, 4.65
     pts = []
-    for i in range(9 if lod < 2 else 5):        # rounded front (semicircle around z = 4.45)
-        a = math.pi * i / (8 if lod < 2 else 4)
+    n = 10 if lod < 2 else 5
+    for i in range(n + 1):        # rounded front (semicircle around z = 4.45)
+        a = math.pi * i / n
         pts.append((0.75 * math.cos(a), 4.45 + 0.75 * math.sin(a)))
-    pts.append((-0.75, 2.6))
-    pts.append((-0.15, 1.45))
-    pts.append((0.15, 1.45))
-    pts.append((0.75, 2.6))
-    pts = [(x, z) for x, z in pts]
-    # prism extrudes along local +Z; rotate so local Z -> world +Y and local Y -> world -Z
-    m = trs((0, base_y, 0), (-90, 0, 0))
-    mb.prism([(x, -z) for x, z in pts], top_y - base_y, VERD, m=m)
+    pts.append((-0.72, 3.2))
+    pts.append((-0.62, 2.4))
+    pts.append((-0.3, 1.55))
+    pts.append((0.3, 1.55))
+    pts.append((0.62, 2.4))
+    pts.append((0.72, 3.2))
+    parts.faired_tower(mb, pts, base_y, top_y, ORANGE, taper=0.9, fillet=0.09 if lod < 2 else 0.0001,
+                       levels=6 if lod < 2 else 2, well=0.16 if lod < 2 else None, coaming_mat=BLACK)
     if lod < 2:
-        rim = [(x * 1.04, top_y + 0.04, z if z < 3 else 4.45 + (z - 4.45) * 1.04) for x, z in pts]
-        mb.sweep([(-0.05, -0.04), (0.05, -0.04), (0.05, 0.04), (-0.05, 0.04)], rim, BRASS, closed=True, up=(0, 1, 0))
-        mb.lathe([(0, top_y), (0.38, top_y), (0.36, top_y + 0.12), (0.22, top_y + 0.22), (0, top_y + 0.25)], BRASS, segments=16, m=trs((0, 0, 4.0)))
-        mb.cylinder((0.0, top_y, 3.2), (0.0, top_y + 1.25, 3.2), 0.08, BRASS, segments=10)
-        mb.box((0.0, top_y + 1.3, 3.28), (0.14, 0.18, 0.3), BRASS, bevel=0.02)
-        mb.cylinder((0.0, top_y, 2.3), (0.0, top_y + 1.8, 2.3), 0.025, IRON, segments=6)
+        mb.lathe([(0, top_y - 0.55), (0.34, top_y - 0.55), (0.34, top_y - 0.45), (0.3, top_y - 0.4), (0, top_y - 0.4)], HULL, segments=16, m=trs((0, 0, 4.0)))
+        # masts: sensor mast with a strobe, whip antenna
+        mb.cylinder((0.0, top_y, 3.0), (0.0, top_y + 1.15, 3.0), 0.07, IRON, segments=10)
+        mb.box((0.0, top_y + 1.2, 3.05), (0.16, 0.16, 0.32), HULL, bevel=0.02)
+        mb.cylinder((0.0, top_y + 1.28, 3.05), (0.0, top_y + 1.36, 3.05), 0.04, BULB, segments=8)
+        mb.cylinder((0.0, top_y, 2.25), (0.0, top_y + 1.8, 2.25), 0.018, IRON, segments=6)
         for sx in (-1, 1):
-            for zz in (3.3, 4.2):
-                mb.ring((sx * 0.76, 3.6, zz), (sx, 0, 0), 0.17, 0.1, 0.06, BRASS, segments=14)
-                mb.cylinder((sx * 0.74, 3.6, zz), (sx * 0.77, 3.6, zz), 0.11, GLASS, segments=14)
+            for zz in (3.35, 4.2):
+                mb.ring((sx * 0.72, 3.65, zz), (sx, 0, 0), 0.15, 0.09, 0.05, HULL, segments=14)
+                mb.cylinder((sx * 0.7, 3.65, zz), (sx * 0.735, 3.65, zz), 0.1, GLASS, segments=14)
             mb.lathe([(0, 0), (0.07, 0.0), (0.08, 0.06), (0, 0.12)], "M_Sub_NavGreen" if sx > 0 else "M_Sub_NavRed", segments=10,
-                     m=trs((sx * 0.8, 4.25, 4.6), (0, 0, -90 * sx)))
+                     m=trs((sx * 0.74, 4.25, 4.55), (0, 0, -90 * sx)))
+        if lod == 0:
+            # ladder rungs up the trailing edge and a grab rail round the bridge (same taper as the faired loft)
+            cx = sum(p[0] for p in pts) / len(pts)
+            cz = sum(p[1] for p in pts) / len(pts)
+            for k in range(6):
+                y = base_y + 0.45 + 0.33 * k
+                f = (y - base_y) / (top_y - base_y)
+                sc = 1.0 - 0.1 * f
+                zt = cz + (1.55 - cz) * sc
+                mb.tube([(-0.16, y, zt + 0.03), (-0.16, y, zt - 0.09), (0.16, y, zt - 0.09), (0.16, y, zt + 0.03)], 0.014, IRON, segments=5)
+            top = [(cx + (x - cx) * 0.9, cz + (z - cz) * 0.9) for x, z in pts]
+            rim = [(x, top_y + 0.32, z) for x, z in parts.offset_outline(top, 0.07)]
+            for q in rim[::3]:
+                mb.cylinder((q[0], top_y, q[2]), (q[0], top_y + 0.32, q[2]), 0.014, IRON, segments=5)
+            mb.tube(rim + [rim[0]], 0.016, IRON, segments=5, caps=False)
+
 
 
 def hull_details(mb):
-    # deck walkway strip
+    # deck walkway with rails either side
     for (za, zb) in ((-6.4, 1.3), (5.3, 7.2)):
         mb.box((0, R_OUT - 0.02, (za + zb) / 2), (0.9, 0.08, zb - za), IRON, bevel=0.02, mats={"+y": TREAD})
-    # bollards and an aft deck hatch
+        for sx in (-1, 1):
+            parts.rail_run(mb, [(sx * 0.47, R_OUT + 0.02, za + 0.15), (sx * 0.47, R_OUT + 0.02, zb - 0.15)], 0.55, IRON, post_every=1.2, radius=0.016)
+    # mooring cleats, the cradle's lifting padeye, an aft deck hatch
     for z in (-5.8, 6.6):
-        mb.lathe([(0, 0), (0.11, 0), (0.09, 0.18), (0.13, 0.22), (0.13, 0.27), (0, 0.27)], BLACK, segments=12, m=trs((0.0, R_OUT + 0.02, z)))
-    mb.lathe([(0, 0), (0.42, 0), (0.42, 0.12), (0.36, 0.18), (0, 0.18)], IRON, segments=20, m=trs((0, R_OUT - 0.02, -3.6)))
-    mb.torus((0, R_OUT + 0.175, -3.6), (0, 1, 0), 0.18, 0.025, BRASS, seg_major=16, seg_minor=5)   # rests on the lid (LV-008)
-    # external pipes along the flanks
+        mb.box((0, R_OUT + 0.07, z), (0.36, 0.06, 0.08), IRON, bevel=0.015)
+        mb.box((0, R_OUT + 0.035, z), (0.12, 0.07, 0.07), IRON, bevel=0.01)
+    mb.box((0, R_OUT + 0.12, 1.75), (0.06, 0.22, 0.34), IRON, bevel=0.015)
+    mb.torus((0, R_OUT + 0.2, 1.75), (1, 0, 0), 0.07, 0.02, IRON, seg_major=12, seg_minor=5)
+    mb.lathe([(0, 0), (0.42, 0), (0.42, 0.12), (0.36, 0.18), (0, 0.18)], HULL, segments=24, m=trs((0, R_OUT - 0.02, -3.6)))
+    mb.torus((0, R_OUT + 0.175, -3.6), (0, 1, 0), 0.18, 0.025, RED, seg_major=16, seg_minor=5)   # rests on the lid (LV-008)
+    # external pipe runs along the flanks with clamps
     for sx in (-1, 1):
         t = theta_for_y(0.25, R_OUT, sx)
-        mb.tube([hp(R_OUT + 0.07, t, -6.8), hp(R_OUT + 0.07, t, -0.9)], 0.06, VERD, segments=8)
-        mb.tube([hp(R_OUT + 0.07, t, 1.5), hp(R_OUT + 0.07, t, 6.8)], 0.06, VERD, segments=8)
-        for z in (-6.0, -3.0, 2.5, 5.5):
-            mb.box((0, 0, 0), (0.06, 0.16, 0.08), BRASS, m=trs(hp(R_OUT + 0.04, t, z), (0, 0, -t)))
+        mb.tube([hp(R_OUT + 0.07, t, -6.8), hp(R_OUT + 0.07, t, -0.9)], 0.055, IRON, segments=8)
+        mb.tube([hp(R_OUT + 0.07, t, 1.5), hp(R_OUT + 0.07, t, 6.8)], 0.055, IRON, segments=8)
+        for z in (-6.0, -4.5, -3.0, 2.5, 4.0, 5.5):
+            mb.box((0, 0, 0), (0.06, 0.16, 0.08), IRON, m=trs(hp(R_OUT + 0.04, t, z), (0, 0, -t)))
+        # sacrificial zinc anodes on the lower hull
+        for z in (-6.2, -1.0, 3.0):
+            ta = theta_for_y(-1.6, R_OUT, sx)
+            mb.box((0, 0, 0), (0.2, 0.06, 0.32), "M_Kit_PaintCream", bevel=0.01, m=trs(hp(R_OUT + 0.03, ta, z), (0, 0, -ta)))
+        # bow tunnel thruster grille
+        tt = theta_for_y(-0.65, R_OUT, sx)
+        c = hp(R_OUT + 0.005, tt, 6.9)
+        n = radial(tt)
+        mb.ring(c, n, 0.3, 0.22, 0.04, IRON, segments=16)
+        mb.cylinder(c, tuple(c[i] - n[i] * 0.05 for i in range(3)), 0.22, BLACK, segments=16)
+        for k in range(-2, 3):
+            mb.box((0, 0, 0), (0.02, 0.42, 0.025), IRON, m=trs((c[0], c[1], c[2] + k * 0.08), (0, 0, -tt)))
     # boarding grab-rails beside the hatch (they follow the hull curve)
     z0, z1, t0, t1 = DOOR["z0"], DOOR["z1"], DOOR_T0, DOOR_T1
     for z in (z0 - 0.22, z1 + 0.22):
-        mb.tube([hp(R_OUT + 0.12, t0 + 6 + (t1 - t0 - 12) * i / 6, z) for i in range(7)], 0.025, BRASS, segments=6)
+        mb.tube([hp(R_OUT + 0.12, t0 + 6 + (t1 - t0 - 12) * i / 6, z) for i in range(7)], 0.025, IRON, segments=6)
+    # salvage manipulator stowed under the bow, and the sample basket behind it
+    parts.manipulator(mb, (0.0, -2.05, 8.45), HULL, IRON, BLACK, IRON)
+    parts.basket(mb, (0.0, -2.62, 6.85), (1.1, 0.36, 0.7), IRON, GRATE)
 
 
 def openings_dressing(mb, seg):
@@ -355,12 +505,12 @@ def openings_dressing(mb, seg):
         porthole_glass(mb, side, z, segments=seg)
     z0, z1, t0, t1 = DOOR["z0"], DOOR["z1"], DOOR_T0, DOOR_T1
     for t, off in ((t0, -1.4), (t1, 1.4)):
-        mb.box((0, 0, 0), (0.12, 0.1, z1 - z0 + 0.24), BRASS, m=trs(hp(R_OUT + 0.05, t + off, (z0 + z1) / 2), (0, 0, -(t + off))))
+        mb.box((0, 0, 0), (0.12, 0.1, z1 - z0 + 0.24), HULL, m=trs(hp(R_OUT + 0.05, t + off, (z0 + z1) / 2), (0, 0, -(t + off))))
     for z in (z0 - 0.06, z1 + 0.06):
         arc = [hp(R_OUT + 0.05, t0 - 2.5 + (t1 - t0 + 5.0) * i / 10, z) for i in range(11)]
-        mb.sweep([(-0.05, -0.06), (0.05, -0.06), (0.05, 0.06), (-0.05, 0.06)], arc, BRASS, up=(0, 0, 1))
+        mb.sweep([(-0.05, -0.06), (0.05, -0.06), (0.05, 0.06), (-0.05, 0.06)], arc, HULL, up=(0, 0, 1))
     th = t1 + 2.6
-    mb.cylinder(hp(R_OUT + 0.11, th, z0 - 0.02), hp(R_OUT + 0.11, th, z1 + 0.02), 0.065, BRASS, segments=10)
+    mb.cylinder(hp(R_OUT + 0.11, th, z0 - 0.02), hp(R_OUT + 0.11, th, z1 + 0.02), 0.065, IRON, segments=10)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -409,32 +559,52 @@ def build_hatch(parent):
     return mesh_at("Hatch_Outer", pivot, body, parent=parent)
 
 
+
 def build_propeller(parent):
+    """Five-blade bronze propeller: blades lofted from hub to tip with pitch falling off with radius and skew."""
     def body(mb):
-        mb.lathe([(0, -0.33), (0.08, -0.3), (0.2, -0.18), (0.24, 0.0), (0.2, 0.1), (0, 0.12)], BRASS, segments=16, m=zframe())
-        blade = [(0.18, -0.12), (0.6, -0.18), (1.25, -0.1), (1.32, 0.02), (1.1, 0.1), (0.5, 0.12), (0.18, 0.08)]
-        for k in range(4):
-            # blade in local (x = radius, y = chord), pitched 32 degrees about the radius, 0.05 thick
-            mb.prism(blade, 0.05, BRASS, m=trs((0, 0, 0), (0, 0, 90.0 * k + 20)) @ trs((0, 0, 0), (32, 0, 0)) @ trs((0, 0, -0.025)))
+        mb.lathe([(0, -0.33), (0.08, -0.3), (0.2, -0.18), (0.24, 0.0), (0.2, 0.1), (0, 0.12)], BRASS, segments=20, m=zframe())
+        pitch = 1.7
+        sections = [(0.2, 0.34), (0.5, 0.48), (0.85, 0.5), (1.15, 0.38), (1.32, 0.16)]
+        for k in range(5):
+            base = 2 * math.pi * k / 5
+            rings = []
+            for r, chord in sections:
+                phi = math.atan(pitch / (2 * math.pi * r))
+                skew = 0.22 * (r / 1.32) ** 2
+                a = base + skew
+                radial_v = (math.cos(a), math.sin(a), 0.0)
+                tang = (-math.sin(a), math.cos(a), 0.0)
+                cdir = tuple(tang[i] * math.cos(phi) + (0, 0, 1)[i] * math.sin(phi) for i in range(3))
+                centre = tuple(radial_v[i] * r for i in range(3))
+                le = tuple(centre[i] + cdir[i] * chord * 0.45 for i in range(3))
+                te = tuple(centre[i] - cdir[i] * chord * 0.55 for i in range(3))
+                side = tuple(tang[i] * -math.sin(phi) + (0, 0, 1)[i] * math.cos(phi) for i in range(3))
+                rings.append(parts.foil_section(le, te, side, 0.09 if r < 0.4 else 0.06, 6))
+            parts.loft(mb, rings, BRASS, cap_first=False, cap_last=True)
     return mesh_at("Propeller", trs((0, 0, -12.15)), body, parent=parent)
 
 
+
 def build_bow_planes(parent):
-    """Both bow planes on one object pivoting about local X (pitch) on the hull axis line."""
+    """Both bow planes on one object pivoting about local X (pitch) on the hull axis line: foil sections, rounded tips."""
     def body(mb):
-        poly = [(0.0, -0.45), (0.0, 0.45), (1.05, 0.25), (1.15, -0.1), (1.0, -0.4)]
         for sx in (-1, 1):
-            mb.prism([(sx * (x + 2.42), y) for x, y in poly], 0.08, VERD, m=trs((0, 0, 0), (-90, 0, 0)) @ trs((0, 0, -0.04)))
-            mb.cylinder((sx * 2.2, 0, 0), (sx * 2.5, 0, 0), 0.07, BRASS, segments=10)
+            parts.foil(mb, (sx * 2.2, 0.0, 0.48), (sx * 2.2, 0.0, -0.5), (sx * 3.5, 0.0, 0.26), (sx * 3.5, 0.0, -0.36), (0, 1, 0), ORANGE,
+                       t_root=0.12, t_tip=0.1, n=7, tip_round=0.06)
+            mb.cylinder((sx * 2.15, 0, 0), (sx * 2.5, 0, 0), 0.07, IRON, segments=10)
     return mesh_at("BowPlanes", trs((0, -0.35, 6.35)), body, parent=parent)
+
 
 
 def build_rudder(parent):
     def body(mb):
-        poly = [(-0.05, -1.5), (-0.05, 1.5), (-0.55, 1.35), (-0.75, 0.0), (-0.55, -1.35)]
-        mb.prism([(z, y) for z, y in poly], 0.1, VERD, m=trs((0, 0, 0), (0, -90, 0)) @ trs((0, 0, -0.05)))
-        mb.cylinder((0, -1.62, 0), (0, 1.62, 0), 0.05, BRASS, segments=8)
+        for sy in (-1, 1):
+            parts.foil(mb, (0.0, 0.0, -0.02), (0.0, 0.0, -0.78), (0.0, sy * 1.5, -0.04), (0.0, sy * 1.5, -0.62), (1, 0, 0), ORANGE,
+                       t_root=0.13, t_tip=0.11, n=7, tip_round=0.05)
+        mb.cylinder((0, -1.62, 0), (0, 1.62, 0), 0.05, IRON, segments=8)
     return mesh_at("Rudder", trs((0, 0, -12.62)), body, parent=parent)
+
 
 
 def build_spotlight(parent):
@@ -442,9 +612,7 @@ def build_spotlight(parent):
         mb.box((0, 0.05, 0), (0.42, 0.1, 0.3), IRON, bevel=0.02)
         for sx in (-1, 1):
             mb.box((sx * 0.22, 0.22, 0), (0.05, 0.36, 0.14), IRON, bevel=0.01)
-        mb.cylinder((0, 0.32, -0.25), (0, 0.32, 0.18), 0.17, GREEN, segments=14)
-        mb.ring((0, 0.32, 0.18), (0, 0, 1), 0.19, 0.14, 0.06, BRASS, segments=14)
-        mb.cylinder((0, 0.32, 0.15), (0, 0.32, 0.17), 0.145, LENS, segments=14)
+        parts.caged_lamp(mb, (0, 0.32, 0.18), (0, 0.32, -0.25), 0.17, HULL, LENS, IRON, segs=16, cage=True)
     return mesh_at("Spotlight", trs((0, r_out_at(7.9) + 0.25, 7.9)), body, parent=parent)
 
 

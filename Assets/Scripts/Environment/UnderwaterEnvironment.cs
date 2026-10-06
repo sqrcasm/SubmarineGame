@@ -20,6 +20,8 @@ namespace SubGame
         public static float CameraDepth { get; private set; }
         public static float InteriorWeight { get; private set; }
         public static float WaterLevelAtCamera { get; private set; }
+        /// <summary>Green-channel extinction of the water at the camera (1/m): how much the water scatters and absorbs.</summary>
+        public static float GreenExtinction { get; private set; } = 0.065f;
 
         private static readonly int WaterLevelId = Shader.PropertyToID("_SubGameWaterLevel");
         private static readonly int SigmaId = Shader.PropertyToID("_UW_SigmaT");
@@ -196,6 +198,7 @@ namespace SubGame
         private void UpdateVolumePass(WaterWorld water, Vector3 cameraPosition, float levelAtCamera, Color inscatter, float depth)
         {
             float green = GreenExtinctionByDepth.Evaluate(depth);
+            GreenExtinction = green;
             // Blue keeps 0.03 /m of the pure-water advantage for the greener coastal teal the band colours are painted in.
             Shader.SetGlobalVector(SigmaId, new Vector4(green + 0.223f, green, Mathf.Max(0.03f, green - 0.018f), PathScale));
             Shader.SetGlobalVector(InscatterId, new Vector4(inscatter.r, inscatter.g, inscatter.b, 1f));

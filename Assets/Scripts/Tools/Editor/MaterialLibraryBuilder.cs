@@ -82,6 +82,9 @@ namespace SubGame.EditorTools
             yield return Pbr("M_Kit_PaintCream", "PaintCream", 1.0f, 1.0f);
             yield return Pbr("M_Kit_PaintBlack", "PaintBlack", 1.0f, 1.0f);
             yield return Pbr("M_Env_MarineGrowth", "MarineGrowth", 2.0f, 3.0f);
+            // Pass D2 sub paints: faded international orange (sail, planes, duct) and oxide anti-fouling below the line.
+            yield return Pbr("M_Sub_PaintOrange", "SubPaintOrange", 1.0f, 1.5f);
+            yield return Pbr("M_Sub_AntiFouling", "PaintRed", 4.0f, 2.0f, tint: new Color(0.62f, 0.5f, 0.47f));
             yield return Pbr("M_Env_Rock", "Rock", 6.0f, 2.42f, 1.2f);
             yield return Pbr("M_Env_RockGrowth", "RockGrowth", 6.0f, 2.0f, 1.2f);
             // Deep-water silt reads grey-brown, not beach sand.
@@ -146,13 +149,13 @@ namespace SubGame.EditorTools
             Emissive(lit, "M_Sub_NavRed", new Color(1f, 0.12f, 0.06f), 5f, bakedGI: false);
             Emissive(lit, "M_Sub_NavGreen", new Color(0.12f, 1f, 0.35f), 5f, bakedGI: false);
 
-            // The sub hull reuses the riveted plate maps at a larger UV scale (authored in Blender), a touch warmer.
+            // Sub hull (pass D2, StyleGuide 2): dark steel-grey paint over the scanned rust chips, mesh UVs at 4 m per unit.
             Material hull = GetOrCreate("M_Sub_Hull", lit);
-            LitSpec hs = Pbr("M_Sub_Hull", "SubHull", 4.0f, 2.0f);
+            LitSpec hs = Pbr("M_Sub_Hull", "SubPaintGrey", 4.0f, 1.0f);
             hull.SetFloat("_WorkflowMode", 1f);
             hull.SetTexture("_BaseMap", LoadTex(hs.BaseMap));
             hull.SetTextureScale("_BaseMap", hs.Tiling);
-            hull.SetColor("_BaseColor", new Color(0.82f, 0.8f, 0.78f));
+            hull.SetColor("_BaseColor", Color.white);
             hull.SetTexture("_BumpMap", LoadTex(hs.NormalMap));
             hull.SetFloat("_BumpScale", 1f);
             hull.SetTexture("_MetallicGlossMap", LoadTex(hs.MaskMap));
@@ -210,8 +213,25 @@ namespace SubGame.EditorTools
             lamp.enableInstancing = true;
             EditorUtility.SetDirty(lamp);
 
+            // Mesh decals (build_decals.py atlas, pass D2): rust streaks, grime washes, rust blooms, hull numbers. Alpha
+            // blended but drawn in the opaque queue (2450) so the underwater pass absorbs them with the hull; no shadows.
+            Material decal = GetOrCreate("M_Decal_Grime", lit);
+            decal.SetTexture("_BaseMap", LoadTex("Props/T_Decal_Grime_BC"));
+            decal.SetColor("_BaseColor", Color.white);
+            decal.SetFloat("_Smoothness", 0.28f);
+            decal.SetFloat("_Metallic", 0f);
+            decal.SetFloat("_Surface", 1f);
+            decal.SetFloat("_Blend", 0f);
+            decal.SetFloat("_ZWrite", 0f);
+            decal.SetFloat("_Cull", 2f);
+            BaseShaderGUI.SetMaterialKeywords(decal, LitGUI.SetMaterialKeywords);
+            decal.renderQueue = 2450;
+            decal.SetShaderPassEnabled("ShadowCaster", false);
+            decal.enableInstancing = true;
+            EditorUtility.SetDirty(decal);
+
             AssetDatabase.SaveAssets();
-            return $"materials: {count + 8}";
+            return $"materials: {count + 9}";
         }
 
         private static void Emissive(Shader lit, string name, Color color, float intensity, bool bakedGI = true)
@@ -318,7 +338,8 @@ namespace SubGame.EditorTools
                 ti.textureType = TextureImporterType.Default;
                 ti.sRGBTexture = true;
                 // Albedo with an alpha cut-out (the grating) keeps its alpha in BC7; opaque albedo stays BC1 (half the memory).
-                bool alpha = path.EndsWith(".png") && path.Contains("/PBR/") && ti.DoesSourceTextureHaveAlpha() && file.Contains("Grate");
+                bool alpha = (path.EndsWith(".png") && path.Contains("/PBR/") && ti.DoesSourceTextureHaveAlpha() && file.Contains("Grate"))
+                             || file.StartsWith("T_Decal_");   // decal atlases carry their coverage in alpha
                 ti.alphaSource = alpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
                 ti.alphaIsTransparency = alpha;
                 pc.format = alpha ? TextureImporterFormat.BC7 : TextureImporterFormat.DXT1;
