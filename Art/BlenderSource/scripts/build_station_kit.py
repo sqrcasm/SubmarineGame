@@ -1104,6 +1104,53 @@ def SM_Kit_Beacon():
     return [mb.build()]
 
 
+MARKER = "M_Emit_Marker"          # marker lamp lens (warm white, unswitched)
+STROBE = "M_Emit_StrobeLens"      # strobe lens (clear; StationBeacon flashes it)
+
+
+@asset
+def SM_Kit_MarkerLamp():
+    """Exterior marker lamp (pass D4, approach readability): bolted wall plate, short stem, a finned drum and a domed
+    lens in a two-hoop wire guard. Pivot on the wall face; the lens looks along +Z (out of the wall)."""
+    mb = MB("SM_Kit_MarkerLamp")
+    mb.box((0, 0, 0.01), (0.15, 0.19, 0.02), BLACK, bevel=0.005)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            hexhead(mb, (sx * 0.05, sy * 0.07, 0.02), (0, 0, 1), 0.01, 0.008, IRON)
+    m = trs((0, 0, 0.02), (90, 0, 0))                # lathe axis (local +Y) -> +Z
+    mb.lathe([(0.0, 0.0), (0.028, 0.0), (0.028, 0.035), (0.075, 0.04), (0.08, 0.05), (0.08, 0.085), (0.072, 0.09)],
+             GREEN, segments=16, m=m)
+    for z in (0.065, 0.078):                        # cooling fins
+        disc(mb, (0, 0, 0.02 + z), (0, 0, 1), 0.088, 0.08, 0.006, GREEN, seg=16)
+    mb.lathe([(0.072, 0.09), (0.07, 0.11), (0.055, 0.135), (0.03, 0.15), (0.0, 0.155)], MARKER, segments=16, m=m)
+    for k in range(2):                              # wire guard hoops over the lens
+        a = k * math.pi / 2
+        c, s = math.cos(a), math.sin(a)
+        pts = [(0.078 * c, 0.078 * s, 0.11), (0.06 * c, 0.06 * s, 0.17), (0.0, 0.0, 0.185),
+               (-0.06 * c, -0.06 * s, 0.17), (-0.078 * c, -0.078 * s, 0.11)]
+        mb.tube(pts, 0.005, IRON, segments=4, bend=0.03, bend_steps=2, caps=False)
+    return [mb.build()]
+
+
+@asset
+def SM_Kit_StrobeBeacon():
+    """Roof homing strobe (pass D4): a taller clear-lens beacon on a bolted riser; StationBeacon flashes the lens.
+    Pivot at the base, lens up (+Y)."""
+    mb = MB("SM_Kit_StrobeBeacon")
+    mb.cylinder((0, 0, 0), (0, 0.04, 0), 0.16, IRON, segments=16)
+    bolt_ring(mb, (0, 0.04, 0), (0, 1, 0), 0.13, 6, 0.012, 0.01, IRON)
+    mb.cylinder((0, 0.04, 0), (0, 0.22, 0), 0.05, BLACK, segments=12, caps=False)
+    mb.lathe([(0.0, 0.22), (0.11, 0.22), (0.115, 0.26), (0.11, 0.27)], GREEN, segments=16)
+    mb.lathe([(0.11, 0.27), (0.1, 0.4), (0.08, 0.46), (0.045, 0.49), (0.0, 0.5)], STROBE, segments=16)
+    for k in range(4):
+        a = k * math.pi / 2 + math.pi / 4
+        c, s = math.cos(a), math.sin(a)
+        mb.tube([(0.118 * c, 0.27, 0.118 * s), (0.112 * c, 0.42, 0.112 * s), (0, 0.53, 0)], 0.008, IRON, segments=4,
+                caps=False)
+    mb.cylinder((0, 0.52, 0), (0, 0.56, 0), 0.02, IRON, segments=8)
+    return [mb.build()]
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # exterior
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1184,7 +1231,7 @@ def SM_Kit_HullPanel_8x4():
 KIT_LODS = {"SM_Kit_Wall_4x4", "SM_Kit_WallPorthole_4x4", "SM_Kit_WallDoor_4x4", "SM_Kit_Ceiling_4x4", "SM_Kit_Pillar",
             "SM_Kit_Beam_4", "SM_Kit_PipeBundle_4", "SM_Kit_Lamp_Cage", "SM_Kit_Lamp_Dome", "SM_Kit_ExteriorLeg",
             "SM_Kit_FloorGrate_4x4", "SM_Kit_PoolEdge_4", "SM_Kit_PoolEdge_4_GapStart", "SM_Kit_PoolEdge_4_GapEnd",
-            "SM_Kit_Floodlight"}
+            "SM_Kit_Floodlight", "SM_Kit_MarkerLamp"}
 SMALL_PART = 0.07
 
 

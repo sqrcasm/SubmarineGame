@@ -1345,6 +1345,61 @@ namespace SubGame.Playtest
             playerCam.enabled = false;
             if (env != null) env.SetViewOverride(cam);
 
+            // Review tooling: PlayerPrefs "subgame.heroposes" = "name;x,y,z;x,y,z|..." shoots only those views (into
+            // Screenshots/review) and stops there.
+            string custom = PlayerPrefs.GetString("subgame.heroposes", "");
+            if (custom.Length > 0)
+            {
+                PlayerPrefs.DeleteKey("subgame.heroposes");
+                string reviewDir = Path.Combine(Path.GetDirectoryName(dir) ?? dir, "review");
+                Directory.CreateDirectory(reviewDir);
+                Vector3 V(string s)
+                {
+                    string[] c = s.Split(',');
+                    return new Vector3(float.Parse(c[0], System.Globalization.CultureInfo.InvariantCulture),
+                        float.Parse(c[1], System.Globalization.CultureInfo.InvariantCulture), float.Parse(c[2], System.Globalization.CultureInfo.InvariantCulture));
+                }
+
+                foreach (string entry in custom.Split('|'))
+                {
+                    string[] f = entry.Split(';');
+                    if (f.Length < 3) continue;
+                    // Optional 4th field: "nosnow" hides the marine snow, "nostrobe" stops the roof strobes (A/B checks).
+                    string flags = f.Length > 3 ? f[3] : "";
+                    foreach (ParticleSystemRenderer psr in FindObjectsByType<ParticleSystemRenderer>())
+                    {
+                        if (psr.name != "MarineSnow") continue;
+                        psr.enabled = !flags.Contains("nosnow");
+                        if (flags.Contains("noprobe")) psr.lightProbeUsage = UnityEngine.Rendering.LightProbeUsage.Off;
+                    }
+                    foreach (Light l in FindObjectsByType<Light>())
+                        if (l.name == "Light_Flood") l.enabled = !flags.Contains("noflood");
+                    var camData = camGo.GetComponent<UnityEngine.Rendering.Universal.UniversalAdditionalCameraData>();
+                    if (camData != null) camData.stopNaN = flags.Contains("stopnan");
+                    foreach (Light l in FindObjectsByType<Light>())
+                        if (l.type == LightType.Directional && flags.Contains("nosun")) l.enabled = false;
+                    StationBeacon strobe = FindAnyObjectByType<StationBeacon>();
+                    if (strobe != null)
+                    {
+                        strobe.enabled = !flags.Contains("nostrobe");
+                        if (!strobe.enabled)
+                            foreach (Light l in strobe.GetComponentsInChildren<Light>()) if (l.name == "Light_Strobe") l.enabled = false;
+                    }
+
+                    Vector3 pos = V(f[1]);
+                    camGo.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(V(f[2]) - pos, Vector3.up));
+                    yield return Wait(1.2f);
+                    yield return ShotTo(Path.Combine(reviewDir, f[0] + ".jpg"));
+                }
+
+                if (env != null) env.SetViewOverride(null);
+                Destroy(camGo);
+                playerCam.enabled = true;
+                if (ui != null) ui.style.display = DisplayStyle.Flex;
+                QualitySettings.SetQualityLevel(prevQuality, true);
+                yield break;
+            }
+
             foreach ((string name, Vector3 pos, Vector3 look) in HeroPoses)
             {
                 camGo.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look - pos, Vector3.up));

@@ -148,6 +148,20 @@ namespace SubGame.EditorTools
             Emissive(lit, "M_Sub_HeadlightLens_Off", new Color(0.35f, 0.33f, 0.3f), 0.05f, bakedGI: false);
             Emissive(lit, "M_Sub_NavRed", new Color(1f, 0.12f, 0.06f), 5f, bakedGI: false);
             Emissive(lit, "M_Sub_NavGreen", new Color(0.12f, 1f, 0.35f), 5f, bakedGI: false);
+            // Station exterior (pass D4, approach readability): lamps bright enough to carry through 50 m of water, where
+            // the volume pass leaves about 5 % of green and nothing of red.
+            Emissive(lit, "M_Emit_Marker", new Color(1f, 0.82f, 0.62f), 28f, bakedGI: false);
+            Jewel(lit, "M_Emit_StrobeLens", new Color(0.62f, 0.68f, 0.72f, 1f));
+            Material window = GetOrCreate("M_Emit_WindowGlow", lit);
+            window.SetColor("_BaseColor", Color.black);
+            window.SetFloat("_Smoothness", 0.2f);
+            window.SetFloat("_Metallic", 0f);
+            window.SetTexture("_EmissionMap", AssetDatabase.LoadAssetAtPath<Texture>("Assets/Art/Textures/FX/T_FX_WindowGlow_E.png"));
+            window.SetColor("_EmissionColor", new Color(1f, 0.9f, 0.8f) * 3.2f);
+            SetKeyword(window, "_EMISSION", true);
+            window.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            window.enableInstancing = true;
+            EditorUtility.SetDirty(window);
 
             // Sub hull (pass D2, StyleGuide 2): dark steel-grey paint over the scanned rust chips, mesh UVs at 4 m per unit.
             Material hull = GetOrCreate("M_Sub_Hull", lit);
@@ -261,7 +275,7 @@ namespace SubGame.EditorTools
             SetKeyword(m, "_EMISSION", true);
             m.SetColor("_EmissionColor", color * intensity);
             // Bulbs/strips feed baked GI in the static station; on the moving sub they are just bloom sources.
-            m.globalIlluminationFlags = bakedGI ? MaterialGlobalIlluminationFlags.BakedEmissive : MaterialGlobalIlluminationFlags.None;
+            m.globalIlluminationFlags = bakedGI ? MaterialGlobalIlluminationFlags.BakedEmissive : MaterialGlobalIlluminationFlags.RealtimeEmissive;
             m.enableInstancing = true;
             EditorUtility.SetDirty(m);
         }

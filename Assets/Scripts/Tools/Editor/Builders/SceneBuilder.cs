@@ -40,7 +40,10 @@ namespace SubGame.EditorTools
 
         public static string Build()
         {
-            if (FxBuilder.Water == null || FxBuilder.GodRay == null) FxBuilder.Build();   // same guard as PrefabBuilder
+            if (FxBuilder.Water == null || FxBuilder.GodRay == null || FxBuilder.FloodCone == null) FxBuilder.Build();   // same guard as PrefabBuilder
+            // The volume profiles and the marine snow material are LookBuilder statics too: run on its own after a script
+            // reload, this builder used to save the volumes with no profile and the snow with no material (magenta squares).
+            if (LookBuilder.Base == null || LookBuilder.MarineSnow == null) LookBuilder.Build();
             poolLights.Clear();
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -425,6 +428,29 @@ namespace SubGame.EditorTools
                     EnsureCollider(door);
                 }
             }
+
+            // The outside (pass D4, approach readability): from the sea the station was a dark block, because the water
+            // takes lit plating within about 30 m. Lit portholes and marker lamps along the roof edge and the deck line
+            // draw its outline from 50 m; the roof-edge lamps also bake small pools of light onto the plating. The
+            // glow discs face the sea only, so from inside the portholes still look out into the water.
+            if (piece == "SM_Kit_WallPorthole_4x4.fbx")
+            {
+                var glowMat = AssetDatabase.LoadAssetAtPath<Material>("Assets/Art/Materials/M_Emit_WindowGlow.mat");
+                MeshRenderer glow = FxBuilder.FxObject("WindowGlow", wallGo.transform, FxBuilder.WindowDisc, glowMat, new Vector3(0f, 2.1f, -0.185f), Quaternion.identity, Vector3.one);
+                GameObjectUtility.SetStaticEditorFlags(glow.gameObject, StaticEditorFlags.OccludeeStatic);
+            }
+
+            if (row == 1 || !isDoor)
+            {
+                Vector3 at = wallGo.transform.TransformPoint(new Vector3(0f, row == 1 ? 3.55f : 0.55f, -0.3f));
+                GameObject lamp = Place(Kit + "SM_Kit_MarkerLamp.fbx", parent, at, yaw + 180f, PropFlags);
+                if (lamp != null)
+                {
+                    foreach (MeshRenderer r in lamp.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
+                }
+
+                if (row == 1) PointLight(parent, "Light_Marker", wallGo.transform.TransformPoint(new Vector3(0f, 3.35f, -0.7f)), Tungsten, 5f, 2.2f, LightmapBakeType.Baked);
+            }
         }
 
         private static void Probe(Transform parent, Vector3 center, Vector3 size)
@@ -747,8 +773,11 @@ namespace SubGame.EditorTools
                 foreach (MeshRenderer r in leg.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
             }
 
-            // Floodlights under the station deck aimed at the seabed (realtime, no shadows), red beacons on the roof.
+            // Floodlights under the station deck aimed at the seabed (realtime, no shadows), with scattering beams (pass
+            // D4: the same shaft shader as the sub's headlights, dimmed by the water between beam and eye).
             // Mounted to the deck underside (y -0.2) inside its footprint; they used to hang free 0.3 m below and outside it.
+            var floods = new List<Light>();
+            var beams = new List<Renderer>();
             foreach (Vector3 p in new[] { new Vector3(-11.6f, -0.3f, -10f), new Vector3(7.6f, -0.3f, 6f), new Vector3(-2f, -0.3f, 15.6f), new Vector3(-2f, -0.3f, -19.6f) })
             {
                 Place(Kit + "SM_Kit_Floodlight.fbx", parent, p, 0f, PropFlags);
@@ -756,13 +785,29 @@ namespace SubGame.EditorTools
                 Light l = SpotLight(parent, "Light_Flood", p + Vector3.down * 0.5f, Quaternion.LookRotation(Vector3.down * 2f + outward).eulerAngles,
                     new Color(1f, 0.9f, 0.75f), 55f, 75f, 1100f, LightmapBakeType.Realtime);
                 l.shadows = LightShadows.None;
+                floods.Add(l);
+                beams.Add(FxBuilder.FxObject("Beam", l.transform, FxBuilder.FloodCone, FxBuilder.Beam, new Vector3(0f, 0f, 0.25f), Quaternion.identity, Vector3.one));
             }
 
+            var beamRig = new GameObject("FloodBeams");
+            beamRig.transform.SetParent(parent, false);
+            beamRig.transform.position = new Vector3(-2f, -6f, -2f);   // HeadlightCones tests the water 3 m ahead of itself
+            beamRig.AddComponent<HeadlightCones>().Configure(floods.ToArray(), beams.ToArray(), 1100f, 0.11f);
+
+            // Homing strobes on the roof corners (pass D4). They were steady red lamps, and red is the first colour the
+            // water takes; white double flashes (StationBeacon) carry through the murk to a crew coming home.
+            var lenses = new List<Renderer>();
+            var strobes = new List<Light>();
             foreach (Vector3 p in new[] { new Vector3(-12f, 8.2f, -20f), new Vector3(8f, 8.2f, -20f), new Vector3(-12f, 8.2f, 16f), new Vector3(8f, 8.2f, 16f) })
             {
-                Place(Kit + "SM_Kit_Beacon.fbx", parent, p, 0f, PropFlags);
-                PointLight(parent, "Light_Beacon", p + Vector3.up * 0.3f, new Color(1f, 0.15f, 0.08f), 12f, 18f, LightmapBakeType.Realtime);
+                GameObject strobe = Place(Kit + "SM_Kit_StrobeBeacon.fbx", parent, p, 0f, PropFlags);
+                if (strobe != null) lenses.AddRange(strobe.GetComponentsInChildren<Renderer>());
+                Light l = PointLight(parent, "Light_Strobe", p + Vector3.up * 0.4f, new Color(0.8f, 0.92f, 1f), 14f, 0f, LightmapBakeType.Realtime);
+                l.enabled = false;
+                strobes.Add(l);
             }
+
+            parent.gameObject.AddComponent<StationBeacon>().Configure(lenses.ToArray(), strobes.ToArray());
         }
 
         // ------------------------------------------------------------------ gameplay markers

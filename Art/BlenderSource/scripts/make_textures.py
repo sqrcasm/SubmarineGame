@@ -453,6 +453,30 @@ def fx():
 
 
 # ======================================================================================================================
+# Lit porthole seen from the sea (pass D4): a glimpse of the lamp-lit hangar through the glass, used as the emission map
+# of the window glow discs behind the station's portholes. Warm light from a lamp above, a pillar and a beam in
+# silhouette, darkening into the bore. Emission (sRGB), 256 px across the porthole.
+# ======================================================================================================================
+def window_glow():
+    S = 256
+    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32)
+    u = (xx + 0.5) / S - 0.5            # -0.5 .. 0.5, +u right
+    v = 0.5 - (yy + 0.5) / S            # +v up
+    r = np.sqrt(u * u + v * v) / 0.5
+    lamp = np.exp(-(((u + 0.08) / 0.32) ** 2 + ((v - 0.34) / 0.22) ** 2))          # pendant lamp above, off-centre
+    wash = 0.42 + 0.58 * smoothstep(-0.5, 0.45, v)                                     # walls lit from above
+    light = 0.35 * wash + 0.85 * lamp
+    pillar = 1.0 - 0.72 * smoothstep(0.035, 0.0, np.abs(u - 0.21) - 0.05)             # a column in silhouette
+    beam = 1.0 - 0.6 * smoothstep(0.03, 0.0, np.abs(v - 0.27) - 0.025) * smoothstep(-0.5, -0.2, u)
+    floor = 1.0 - 0.45 * smoothstep(-0.18, -0.3, v)                                     # darker deck clutter low down
+    grain = 0.9 + 0.1 * fbm(S, 2.4, 1401)
+    bore = 1.0 - smoothstep(0.62, 0.98, r)                                               # the bore's shadow at the rim
+    val = np.clip(light * pillar * beam * floor * grain * bore, 0, 1)
+    tint = np.stack([np.ones_like(val), 0.72 + 0.1 * lamp, 0.46 + 0.12 * lamp], -1)
+    out("FX", "T_FX_WindowGlow_E", np.clip(val[:, :, None] * tint, 0, 1))
+
+
+# ======================================================================================================================
 # Nautical chart (expedition board / chart table). 1024 x 768, aged paper with depth contours, grid, a trench and marks.
 # ======================================================================================================================
 def chart():
@@ -524,7 +548,7 @@ def contact_sheet():
 GENERATORS = {
     "iron": iron_plate, "brass": brass, "verdigris": verdigris, "grate": grate, "tread": tread_plate,
     "paint": painted_metal, "hazard": hazard_stripes, "wood": wood, "soft": rubber_and_leather,
-    "rock": rock_and_silt, "fx": fx, "chart": chart,
+    "rock": rock_and_silt, "fx": fx, "chart": chart, "window": window_glow,
 }
 
 if __name__ == "__main__":
