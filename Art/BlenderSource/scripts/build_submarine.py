@@ -1621,36 +1621,59 @@ DIAL_CELLS = {"Depth": 0, "Fuel": 1, "Hull": 2, "Speed": 3, "Pressure": 4, "Ampe
 DIAL_COLS, DIAL_ROWS = 4, 2
 
 
+GAUGE_GLASS = "M_Sub_GaugeGlass"
+
+
+def needle_body(mb, length, m=blib.IDENTITY, z0=0.009):
+    """Pass E (ART-006): a thin tapered pointer with a counterweight tail and a domed boss, instead of a 7 % wide bar.
+    Points along local +Y; the boss sits on the spindle at the origin."""
+    w = max(0.0018, length * 0.022)
+    outline = [(0.0, length), (-0.35 * w, 0.85 * length), (-w, 0.06 * length), (-2.2 * w, -0.12 * length),
+               (-1.2 * w, -0.22 * length), (0.0, -0.24 * length), (1.2 * w, -0.22 * length), (2.2 * w, -0.12 * length),
+               (w, 0.06 * length), (0.35 * w, 0.85 * length)]
+    mb.prism(outline, 0.003, RED, m=m @ trs((0, 0, z0)))
+    hub = max(0.005, length * 0.075)
+    mb.lathe([(0.0, 0.0), (hub, 0.0), (hub, z0 + 0.004), (hub * 0.7, z0 + 0.008), (0.0, z0 + 0.01)], BRASS, segments=12,
+             m=m @ trs((0, 0, 0), (90, 0, 0)))
+
+
 def gauge(mb, center, rot, radius, cell, static_value=None, segs=(20, 24)):
-    """Brass bezel and printed face. Decorative gauges (static_value 0..1) get a fixed needle. The helm gauges'
-    needles are separate objects that SubInstruments animates over the same -135..+135 degree sweep.
-    segs: (bezel, face) sides; the small pass E gauges use fewer."""
+    """Turned brass bezel, printed face, dark seat ring and a domed glass. Decorative gauges (static_value 0..1) get a
+    fixed needle. The helm gauges' needles are separate objects that SubInstruments animates over the same
+    -135..+135 degree sweep, between the face and the glass.
+    Pass E (ART-006): the bezel was a flat 14-20 sided washer and the needles thick bars; segment counts now follow the
+    gauge's size (28 below 10 cm, 40 above)."""
     m = trs(center, rot)
-    mb.ring((0, 0, 0.02), (0, 0, 1), radius, radius * 0.86, 0.05, BRASS, segments=segs[0], m=m)
+    seg = max(segs[0], 40 if radius >= 0.1 else 28)
+    lathe_m = m @ trs((0, 0, 0), (90, 0, 0))     # lathe axis (local +Y) -> the dial's +Z
+    ri, ro = radius * 0.86, radius
+    # bottom, outer wall, rounded lip over the top, then down the inner wall to the face
+    mb.lathe([(ri, -0.005), (ro, -0.005), (ro, 0.045), (ro * 0.985, 0.058), (ro * 0.95, 0.065), (ri * 1.04, 0.063),
+              (ri, 0.056), (ri, 0.012)], BRASS, segments=seg, m=lathe_m)
     rf = radius * 0.88
-    mb.cylinder((0, 0, -0.02), (0, 0, 0.01), rf, FACE, segments=segs[1], caps=False, m=m)
+    mb.cylinder((0, 0, -0.02), (0, 0, 0.01), rf, FACE, segments=seg, caps=False, m=m)
     # Printed face mapped onto its atlas cell. The face looks along +Z, so a viewer in front has +X on their left:
     # U runs from +X to -X.
     col, row = cell % DIAL_COLS, cell // DIAL_COLS
     pts, uvs = [], []
-    for k in range(segs[1]):
-        a = 2 * math.pi * k / segs[1]
+    for k in range(seg):
+        a = 2 * math.pi * k / seg
         x, y = rf * math.cos(a), rf * math.sin(a)
         pts.append((x, y, 0.01))
         uvs.append(((col + 0.5 - 0.5 * x / rf) / DIAL_COLS, 1.0 - (row + 0.5 - 0.5 * y / rf) / DIAL_ROWS))
     mb.poly(pts, FACE, normal_u=(0, 0, 1), m=m, uvs=uvs)
+    # dark seat ring round the face's edge, then the glass seated under the lip, above the needle
+    mb.lathe([(rf, 0.0105), (ri * 0.995, 0.0105), (ri * 0.995, 0.016), (rf * 0.955, 0.0112)], BLACK, segments=seg,
+             m=lathe_m)
+    mb.lathe([(ri * 1.01, 0.058), (ri * 0.6, 0.0605), (0.0, 0.0615)], GAUGE_GLASS, segments=seg, m=lathe_m)
     if static_value is not None:
         # A positive Z rotation reads clockwise to someone facing the dial (same as the animated needles).
-        length = radius * 0.78
-        nm = m @ trs((0, 0, 0.015), (0, 0, -135.0 + 270.0 * static_value))
-        mb.box((0, length * 0.4, 0.012), (length * 0.07, length, 0.006), RED, m=nm)
-        mb.cylinder((0, 0, 0.0), (0, 0, 0.022), length * 0.1, BRASS, segments=8, m=nm)
+        needle_body(mb, radius * 0.78, m=m @ trs((0, 0, 0.012), (0, 0, -135.0 + 270.0 * static_value)), z0=0.004)
 
 
 def needle_obj(name, center, rot, length, parent):
     def body(mb):
-        mb.box((0, length * 0.4, 0.012), (length * 0.07, length, 0.006), RED)
-        mb.cylinder((0, 0, 0.0), (0, 0, 0.026), length * 0.09, BRASS, segments=8)
+        needle_body(mb, length)
     return mesh_at(name, trs(center, rot), body, parent=parent, weighted=False)
 
 
