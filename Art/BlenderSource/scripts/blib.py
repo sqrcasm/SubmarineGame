@@ -37,6 +37,12 @@ TILE = {
     "M_Kit_Leather": (0.5, 0.5),
     "M_Env_Rock": (6.0, 6.0),
     "M_Env_Silt": (8.0, 8.0),
+    # added by the playtest pass with the scanned CC0 material sets (Assets/Art/Textures/PBR)
+    "M_Kit_TreadRusty": (0.5, 0.5),
+    "M_Kit_Canvas": (0.5, 0.5),
+    "M_Kit_Rust": (1.0, 1.0),
+    "M_Env_MarineGrowth": (2.0, 2.0),
+    "M_Env_RockGrowth": (6.0, 6.0),
 }
 
 # texture set used by each material for Blender previews (Unity materials are authored separately with the same maps)

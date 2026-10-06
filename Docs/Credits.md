@@ -32,5 +32,47 @@ there is no license exposure:
 | Notices kit (notices, chalkboard, memorial plaque, log page) and all their text | Procedural (Blender 5.2 Python + numpy); text written for this project | `Art/BlenderSource/scripts/build_notices.py` | Project-owned. Lettering from Blender's built-in font, as for the signage row |
 | Leather texture (remade in Pass 2) | Procedural (numpy) | `Art/BlenderSource/scripts/make_textures.py` | Project-owned |
 
+## Added on `fix/playtest-pass` (2026-10 playtest pass)
+
+All third-party content added on this branch is **CC0** (public domain). Credit is not required, but it is given here.
+Raw downloads stay outside `Assets/` (`Art/TextureSource/CC0/`, git-ignored); only the processed textures are committed.
+
+### Scanned PBR material sets (`Assets/Art/Textures/PBR`, made by `Art/BlenderSource/scripts/make_pbr_materials.py`)
+
+Each set is repacked into base colour (`_BC`), OpenGL normal (`_N`) and a mask (`_MAS`: metallic, occlusion, height,
+smoothness). Some are re-hued (for example, the paint colours come from one green paint scan).
+
+| Set | Source asset | Author(s) | URL | License | Used for |
+|---|---|---|---|---|---|
+| `IronPlate` | Poly Haven `metal_plate_02` | Rob Tuytel | https://polyhaven.com/a/metal_plate_02 | CC0 1.0 | station walls, bulkheads, interior plating |
+| `SubHull` | Poly Haven `rusty_metal_04` | Amal Kumar | https://polyhaven.com/a/rusty_metal_04 | CC0 1.0 | submarine exterior steel |
+| `TreadPlate` | Poly Haven `metal_plate` | Rob Tuytel | https://polyhaven.com/a/metal_plate | CC0 1.0 | diamond tread decks |
+| `TreadRusty` | Poly Haven `metal_grate_rusty` | Rob Tuytel, Dimitrios Savva | https://polyhaven.com/a/metal_grate_rusty | CC0 1.0 | wet rusty tread around the moon pool |
+| `Grate` | ambientCG `MetalWalkway010` | ambientCG (Lennart Demes) | https://ambientcg.com/view?id=MetalWalkway010 | CC0 1.0 | walkway grating (alpha-tested) |
+| `PaintGreen` | Poly Haven `green_metal_rust` | Rob Tuytel | https://polyhaven.com/a/green_metal_rust | CC0 1.0 | painted machinery green |
+| `PaintOchre` | Poly Haven `rusty_metal_03` | Amal Kumar | https://polyhaven.com/a/rusty_metal_03 | CC0 1.0 | yellow-ochre safety paint |
+| `PaintCream` | Poly Haven `rusty_metal_02` | Rob Tuytel | https://polyhaven.com/a/rusty_metal_02 | CC0 1.0 | off-white enamel |
+| `PaintRed` | Poly Haven `green_metal_rust` | Rob Tuytel | https://polyhaven.com/a/green_metal_rust | CC0 1.0 | oxide-red paint (valves, wheels) |
+| `PaintBlack` | Poly Haven `green_metal_rust` | Rob Tuytel | https://polyhaven.com/a/green_metal_rust | CC0 1.0 | black enamel |
+| `Hazard` | Poly Haven `rusty_metal_03` | Amal Kumar | https://polyhaven.com/a/rusty_metal_03 | CC0 1.0 | worn hazard chevrons |
+| `Brass` | Poly Haven `rusty_metal_sheet` | Amal Kumar | https://polyhaven.com/a/rusty_metal_sheet | CC0 1.0 | aged brass |
+| `Verdigris` | ambientCG `Metal047A` | ambientCG (Lennart Demes) | https://ambientcg.com/view?id=Metal047A | CC0 1.0 | copper with verdigris |
+| `Wood` | Poly Haven `worn_planks` | Dimitrios Savva | https://polyhaven.com/a/worn_planks | CC0 1.0 | worn planking |
+| `Rubber` | ambientCG `Rubber004` | ambientCG (Lennart Demes) | https://ambientcg.com/view?id=Rubber004 | CC0 1.0 | black rubber |
+| `Leather` | Poly Haven `brown_leather` | Rob Tuytel | https://polyhaven.com/a/brown_leather | CC0 1.0 | seat leather |
+| `Canvas` | Poly Haven `hessian_230` | colormass, Rico Cilliers | https://polyhaven.com/a/hessian_230 | CC0 1.0 | canvas (diving suit) |
+| `Rust` | Poly Haven `rust_coarse_01` | Dimitrios Savva, Rico Cilliers | https://polyhaven.com/a/rust_coarse_01 | CC0 1.0 | heavy rust / encrustation |
+| `MarineGrowth` | Poly Haven `concrete_moss` | Rob Tuytel | https://polyhaven.com/a/concrete_moss | CC0 1.0 | marine growth on submerged surfaces |
+| `Silt` | Poly Haven `coral_mud_01` | Rob Tuytel | https://polyhaven.com/a/coral_mud_01 | CC0 1.0 | seabed silt |
+| `Rock` | Poly Haven `dark_rock` | Amal Kumar | https://polyhaven.com/a/dark_rock | CC0 1.0 | seabed rock |
+| `RockGrowth` | Poly Haven `lichen_rock` | Rico Cilliers | https://polyhaven.com/a/lichen_rock | CC0 1.0 | rock with growth |
+
+### Animation
+
+| Asset | Author | Source | License | Used for |
+|---|---|---|---|---|
+| Universal Animation Library (UAL1), Standard | Quaternius | https://quaternius.itch.io/universal-animation-library (free tier, downloaded without an account) | CC0 1.0 | Diver locomotion, idle, jump, sit, swim, interact, pick-up, hit and death clips; mannequin skeleton and base body for the rebuilt diver |
+| Universal Animation Library 2 (UAL2), Standard | Quaternius | https://quaternius.itch.io/universal-animation-library-2 (free tier, downloaded without an account) | CC0 1.0 | Carry, climb-up, knockback and interaction clips |
+
 Engine packages used (Netcode for GameObjects, URP, Shader Graph, Input System, UI Toolkit, Test Framework) are Unity
 packages under the Unity Companion License. UI text uses Unity's default runtime theme font.

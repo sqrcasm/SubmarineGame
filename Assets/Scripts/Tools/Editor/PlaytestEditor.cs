@@ -60,6 +60,8 @@ namespace SubGame.EditorTools
         public static string ShotAt(string folder, string name, float px, float py, float pz, float tx, float ty, float tz, float fov)
         {
             var go = new GameObject("PlaytestShotCam") { hideFlags = HideFlags.HideAndDontSave };
+            bool asyncShaders = ShaderUtil.allowAsyncCompilation;
+            ShaderUtil.allowAsyncCompilation = false;   // no cyan placeholders for variants still compiling
             try
             {
                 var cam = go.AddComponent<Camera>();
@@ -94,6 +96,7 @@ namespace SubGame.EditorTools
             finally
             {
                 Object.DestroyImmediate(go);
+                ShaderUtil.allowAsyncCompilation = asyncShaders;
             }
         }
 

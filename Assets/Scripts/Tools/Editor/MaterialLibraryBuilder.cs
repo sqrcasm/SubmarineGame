@@ -24,6 +24,8 @@ namespace SubGame.EditorTools
             public Color Tint;
             public float NormalScale;
             public float Smoothness;
+            public Vector2 Tiling;
+            public bool AlphaClip;
         }
 
         private static LitSpec Lit(string name, string set, float normalScale = 1f, Color? tint = null, string bc = null, string n = null, string mask = null,
@@ -37,27 +39,53 @@ namespace SubGame.EditorTools
                 MaskMap = mask ?? set + "_MAS",
                 Tint = tint ?? Color.white,
                 NormalScale = normalScale,
-                Smoothness = smoothness   // multiplies the mask's smoothness (URP Lit)
+                Smoothness = smoothness,   // multiplies the mask's smoothness (URP Lit)
+                Tiling = Vector2.one
             };
+        }
+
+        /// <summary>
+        /// A material on a scanned CC0 PBR set (Assets/Art/Textures/PBR, made by make_pbr_materials.py). The meshes' UVs are
+        /// world-scale (blib.TILE metres per UV unit), so the tiling is meshTileMetres / scanSizeMetres to keep the scan's
+        /// real-world scale.
+        /// </summary>
+        private static LitSpec Pbr(string name, string set, float meshTileMetres, float scanSizeMetres, float normalScale = 1f, Color? tint = null,
+                                   float smoothness = 1f, bool alphaClip = false)
+        {
+            string root = $"PBR/{set}/T_PBR_{set}";
+            LitSpec spec = Lit(name, null, normalScale, tint, root + "_BC", root + "_N", root + "_MAS", smoothness);
+            float t = meshTileMetres / Mathf.Max(0.01f, scanSizeMetres);
+            spec.Tiling = new Vector2(t, t);
+            spec.AlphaClip = alphaClip;
+            return spec;
         }
 
         private static IEnumerable<LitSpec> LitMaterials()
         {
-            yield return Lit("M_Kit_IronPlate", "Kit/T_Kit_IronPlate");
-            // Aged rather than polished: at 0.70 smoothness on a fully metallic map every bevel caught the lamps as a
-            // hot spot (the cockpit console glare).
-            yield return Lit("M_Kit_Brass", "Kit/T_Kit_Brass", smoothness: 0.8f);
-            yield return Lit("M_Kit_Verdigris", "Kit/T_Kit_Verdigris");
-            yield return Lit("M_Kit_Grate", "Kit/T_Kit_Grate");
-            yield return Lit("M_Kit_TreadPlate", "Kit/T_Kit_TreadPlate");
-            yield return Lit("M_Kit_Hazard", "Kit/T_Kit_Hazard");
-            yield return Lit("M_Kit_Wood", "Kit/T_Kit_Wood");
-            yield return Lit("M_Kit_Rubber", "Kit/T_Kit_Rubber");
-            yield return Lit("M_Kit_Leather", "Kit/T_Kit_Leather");
-            foreach (string c in new[] { "Green", "Ochre", "Red", "Cream", "Black" })
-                yield return Lit("M_Kit_Paint" + c, null, 1f, null, $"Kit/T_Kit_Paint{c}_BC", "Kit/T_Kit_Paint_N", "Kit/T_Kit_Paint_MAS");
-            yield return Lit("M_Env_Rock", "Environment/T_Env_Rock", 1.2f);
-            yield return Lit("M_Env_Silt", "Environment/T_Env_Silt", 0.8f);
+            // Playtest pass (Pass D): the shared library moved from procedural noise textures to scanned CC0 PBR sets
+            // (Poly Haven / ambientCG, Docs/Credits.md). Arguments: mesh UV tile (blib.TILE) and scan size in metres.
+            yield return Pbr("M_Kit_IronPlate", "IronPlate", 2.0f, 2.0f);
+            yield return Pbr("M_Kit_Brass", "Brass", 0.5f, 2.0f, smoothness: 0.85f);
+            yield return Pbr("M_Kit_Verdigris", "Verdigris", 1.0f, 1.0f);
+            yield return Pbr("M_Kit_Grate", "Grate", 0.5f, 1.0f, alphaClip: true);
+            yield return Pbr("M_Kit_TreadPlate", "TreadPlate", 0.5f, 0.5f);
+            yield return Pbr("M_Kit_TreadRusty", "TreadRusty", 0.5f, 0.5f);
+            yield return Pbr("M_Kit_Hazard", "Hazard", 1.0f, 1.0f);
+            yield return Pbr("M_Kit_Wood", "Wood", 1.0f, 1.4f);
+            yield return Pbr("M_Kit_Rubber", "Rubber", 0.5f, 1.0f);
+            yield return Pbr("M_Kit_Leather", "Leather", 0.5f, 0.4f);
+            yield return Pbr("M_Kit_Canvas", "Canvas", 0.5f, 0.27f);
+            yield return Pbr("M_Kit_Rust", "Rust", 1.0f, 2.2f);
+            yield return Pbr("M_Kit_PaintGreen", "PaintGreen", 1.0f, 1.0f);
+            yield return Pbr("M_Kit_PaintOchre", "PaintOchre", 1.0f, 1.35f);
+            yield return Pbr("M_Kit_PaintRed", "PaintRed", 1.0f, 1.0f);
+            yield return Pbr("M_Kit_PaintCream", "PaintCream", 1.0f, 1.0f);
+            yield return Pbr("M_Kit_PaintBlack", "PaintBlack", 1.0f, 1.0f);
+            yield return Pbr("M_Env_MarineGrowth", "MarineGrowth", 2.0f, 3.0f);
+            yield return Pbr("M_Env_Rock", "Rock", 6.0f, 2.42f, 1.2f);
+            yield return Pbr("M_Env_RockGrowth", "RockGrowth", 6.0f, 2.0f, 1.2f);
+            // Deep-water silt reads grey-brown, not beach sand.
+            yield return Pbr("M_Env_Silt", "Silt", 8.0f, 2.0f, 0.9f, new Color(0.55f, 0.52f, 0.48f));
             yield return Lit("M_Prop_Signs", "Props/T_Prop_Signs");
             yield return Lit("M_Prop_Notices", "Props/T_Prop_Notices");
         }
@@ -73,6 +101,11 @@ namespace SubGame.EditorTools
                 Material m = GetOrCreate(spec.Name, lit);
                 m.SetFloat("_WorkflowMode", 1f);
                 m.SetTexture("_BaseMap", LoadTex(spec.BaseMap));
+                m.SetTextureScale("_BaseMap", spec.Tiling);
+                m.SetFloat("_AlphaClip", spec.AlphaClip ? 1f : 0f);
+                m.SetFloat("_Cutoff", 0.5f);
+                SetKeyword(m, "_ALPHATEST_ON", spec.AlphaClip);
+                m.renderQueue = spec.AlphaClip ? (int)RenderQueue.AlphaTest : -1;
                 m.SetColor("_BaseColor", spec.Tint);
                 Texture2D normal = LoadTex(spec.NormalMap);
                 m.SetTexture("_BumpMap", normal);
@@ -115,8 +148,19 @@ namespace SubGame.EditorTools
 
             // The sub hull reuses the riveted plate maps at a larger UV scale (authored in Blender), a touch warmer.
             Material hull = GetOrCreate("M_Sub_Hull", lit);
-            hull.CopyPropertiesFromMaterial(AssetDatabase.LoadAssetAtPath<Material>($"{ArtImportPostprocessor.MaterialFolder}/M_Kit_IronPlate.mat"));
-            hull.SetColor("_BaseColor", new Color(1f, 0.93f, 0.86f));
+            LitSpec hs = Pbr("M_Sub_Hull", "SubHull", 4.0f, 2.0f);
+            hull.SetFloat("_WorkflowMode", 1f);
+            hull.SetTexture("_BaseMap", LoadTex(hs.BaseMap));
+            hull.SetTextureScale("_BaseMap", hs.Tiling);
+            hull.SetColor("_BaseColor", new Color(0.82f, 0.8f, 0.78f));
+            hull.SetTexture("_BumpMap", LoadTex(hs.NormalMap));
+            hull.SetFloat("_BumpScale", 1f);
+            hull.SetTexture("_MetallicGlossMap", LoadTex(hs.MaskMap));
+            hull.SetTexture("_OcclusionMap", LoadTex(hs.MaskMap));
+            hull.SetFloat("_Smoothness", 1f);
+            SetKeyword(hull, "_NORMALMAP", true);
+            SetKeyword(hull, "_METALLICSPECGLOSSMAP", true);
+            SetKeyword(hull, "_OCCLUSIONMAP", true);
             hull.enableInstancing = true;
 
             Material chart = GetOrCreate("M_Prop_Chart", lit);
@@ -188,7 +232,7 @@ namespace SubGame.EditorTools
         private static Texture2D LoadTex(string rel)
         {
             if (string.IsNullOrEmpty(rel)) return null;
-            return AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{rel}.png");
+            return AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{rel}.png") ?? AssetDatabase.LoadAssetAtPath<Texture2D>($"{TexRoot}/{rel}.jpg");
         }
 
         /// <summary>Import settings by naming convention: _BC/_E color, _N normal, _MAS/_M linear masks, FX/UI special-cased.</summary>
@@ -252,9 +296,15 @@ namespace SubGame.EditorTools
             {
                 ti.textureType = TextureImporterType.Default;
                 ti.sRGBTexture = true;
-                ti.alphaSource = TextureImporterAlphaSource.None;
-                pc.format = TextureImporterFormat.DXT1;
+                // Albedo with an alpha cut-out (the grating) keeps its alpha in BC7; opaque albedo stays BC1 (half the memory).
+                bool alpha = path.EndsWith(".png") && path.Contains("/PBR/") && ti.DoesSourceTextureHaveAlpha() && file.Contains("Grate");
+                ti.alphaSource = alpha ? TextureImporterAlphaSource.FromInput : TextureImporterAlphaSource.None;
+                ti.alphaIsTransparency = alpha;
+                pc.format = alpha ? TextureImporterFormat.BC7 : TextureImporterFormat.DXT1;
             }
+
+            // Scanned sets stream their mips, so the Low tier's half-resolution texture limit costs nothing up front.
+            ti.streamingMipmaps = path.Contains("/PBR/");
 
             ti.SetPlatformTextureSettings(pc);
             return before != EditorJsonUtility.ToJson(ti) + JsonUtility.ToJson(ti.GetPlatformTextureSettings("Standalone"));
