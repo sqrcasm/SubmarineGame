@@ -24,6 +24,18 @@ namespace SubGame.Core
         }
 
         /// <summary>Seconds of running at <paramref name="burnRate"/> before the tank is empty.</summary>
+        /// <summary>
+        /// Fuel for a round trip to a destination at cruise (75% throttle, light ballast work). Shared by the expedition
+        /// board and the launch check at the helm.
+        /// </summary>
+        public static float RoundTrip(SubmarineStatsDefinition definition, in SubmarineStats stats, float distanceMeters)
+        {
+            if (definition == null || stats.maxSpeed <= 0f) return 0f;
+            float cruise = stats.maxSpeed * 0.75f;
+            float seconds = distanceMeters * 2f / System.Math.Max(0.5f, cruise);
+            return BurnRate(definition, stats, 0.75f, 0.2f) * seconds;
+        }
+
         public static float Endurance(float fuel, float burnRate)
         {
             return burnRate <= 0f ? float.PositiveInfinity : fuel / burnRate;

@@ -16,6 +16,16 @@ namespace SubGame
         public ItemDefinition Item => item;
         public int PresetValue => presetValue;
 
+        /// <summary>Stable id for the save (generated scenes keep names and positions).</summary>
+        public string SpawnId
+        {
+            get
+            {
+                Vector3 p = transform.position;
+                return $"{gameObject.scene.name}:{name}@{p.x:0.0},{p.y:0.0},{p.z:0.0}";
+            }
+        }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => All.Clear();
 

@@ -47,13 +47,16 @@ namespace SubGame
 
             FindTarget();
             if (UIState.InputBlocked) return;
+            // The press that seated or unseated the diver this frame must not also interact (CR-06: on the host the
+            // seat RPC runs synchronously, so the same E could stand the pilot up and sit them straight back down).
+            if (diver.SeatChangedFrame == Time.frameCount) return;
 
             DiverInput input = diver.Controls;
             if (target != null && prompt != null && input.InteractPressed)
             {
                 target.Interact(diver);
             }
-            else if (input.DropPressed && diver.Inventory != null && diver.Inventory.Count > 0)
+            else if (input.DropPressed && !diver.IsSeated && !diver.IsSwimming && diver.Inventory != null && diver.Inventory.Count > 0)
             {
                 diver.Inventory.RequestDrop();
             }

@@ -110,7 +110,7 @@ namespace SubGame.EditorTools
             };
 
             var config = BuildUtil.LoadOrCreate<GameConfig>(ConfigPath);
-            config.EditorSetup(600, 0.35f, 1f, 2f, 4f, 4, stats, allItems, stock, upgrades, maps, difficulties, difficulties[1], maps[0]);
+            config.EditorSetup(600, 0.7f, 1f, 2f, 4f, 4, stats, allItems, stock, upgrades, maps, difficulties, difficulties[1], maps[0]);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");

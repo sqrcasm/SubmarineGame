@@ -85,6 +85,8 @@ namespace SubGame
             body.interpolation = RigidbodyInterpolation.Interpolate;
             body.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
             body.maxAngularVelocity = 2f;
+            // A 67 t hull that starts overlapping something must not be launched out of it (playtest PT-004).
+            body.maxDepenetrationVelocity = 1f;
         }
 
         public void Configure(SubmarineStatsDefinition definition)
@@ -194,7 +196,9 @@ namespace SubGame
             Vector3 fwd = transform.forward;
             float pitchAngle = Mathf.Asin(Mathf.Clamp(fwd.y, -1f, 1f));                    // + nose up (radians)
             float rollAngle = Mathf.Asin(Mathf.Clamp(transform.right.y, -1f, 1f));         // + right side up
-            float pitchStiffness = pitchTorque / (maxPitchAngle * Mathf.Deg2Rad);
+            // Self-righting comes from buoyancy vs ballast, not from the planes: it must not fade at low speed (CR-19).
+            float basePitchTorque = definition != null ? definition.PitchTorque : 600000f;
+            float pitchStiffness = basePitchTorque / (maxPitchAngle * Mathf.Deg2Rad);
 
             Vector3 torque;
             float pitchCommand = hasPower || Mathf.Abs(lv.z) > 0.5f ? input.Pitch : 0f;

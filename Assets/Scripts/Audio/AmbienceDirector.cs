@@ -62,7 +62,7 @@ namespace SubGame
         {
             if (src == null || src.clip == null) return;
             src.volume = Mathf.MoveTowards(src.volume, target, fadeSpeed * Time.deltaTime);
-            if (src.volume > 0.001f && !src.isPlaying) src.Play();
+            if (src.volume > 0.001f && !src.isPlaying && src.isActiveAndEnabled) src.Play();
             else if (src.volume <= 0.001f && src.isPlaying) src.Pause();
         }
     }

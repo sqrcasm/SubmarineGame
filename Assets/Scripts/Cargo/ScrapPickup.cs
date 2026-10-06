@@ -56,6 +56,9 @@ namespace SubGame
                 item = config.Items[itemIndex.Value];
         }
 
+        /// <summary>Server only: the spawn point this pickup came from (null for dropped or salvaged scrap).</summary>
+        public string ServerSpawnId { get; set; }
+
         public string GetPrompt(DiverController diver)
         {
             if (!IsSpawned) return null;
@@ -90,6 +93,7 @@ namespace SubGame
             if (!IsSpawned || !DiverController.TryGet(rpcParams.Receive.SenderClientId, out DiverController diver)) return;
             if ((diver.transform.position - transform.position).sqrMagnitude > maxPickupDistance * maxPickupDistance) return;
             if (diver.Inventory == null || !diver.Inventory.ServerTryAdd(new CarriedItem(itemIndex.Value, value.Value))) return;
+            if (GameSession.Instance != null) GameSession.Instance.ServerMarkCollected(ServerSpawnId);
             PickedUpRpc(transform.position);
             NetworkObject.Despawn(true);
         }

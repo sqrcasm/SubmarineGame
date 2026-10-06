@@ -51,6 +51,8 @@ namespace SubGame.Core
         public List<UpgradeLevel> upgrades = new List<UpgradeLevel>();
         public List<ItemStack> shipStores = new List<ItemStack>();
         public List<ScrapRecord> cargoHold = new List<ScrapRecord>();
+        /// <summary>One-off loot already taken (e.g. the dock stash), by spawn id, so it does not respawn each session.</summary>
+        public List<string> collectedSpawns = new List<string>();
 
         public static ExpeditionState CreateNew(GameConfig config)
         {
@@ -117,6 +119,7 @@ namespace SubGame.Core
             copy.upgrades = new List<UpgradeLevel>(upgrades);
             copy.shipStores = new List<ItemStack>(shipStores);
             copy.cargoHold = new List<ScrapRecord>(cargoHold);
+            copy.collectedSpawns = new List<string>(collectedSpawns ?? new List<string>());
             return copy;
         }
     }

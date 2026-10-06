@@ -91,7 +91,12 @@ namespace SubGame
             if (animator == null) return;
             switch (action)
             {
-                case DiverAction.Jump: animator.SetTrigger(JumpId); break;
+                case DiverAction.Jump:
+                    // The ledge climb fires Jump while swimming, where no transition consumes it; a stale trigger then
+                    // played a phantom jump on landing (CR-29).
+                    if (controller != null && controller.IsSwimming) break;
+                    animator.SetTrigger(JumpId);
+                    break;
                 case DiverAction.Interact: animator.SetTrigger(InteractId); break;
                 case DiverAction.PickUp: animator.SetTrigger(PickUpId); break;
                 case DiverAction.Flinch: animator.SetTrigger(FlinchId); break;
