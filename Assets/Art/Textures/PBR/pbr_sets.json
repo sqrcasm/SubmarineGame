@@ -306,5 +306,33 @@
     "rough_mean": 0.801,
     "metal_mean": 0.005,
     "notes": "rock with growth"
+  },
+  "SubPaintGrey": {
+    "size_m": 1.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'green_metal_rust' by Rob Tuytel, CC0, https://polyhaven.com/a/green_metal_rust",
+    "alpha": false,
+    "albedo_mean": [
+      0.234,
+      0.242,
+      0.239
+    ],
+    "rough_mean": 0.504,
+    "metal_mean": 0.004,
+    "notes": "submarine hull paint, dark steel grey"
+  },
+  "SubPaintOrange": {
+    "size_m": 1.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'green_metal_rust' by Rob Tuytel, CC0, https://polyhaven.com/a/green_metal_rust",
+    "alpha": false,
+    "albedo_mean": [
+      0.498,
+      0.309,
+      0.209
+    ],
+    "rough_mean": 0.503,
+    "metal_mean": 0.004,
+    "notes": "submarine sail and planes, faded international orange"
   }
 }

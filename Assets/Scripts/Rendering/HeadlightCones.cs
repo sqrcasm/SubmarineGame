@@ -4,7 +4,7 @@ namespace SubGame
 {
     /// <summary>
     /// Fake volumetric beams for the submarine's lamps: additive SG_LightShaft cones that follow each light's on/off
-    /// level, grow with fog density (murkier water scatters more) and vanish in air.
+    /// level, grow with the water's extinction (murkier water scatters more) and vanish in air.
     /// </summary>
     public class HeadlightCones : MonoBehaviour
     {
@@ -51,8 +51,9 @@ namespace SubGame
                 if (lights[i] != null && lights[i].enabled) level = Mathf.Max(level, lights[i].intensity / referenceIntensity);
             }
 
-            float fog = Mathf.Clamp(RenderSettings.fogDensity / 0.035f, 0.4f, 2f);
-            float intensity = wet ? baseIntensity * level * fog : 0f;
+            // Murkier water scatters more of the beam toward the eye (the volume pass's extinction, 0.065 /m at 40 m).
+            float scatter = Mathf.Clamp(UnderwaterEnvironment.GreenExtinction / 0.065f, 0.5f, 2f);
+            float intensity = wet ? baseIntensity * level * scatter : 0f;
             bool show = intensity > 0.002f;
             for (int i = 0; i < cones.Length; i++)
             {

@@ -38,6 +38,38 @@ def gauge(mb, center, normal_axis_rot, radius, face_mat=FACE):
     mb.cylinder((0, 0, -0.02), (0, 0, 0.01), radius * 0.88, face_mat, segments=20, m=m)
 
 
+def bolt(mb, c, axis, r=0.012, h=0.012, mat=IRON):
+    """Hex bolt head standing on a surface: centre c, outward axis."""
+    a = tuple(c[i] + axis[i] * h for i in range(3))
+    mb.cylinder(c, a, r, mat, segments=6)
+
+
+def ibeam_x(mb, x0, x1, y_bottom, h, w, tf, tw, mat, z=0.0):
+    """I-beam running along X: bottom flange, web, top flange."""
+    xc, L = (x0 + x1) / 2, x1 - x0
+    mb.box((xc, y_bottom + tf / 2, z), (L, tf, w), mat, bevel=0.004)
+    mb.box((xc, y_bottom + h / 2, z), (L, h - 2 * tf, tw), mat)
+    mb.box((xc, y_bottom + h - tf / 2, z), (L, tf, w), mat, bevel=0.004)
+
+
+def strut(mb, p0, p1, size, mat):
+    """Square-section member between two points (a box oriented along the segment)."""
+    from mathutils import Vector
+    a, b = Vector(p0), Vector(p1)
+    d = b - a
+    length = d.length
+    zaxis = d.normalized()
+    up = Vector((0, 1, 0)) if abs(zaxis.y) < 0.95 else Vector((1, 0, 0))
+    xaxis = up.cross(zaxis).normalized()
+    yaxis = zaxis.cross(xaxis)
+    m = blib.Matrix((
+        (xaxis.x, yaxis.x, zaxis.x, (a.x + b.x) / 2),
+        (xaxis.y, yaxis.y, zaxis.y, (a.y + b.y) / 2),
+        (xaxis.z, yaxis.z, zaxis.z, (a.z + b.z) / 2),
+        (0, 0, 0, 1)))
+    mb.box((0, 0, 0), (size, size, length), mat, bevel=min(0.01, size * 0.1), m=m)
+
+
 def needle(name, center, rot, length):
     """Separate needle object so Unity can rotate it (pivot at the dial center)."""
     mb = MB(name)
@@ -55,30 +87,70 @@ def needle(name, center, rot, length):
 
 @asset
 def SM_Prop_FuelPump():
+    """Pass D3: an industrial diesel dispenser. Plinth with anchor bolts and hazard band, red cabinet with a panelled
+    door, side louvers, a cream mechanical register head (counter-wheel window), the amber globe, a pressure gauge
+    (separate Needle), a hose reel on the left feeding a holstered nozzle, and the supply line with its valve wheel."""
     mb = MB("SM_Prop_FuelPump")
-    mb.box((0, 0.12, 0), (0.95, 0.24, 0.75), IRON, bevel=0.03)
-    mb.box((0, 0.27, 0), (0.8, 0.06, 0.62), BRASS, bevel=0.015)
-    mb.lathe([(0, 0.3), (0.34, 0.3), (0.34, 1.62), (0.3, 1.7), (0, 1.7)], RED, segments=24)
-    for y in (0.36, 1.0, 1.58):
-        mb.lathe([(0.33, y - 0.04), (0.37, y - 0.03), (0.37, y + 0.03), (0.33, y + 0.04)], BRASS, segments=24)
-    mb.lathe([(0, 1.7), (0.16, 1.7), (0.17, 1.78), (0.1, 1.82), (0, 1.82)], BRASS, segments=16)
-    mb.lathe([(0, 1.8), (0.14, 1.82), (0.24, 1.95), (0.24, 2.08), (0.14, 2.2), (0, 2.22)], AMBER, segments=20)   # glass globe
-    mb.lathe([(0, 2.2), (0.06, 2.21), (0.07, 2.26), (0, 2.3)], BRASS, segments=10)
-    gauge(mb, (0, 1.25, 0.33), (0, 0, 0), 0.17)
-    mb.box((0, 0.72, 0.33), (0.3, 0.2, 0.04), CREAM, bevel=0.01)      # price placard
-    # crank on the right side
-    mb.cylinder((0.33, 1.1, 0), (0.48, 1.1, 0), 0.04, BRASS, segments=10)
-    mb.tube([(0.48, 1.1, 0), (0.48, 0.9, 0.0), (0.56, 0.9, 0.0)], 0.022, BRASS, segments=8, bend=0.04)
-    mb.cylinder((0.56, 0.9, 0), (0.66, 0.9, 0), 0.03, WOOD, segments=8)
-    # hose: outlet on the left, sagging loop to a holstered nozzle
-    mb.cylinder((-0.33, 0.95, 0), (-0.45, 0.95, 0), 0.05, BRASS, segments=10)
-    hose = [(-0.45, 0.95, 0), (-0.55, 0.85, 0.02), (-0.6, 0.55, 0.08), (-0.55, 0.32, 0.18), (-0.42, 0.3, 0.3), (-0.36, 0.5, 0.36), (-0.38, 0.85, 0.36)]
-    mb.tube(hose, 0.032, RUB, segments=8, bend=0.08, bend_steps=3)
-    mb.box((-0.38, 0.95, 0.36), (0.1, 0.22, 0.08), BRASS, bevel=0.01)      # nozzle
-    mb.cylinder((-0.38, 1.05, 0.36), (-0.38, 1.05, 0.5), 0.018, BRASS, segments=8)
-    mb.box((-0.38, 0.95, 0.3), (0.16, 0.3, 0.05), IRON, bevel=0.01)        # holster
+    # plinth
+    mb.box((0, 0.06, 0), (0.95, 0.12, 0.75), IRON, bevel=0.025)
+    mb.box((0, 0.06, 0.376), (0.95, 0.09, 0.004), HAZ)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            bolt(mb, (sx * 0.4, 0.12, sz * 0.3), (0, 1, 0), r=0.02, h=0.025)
+    # cabinet
+    mb.box((0, 0.12 + 0.62, 0), (0.78, 1.24, 0.56), RED, bevel=0.035)
+    mb.box((0, 1.37, 0), (0.82, 0.04, 0.6), IRON, bevel=0.01)
+    # panelled front door, hinges and latch
+    zf = 0.28
+    for (cx, cy, sx, sy) in ((0, 1.23, 0.64, 0.05), (0, 0.29, 0.64, 0.05), (-0.295, 0.76, 0.05, 0.89), (0.295, 0.76, 0.05, 0.89)):
+        mb.box((cx, cy, zf + 0.008), (sx, sy, 0.016), RED, bevel=0.006)
+    mb.box((0, 0.76, zf + 0.004), (0.54, 0.89, 0.008), RED)
+    for y in (0.45, 1.07):
+        mb.cylinder((-0.33, y - 0.05, zf + 0.012), (-0.33, y + 0.05, zf + 0.012), 0.014, IRON, segments=8)
+    mb.box((0.25, 0.78, zf + 0.025), (0.04, 0.16, 0.02), IRON, bevel=0.005)
+    mb.tube([(0.25, 0.72, zf + 0.035), (0.25, 0.72, zf + 0.07), (0.25, 0.84, zf + 0.07), (0.25, 0.84, zf + 0.035)], 0.009, IRON, segments=6)
+    # side louvers
+    for sx in (-1, 1):
+        for k in range(8):
+            y = 0.5 + 0.06 * k
+            mb.box((0, 0, 0), (0.012, 0.035, 0.34), IRON, m=trs((sx * 0.396, y, 0), (0, 0, sx * 35)))
+        mb.box((sx * 0.392, 0.71, 0), (0.008, 0.52, 0.4), BLACK)
+    # register head: cream enamel box, dark window with counter wheels behind glass
+    mb.box((0, 1.39 + 0.22, 0), (0.7, 0.44, 0.46), CREAM, bevel=0.03)
+    mb.box((0, 1.62, 0.231), (0.52, 0.26, 0.01), BLACK, bevel=0.004)
+    for row, y in enumerate((1.68, 1.56)):
+        for k in range(5):
+            x = -0.16 + 0.08 * k
+            mb.cylinder((x - 0.03, y, 0.205), (x + 0.03, y, 0.205), 0.04, CREAM, segments=12)
+            mb.box((x, y, 0.246), (0.006, 0.08, 0.002), BLACK)
+    mb.box((0, 1.62, 0.238), (0.5, 0.24, 0.006), GLASS)
+    # globe lamp on a neck
+    mb.lathe([(0, 1.83), (0.12, 1.83), (0.13, 1.88), (0.08, 1.92), (0, 1.92)], IRON, segments=20)
+    mb.lathe([(0, 1.9), (0.14, 1.92), (0.24, 2.05), (0.24, 2.18), (0.14, 2.3), (0, 2.32)], AMBER, segments=24)
+    mb.lathe([(0, 2.3), (0.06, 2.31), (0.07, 2.36), (0, 2.4)], IRON, segments=10)
+    # pressure gauge on the cabinet front, upper right
+    gauge(mb, (0.19, 1.12, zf + 0.02), (0, 0, 0), 0.1)
+    # hose reel on the left side, hose to the holstered nozzle
+    rc = (-0.52, 0.82, 0.0)
+    mb.lathe([(0, -0.12), (0.26, -0.12), (0.26, -0.1), (0.1, -0.1), (0.1, 0.1), (0.26, 0.1), (0.26, 0.12), (0, 0.12)], IRON, segments=24,
+             m=trs(rc, (0, 0, 90)))
+    for k in range(3):
+        mb.torus((rc[0] - 0.06 + 0.06 * k, rc[1], rc[2]), (1, 0, 0), 0.14, 0.032, RUB, seg_major=20, seg_minor=8)
+    for sz in (-1, 1):
+        mb.box((-0.43, 0.52, sz * 0.16), (0.06, 0.6, 0.05), IRON, bevel=0.008)
+    mb.cylinder((-0.39, rc[1], 0), (-0.45, rc[1], 0), 0.04, IRON, segments=10)
+    hose = [(-0.52, 0.68, 0.06), (-0.5, 0.5, 0.2), (-0.42, 0.42, 0.33), (-0.3, 0.55, 0.36), (-0.3, 0.8, 0.34)]
+    mb.tube(hose, 0.032, RUB, segments=10, bend=0.08, bend_steps=3)
+    mb.box((-0.3, 0.9, 0.34), (0.09, 0.2, 0.08), BRASS, bevel=0.012)      # nozzle
+    mb.cylinder((-0.3, 1.0, 0.34), (-0.3, 1.0, 0.48), 0.018, BRASS, segments=8)
+    mb.box((-0.3, 0.88, zf + 0.03), (0.16, 0.3, 0.05), IRON, bevel=0.01)  # holster
+    # supply line from the deck into the cabinet's back, with a valve
+    mb.tube([(0.2, 0.0, -0.36), (0.2, 0.35, -0.36), (0.2, 0.42, -0.28)], 0.045, IRON, segments=10, bend=0.06)
+    mb.cylinder((0.2, 0.18, -0.36), (0.2, 0.22, -0.36), 0.075, IRON, segments=12)
+    mb.cylinder((0.2, 0.3, -0.36), (0.33, 0.3, -0.36), 0.02, IRON, segments=6)
+    mb.torus((0.34, 0.3, -0.36), (1, 0, 0), 0.08, 0.012, RED, seg_major=16, seg_minor=5)
     pump = mb.build()
-    n = needle("Needle", (0, 1.25, 0.36), (0, 0, 0), 0.13)
+    n = needle("Needle", (0.19, 1.12, zf + 0.05), (0, 0, 0), 0.08)
     n.parent = pump
     col = MB("SM_Prop_FuelPump_COL")
     col.box((0, 1.0, 0), (0.8, 2.0, 0.7), IRON)
@@ -272,30 +344,55 @@ def SM_Prop_DockClamp():
 
 @asset
 def SM_Prop_Crane():
-    """Gantry crane spanning 11 m along X, legs at x=0 and x=11, beam at 7 m. Child 'Trolley'/'Hook' animate."""
+    """Gantry crane spanning 11 m along X, legs at x=0 and x=11, beam at 7 m. Child 'Trolley'/'Hook' animate.
+    Pass D3: box-section A-frame legs with bracing, end trucks with wheels, an I-beam girder with stiffeners and hazard
+    plates, an electric hoist trolley and a hook block on twin falls."""
     mb = MB("SM_Prop_Crane")
     span, top = 11.0, 7.0
     for x in (0.0, span):
-        for dz in (-0.9, 0.9):
-            mb.tube([(x, 0, dz), (x, top - 0.2, dz * 0.25)], 0.11, OCHRE, segments=8)
-        mb.box((x, 0.1, 0), (0.8, 0.2, 2.2), IRON, bevel=0.03)
-        mb.box((x, top - 0.1, 0), (0.5, 0.3, 0.7), OCHRE, bevel=0.03)
-        mb.tube([(x, 2.5, -0.65), (x, 2.5, 0.65)], 0.05, OCHRE, segments=6)
-    mb.box((span / 2, top + 0.25, 0), (span + 0.6, 0.5, 0.35), OCHRE, bevel=0.03)
-    mb.box((span / 2, top + 0.25, 0.19), (span, 0.08, 0.02), HAZ)
+        mb.box((x, 0.18, 0), (0.6, 0.36, 2.3), OCHRE, bevel=0.03)          # end truck
+        for sz in (-1, 1):
+            mb.cylinder((x - 0.22, 0.14, sz * 0.85), (x + 0.22, 0.14, sz * 0.85), 0.14, IRON, segments=14)
+            strut(mb, (x, 0.36, sz * 0.9), (x, top - 0.05, sz * 0.22), 0.2, OCHRE)
+            bolt(mb, (x + 0.12, 0.36, sz * 0.9 + 0.1), (0, 1, 0), r=0.018, h=0.02)
+            bolt(mb, (x - 0.12, 0.36, sz * 0.9 - 0.1), (0, 1, 0), r=0.018, h=0.02)
+        for y in (1.6, 3.4, 5.2):
+            f = (y - 0.36) / (top - 0.41)
+            zz = 0.9 + (0.22 - 0.9) * f
+            mb.box((x, y, 0), (0.12, 0.12, 2 * zz), OCHRE, bevel=0.01)
+        for (ya, yb) in ((1.6, 3.4), (3.4, 5.2)):
+            fa, fb = (ya - 0.36) / (top - 0.41), (yb - 0.36) / (top - 0.41)
+            za, zb = 0.9 + (0.22 - 0.9) * fa, 0.9 + (0.22 - 0.9) * fb
+            strut(mb, (x, ya, -za), (x, yb, zb), 0.07, OCHRE)
+        mb.box((x, top + 0.02, 0), (0.55, 0.14, 0.8), OCHRE, bevel=0.02)   # leg cap under the girder
+    ibeam_x(mb, -0.35, span + 0.35, top + 0.09, 0.56, 0.36, 0.035, 0.022, OCHRE)
+    for k in range(12):
+        x = 0.0 + span * k / 11
+        for sz in (-1, 1):
+            mb.box((x, top + 0.37, sz * 0.09), (0.016, 0.48, 0.16), OCHRE)
+    for sz in (-1, 1):
+        mb.box((span / 2, top + 0.37, sz * 0.012), (span - 0.4, 0.32, 0.004), HAZ)
     crane = mb.build()
     tr = MB("Trolley")
-    tr.box((0, -0.15, 0), (0.7, 0.3, 0.6), IRON, bevel=0.03)
-    tr.cylinder((0, -0.3, 0), (0, -0.4, 0), 0.12, BRASS, segments=10)
+    tr.box((0, -0.22, 0), (0.62, 0.3, 0.5), IRON, bevel=0.03)
+    tr.cylinder((-0.32, -0.22, 0.0), (-0.6, -0.22, 0.0), 0.13, OCHRE, segments=14)     # hoist motor
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            tr.cylinder((sx * 0.22, 0.03, sz * 0.2), (sx * 0.22, 0.03, sz * 0.12), 0.06, IRON, segments=10)
+    tr.box((0, -0.4, 0), (0.3, 0.08, 0.3), IRON, bevel=0.01)
     t = tr.build()
-    t.location = blib.u2b((span * 0.35, top, 0))
+    t.location = blib.u2b((span * 0.35, top + 0.09, 0))
     t.parent = crane
     hk = MB("Hook")
-    hk.cylinder((0, 0, 0), (0, -3.0, 0), 0.02, IRON, segments=5, caps=False)
-    hk.box((0, -3.1, 0), (0.22, 0.25, 0.12), OCHRE, bevel=0.02)
-    hk.torus((0, -3.33, 0.0), (0, 0, 1), 0.11, 0.03, IRON, seg_major=14, seg_minor=5)   # hangs from the block (was 1.5 cm below it)
+    for sx in (-1, 1):
+        hk.cylinder((sx * 0.05, 0, 0), (sx * 0.05, -2.9, 0), 0.012, IRON, segments=5, caps=False)
+    hk.box((0, -3.0, 0), (0.26, 0.28, 0.14), OCHRE, bevel=0.02)
+    hk.cylinder((0, -3.0, -0.08), (0, -3.0, 0.08), 0.09, IRON, segments=12)
+    hk.cylinder((0, -3.14, 0), (0, -3.22, 0), 0.035, IRON, segments=8)
+    hk.torus((0, -3.36, 0.0), (0, 0, 1), 0.11, 0.032, IRON, seg_major=16, seg_minor=6)
+    hk.box((0.1, -3.26, 0), (0.03, 0.06, 0.03), IRON)       # safety latch
     h = hk.build()
-    h.location = blib.u2b((0, -0.4, 0))
+    h.location = blib.u2b((0, -0.44, 0))
     h.parent = t
     col = MB("SM_Prop_Crane_COL")
     for x in (0.0, span):
@@ -309,17 +406,48 @@ def SM_Prop_Crane():
 
 @asset
 def SM_Prop_Crate_Wood():
+    """Pass D3: a shipping crate built from planks with gaps, framed battens, diagonal braces, steel corners and a
+    stencilled label plate."""
     mb = MB("SM_Prop_Crate_Wood")
     w, h, d = 1.0, 0.8, 0.8
-    mb.box((0, h / 2, 0), (w - 0.06, h - 0.06, d - 0.06), WOOD)
-    for y in (0.03, h - 0.03):
-        for (cx, cz, sx, sz) in ((0, d / 2 - 0.03, w, 0.07), (0, -d / 2 + 0.03, w, 0.07), (w / 2 - 0.03, 0, 0.07, d), (-w / 2 + 0.03, 0, 0.07, d)):
-            mb.box((cx, y, cz), (sx, 0.07, sz), WOOD, bevel=0.008)
-    for x in (-w / 2 + 0.03, w / 2 - 0.03):
-        for z in (-d / 2 + 0.03, d / 2 - 0.03):
-            mb.box((x, h / 2, z), (0.07, h, 0.07), WOOD, bevel=0.008)
-    mb.box((0, h / 2, d / 2 - 0.02), (w * 1.1, 0.07, 0.03), WOOD, m=trs((0, h / 2, 0), (0, 0, 38)) @ trs((0, -h / 2, 0)))
-    mb.box((0, h * 0.62, d / 2 - 0.01), (0.34, 0.14, 0.01), CREAM)   # stencil label
+    t = 0.022
+    mb.box((0, h / 2, 0), (w - 2 * t - 0.01, h - 2 * t - 0.01, d - 2 * t - 0.01), BLACK)     # dark inside showing between planks
+    planks = 5
+    gap = 0.008
+    for face, (axis, sign) in enumerate((("z", 1), ("z", -1), ("x", 1), ("x", -1))):
+        span = w if axis == "z" else d
+        ph = (h - (planks - 1) * gap) / planks
+        for k in range(planks):
+            y = ph / 2 + k * (ph + gap)
+            if axis == "z":
+                mb.box((0, y, sign * (d / 2 - t / 2)), (span - 0.02, ph, t), WOOD, bevel=0.004)
+            else:
+                mb.box((sign * (w / 2 - t / 2), y, 0), (t, ph, span - 0.02), WOOD, bevel=0.004)
+        # battens round the face and a diagonal brace
+        if axis == "z":
+            zz = sign * (d / 2 + 0.008)
+            for y in (0.04, h - 0.04):
+                mb.box((0, y, zz), (w, 0.07, 0.018), WOOD, bevel=0.005)
+            for x in (-w / 2 + 0.04, w / 2 - 0.04):
+                mb.box((x, h / 2, zz), (0.07, h - 0.15, 0.018), WOOD, bevel=0.005)
+            mb.box((0, h / 2, zz + sign * 0.01), (w * 1.05, 0.065, 0.018), WOOD, m=trs((0, h / 2, 0), (0, 0, sign * 36)) @ trs((0, -h / 2, 0)))
+        else:
+            xx = sign * (w / 2 + 0.008)
+            for y in (0.04, h - 0.04):
+                mb.box((xx, y, 0), (0.018, 0.07, d), WOOD, bevel=0.005)
+            for z in (-d / 2 + 0.04, d / 2 - 0.04):
+                mb.box((xx, h / 2, z), (0.018, h - 0.15, 0.07), WOOD, bevel=0.005)
+    # lid planks
+    for k in range(4):
+        z = -d / 2 + 0.1 + k * (d - 0.2) / 3
+        mb.box((0, h - t / 2, z), (w - 0.02, t, (d - 0.04) / 4 - gap), WOOD, bevel=0.004)
+    # steel corner irons
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            for y in (0.05, h - 0.05):
+                mb.box((sx * (w / 2 + 0.012), y, sz * (d / 2 - 0.05)), (0.006, 0.1, 0.1), IRON)
+                mb.box((sx * (w / 2 - 0.05), y, sz * (d / 2 + 0.012)), (0.1, 0.1, 0.006), IRON)
+    mb.box((0.18, h * 0.58, d / 2 + 0.019), (0.3, 0.13, 0.004), CREAM)   # stencilled label plate
     return [mb.build()]
 
 
@@ -341,12 +469,16 @@ def SM_Prop_Crate_Metal():
 
 @asset
 def SM_Prop_Barrel():
+    """Pass D3: a 55-gallon steel drum: rolled chimes top and bottom, two rolling hoops, a dished lid with two bungs."""
     mb = MB("SM_Prop_Barrel")
-    prof = [(0, 0.0), (0.27, 0.0), (0.3, 0.06), (0.31, 0.45), (0.3, 0.84), (0.27, 0.9), (0, 0.9)]
-    mb.lathe(prof, OCHRE, segments=20)
-    for y in (0.12, 0.45, 0.78):
-        mb.lathe([(0.3, y - 0.025), (0.32, y - 0.02), (0.32, y + 0.02), (0.3, y + 0.025)], IRON, segments=20)
-    mb.cylinder((0.12, 0.9, 0.05), (0.12, 0.93, 0.05), 0.04, BRASS, segments=8)
+    r = 0.29
+    prof = [(0, 0.012), (r - 0.012, 0.012), (r - 0.006, 0.0), (r + 0.004, 0.008), (r + 0.006, 0.03), (r, 0.045),
+            (r, 0.29), (r + 0.016, 0.3), (r + 0.016, 0.31), (r, 0.32), (r, 0.58), (r + 0.016, 0.59), (r + 0.016, 0.6), (r, 0.61),
+            (r, 0.835), (r + 0.006, 0.85), (r + 0.004, 0.872), (r - 0.006, 0.88), (r - 0.012, 0.868), (r - 0.04, 0.862), (0, 0.858)]
+    mb.lathe(prof, OCHRE, segments=36)
+    for (x, z, rr) in ((0.15, 0.05, 0.035), (-0.12, -0.08, 0.02)):
+        mb.cylinder((x, 0.86, z), (x, 0.882, z), rr, IRON, segments=10)
+        mb.cylinder((x, 0.882, z), (x, 0.892, z), rr * 0.6, IRON, segments=6)
     return [mb.build()]
 
 
