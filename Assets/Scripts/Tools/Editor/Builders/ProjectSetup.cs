@@ -132,7 +132,22 @@ namespace SubGame.EditorTools
                 rso.ApplyModifiedPropertiesWithoutUndo();
                 foreach (ScriptableRendererFeature f in renderer.rendererFeatures)
                 {
-                    if (f != null && f.GetType().Name.Contains("ScreenSpaceAmbientOcclusion")) f.SetActive(t.Ssao);
+                    if (f == null || !f.GetType().Name.Contains("ScreenSpaceAmbientOcclusion")) continue;
+                    // Pass D4 (GraphicsResearch 6.2.5): off on Low (lightmaps and the _MAS occlusion carry it); Medium:
+                    // depth source, half resolution, 4 samples, Kawase blur; High: depth-normals, full resolution, 8
+                    // samples, bilateral blur.
+                    bool on = t.Ssao || t.Name == "Medium";
+                    f.SetActive(on);
+                    var fso = new SerializedObject(f);
+                    bool high = t.Name == "High";
+                    fso.FindProperty("m_Settings.Source").intValue = high ? 1 : 0;           // 0 depth, 1 depth-normals
+                    fso.FindProperty("m_Settings.Downsample").boolValue = !high;
+                    fso.FindProperty("m_Settings.Samples").intValue = high ? 1 : 2;          // 0 high (12), 1 medium (8), 2 low (4)
+                    fso.FindProperty("m_Settings.BlurQuality").intValue = high ? 0 : 2;      // 0 high (bilateral), 2 low (Kawase)
+                    fso.FindProperty("m_Settings.Radius").floatValue = 0.3f;
+                    fso.FindProperty("m_Settings.Intensity").floatValue = 0.45f;
+                    fso.FindProperty("m_Settings.Falloff").floatValue = 25f;
+                    fso.ApplyModifiedPropertiesWithoutUndo();
                 }
 
                 EditorUtility.SetDirty(renderer);

@@ -46,9 +46,12 @@ namespace SubGame.EditorTools
             pool.layer = 4;   // Water
             Collider col = pool.GetComponent<Collider>();
             if (col != null) Object.DestroyImmediate(col);
-            MeshFilter mf = pool.GetComponent<MeshFilter>() ?? pool.AddComponent<MeshFilter>();
+            // Explicit null checks: Unity's fake-null components defeat the ?? operator.
+            MeshFilter mf = pool.GetComponent<MeshFilter>();
+            if (mf == null) mf = pool.AddComponent<MeshFilter>();
             mf.sharedMesh = PoolMesh();
-            MeshRenderer r = pool.GetComponent<MeshRenderer>() ?? pool.AddComponent<MeshRenderer>();
+            MeshRenderer r = pool.GetComponent<MeshRenderer>();
+            if (r == null) r = pool.AddComponent<MeshRenderer>();
             r.sharedMaterial = PoolMaterial();
             r.shadowCastingMode = ShadowCastingMode.Off;
             r.receiveShadows = false;
