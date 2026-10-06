@@ -644,6 +644,8 @@ def build_cockpit(parent):
         mb.cylinder((x, 0.05, 8.25), (x - sx * 0.12, 0.05, 8.25), 0.025, BRASS, segments=8)
     mb.tube([(-1.95, 1.4, 7.6), (-1.8, 0.95, 7.9), (-1.65, 0.8, 8.15)], 0.03, BRASS, segments=8, bend=0.2)
     mb.lathe([(0.03, 0), (0.07, 0.08), (0.08, 0.1)], BRASS, segments=10, m=trs((-1.65, 0.8, 8.15), (60, 0, 0)))
+    # Over the seat, out of the pilot's view. Its glare on the console was fixed at the source instead (aged brass,
+    # a lower bloom clamp and a higher interior bloom threshold); moving it forward put the bulb itself in view.
     cage_lamp_ceiling(mb, (0, 2.12, 8.05))
     mb.tube([(-0.5, 2.05, 7.55), (-0.4, 1.9, 8.6), (-0.2, 1.4, 9.25)], 0.04, VERD, segments=8, bend=0.3)
     mb.tube([(0.5, 2.05, 7.55), (0.4, 1.9, 8.6), (0.2, 1.4, 9.25)], 0.04, RED, segments=8, bend=0.3)

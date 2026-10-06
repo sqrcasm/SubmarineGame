@@ -310,7 +310,7 @@ namespace SubGame.EditorTools
             var warm = new Color(1f, 0.84f, 0.64f);
             var interiorLights = new List<Light>
             {
-                Point(root, "Light_Cockpit", 5.5f, 10f, warm),
+                Point(root, "Light_Cockpit", 5.5f, 8f, warm),
                 Point(root, "Light_Crew_A", 5f, 8f, warm),
                 Point(root, "Light_Crew_B", 5f, 8f, warm),
                 Point(root, "Light_Mid", 5.5f, 9f, warm),
@@ -352,6 +352,21 @@ namespace SubGame.EditorTools
             inst.AddComponent<HeadlightCones>().Configure(new[] { headL, headR, search }, beams);
             Transform sonarScreen = BuildUtil.FindDeep(root, "Screen_Sonar");
             if (sonarScreen != null && sonarScreen.GetComponent<Renderer>() != null) sonarScreen.GetComponent<Renderer>().sharedMaterial = FxBuilder.Sonar;
+
+            // Storytelling: a torn page from the last crew's log, left on the chart table. "Int_" so it culls with the
+            // interior.
+            var logPage = BuildUtil.Load<GameObject>("Assets/Art/Props/SM_Notice_LogPage.fbx");
+            if (logPage != null)
+            {
+                var page = (GameObject)PrefabUtility.InstantiatePrefab(logPage);
+                page.name = "Int_LogPage";
+                page.transform.SetParent(root, false);
+                page.transform.localPosition = new Vector3(-1.33f, 0.071f, 5.75f);
+                // Flat on the table, face up, top pointing outboard so it reads from the aisle; slightly askew.
+                page.transform.localRotation = Quaternion.Euler(0f, 101f, 0f) * Quaternion.Euler(-90f, 0f, 0f);
+                BuildUtil.SetLayerRecursive(page, GameLayers.Submarine);
+                foreach (MeshRenderer r in page.GetComponentsInChildren<MeshRenderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
 
             // Interior culling
             var interiorRenderers = new List<Renderer>();

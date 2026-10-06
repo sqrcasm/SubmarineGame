@@ -42,6 +42,10 @@ namespace SubGame
         private float landVelocity;
         private float swimWeight;
         private float seed;
+        private Vector3 blendFromPos;
+        private Quaternion blendFromRot = Quaternion.identity;
+        private float blendT = 1f;
+        private float blendDuration = 0.45f;
 
         public float BaseFov
         {
@@ -68,6 +72,21 @@ namespace SubGame
         public void AddTrauma(float amount) => trauma = Mathf.Clamp01(trauma + amount);
 
         public void Land(float strength) => landVelocity -= 0.6f + 1.4f * strength;
+
+        /// <summary>
+        /// Eases the camera from a world pose it just left to wherever it should now be, so a teleport-style pose change
+        /// (sitting down at or leaving the helm) reads as a short move instead of a cut. Call after the new pose is set.
+        /// The start pose is stored in the parent's space, so it rides along with a moving sub.
+        /// </summary>
+        public void BeginBlend(Vector3 fromWorldPosition, Quaternion fromWorldRotation, float seconds = 0.45f)
+        {
+            Transform parent = transform.parent;
+            if (parent == null) return;
+            blendFromPos = parent.InverseTransformPoint(fromWorldPosition);
+            blendFromRot = Quaternion.Inverse(parent.rotation) * fromWorldRotation;
+            blendDuration = Mathf.Max(0.05f, seconds);
+            blendT = 0f;
+        }
 
         public void Tick(float planarSpeed, bool walking, bool swimming, bool sprinting, float dt)
         {
@@ -103,8 +122,18 @@ namespace SubGame
                 maxShakeAngles.z * shake * Noise(seed + 41f, n));
             Vector3 shakeOffset = new Vector3(Noise(seed + 7f, n), Noise(seed + 29f, n), 0f) * (maxShakeOffset * shake);
 
-            transform.localPosition = new Vector3(lateral, vertical + landOffset, 0f) + swimOffset + shakeOffset;
-            transform.localRotation = Quaternion.Euler(shakeAngles.x, shakeAngles.y, roll + swimRoll + shakeAngles.z);
+            Vector3 localPos = new Vector3(lateral, vertical + landOffset, 0f) + swimOffset + shakeOffset;
+            Quaternion localRot = Quaternion.Euler(shakeAngles.x, shakeAngles.y, roll + swimRoll + shakeAngles.z);
+            if (blendT < 1f)
+            {
+                blendT = Mathf.Min(1f, blendT + dt / blendDuration);
+                float e = blendT * blendT * (3f - 2f * blendT);
+                localPos = Vector3.Lerp(blendFromPos, localPos, e);
+                localRot = Quaternion.Slerp(blendFromRot, localRot, e);
+            }
+
+            transform.localPosition = localPos;
+            transform.localRotation = localRot;
 
             if (cam != null)
             {

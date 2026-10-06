@@ -107,3 +107,50 @@ is not the many-instances case GRD is built for. Pass 2 turns it off on every ti
 
 **Target estimate (Low).** GPU 0.40–0.58 ms here, so roughly 2.4–3.5 ms on a GTX 1650 and 4.4–6.4 ms on Iris Xe. CPU
 main is about 1.05 ms here, roughly 2.1–2.6 ms on a laptop i5. Both are comfortably inside the 12 ms budget.
+
+### Pass 2
+
+Same machine and settings, Pass 2 development build. Changes since Pass 1:
+- The GPU Resident Drawer is off on every tier, and the BRG variants are stripped.
+- The engine-room bulb only casts shadows while the player is aboard.
+- Bloom is clamped.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.08 / 1.35 | 0.94 | 0.39 | 0.50 | 60 | 823 (819 / 0 / 3) | 0 | 143,125 | 157 |
+| Low | Dock (sub + services) | 1.07 / 1.36 | 0.88 | 0.36 | 0.53 | 47 | 550 (546 / 0 / 3) | 0 | 109,242 | 154 |
+| Low | Sub interior (mid deck) | 0.98 / 1.18 | 0.83 | 0.36 | 0.52 | 49 | 434 (430 / 0 / 3) | 0 | 87,942 | 143 |
+| Low | Open water under station | 1.07 / 1.21 | 1.01 | 0.39 | 0.38 | 83 | 931 (926 / 0 / 4) | 0 | 166,273 | 155 |
+| Medium | Hangar overview | 1.09 / 1.42 | 0.90 | 0.40 | 0.55 | 59 | 829 (824 / 0 / 4) | 0 | 149,913 | 157 |
+| Medium | Dock (sub + services) | 1.11 / 1.46 | 0.86 | 0.35 | 0.65 | 45 | 551 (547 / 0 / 3) | 0 | 110,542 | 159 |
+| Medium | Sub interior (mid deck) | 1.05 / 1.33 | 0.82 | 0.35 | 0.66 | 47 | 440 (436 / 0 / 3) | 0 | 95,474 | 152 |
+| Medium | Open water under station | 1.07 / 1.19 | 1.02 | 0.35 | 0.40 | 80 | 930 (925 / 0 / 4) | 0 | 166,609 | 155 |
+| High | Hangar overview | 1.43 / 1.91 | 0.98 | 0.58 | 1.01 | 80 | 1,626 (1,620 / 0 / 5) | 0 | 300,299 | 195 |
+| High | Dock (sub + services) | 1.42 / 1.88 | 0.88 | 0.47 | 1.13 | 62 | 1,084 (1,079 / 0 / 4) | 0 | 218,113 | 194 |
+| High | Sub interior (mid deck) | 1.43 / 1.70 | 0.84 | 0.46 | 1.25 | 61 | 852 (847 / 0 / 4) | 0 | 194,861 | 196 |
+| High | Open water under station | 1.27 / 1.50 | 1.09 | 0.49 | 0.65 | 99 | 1,799 (1,793 / 0 / 5) | 0 | 328,224 | 177 |
+
+- **Variants.** Lit `ForwardLit` is down to 256 fragment variants, about a tenth of the 2,496 baseline.
+- **Allocations** (profiled, dock view, 231 frames): Low 36 B/frame, Medium 34 B/frame.
+  - Unity's `EventSystem.Update` makes 32 B of that every frame.
+  - URP light-cookie setup and UI Toolkit repaint make the rest, a byte or two each.
+  - Project code allocates 0 B/frame.
+- **Budgets on Low, worst view:** 83 SetPass calls (budget 400); 166k triangles (budget 300–500k, open water).
+- **Estimated Low frame on the target laptops:**
+  - GPU: about 0.53 ms here, roughly 3.2 ms on a GTX 1650 and 5.8 ms on Iris Xe.
+  - CPU main: about 1.0 ms here, roughly 2.5 ms on a laptop i5.
+  - Both are well inside 12 ms, with room for the ruin, the monster and multiplayer.
+  - These ratios are estimates. Confirm on real hardware with
+    `SubmarineGame.exe -perfcapture -screen-width 1920 -screen-height 1080 -screen-fullscreen 0`, which writes
+    `perf_results.md` next to the executable.
+
+## Summary across passes (Low tier, worst view)
+
+| | Baseline | Pass 1 | Pass 2 |
+|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 |
+| GPU ms | 0.52 | 0.58 | 0.53 |
+| SetPass | 85 | 84 | 83 |
+| Triangles | 217k | 235k | 166k |
+| Lit fragment variants | 2,496 | 480 | 256 |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 |

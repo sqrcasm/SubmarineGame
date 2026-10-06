@@ -28,6 +28,9 @@ there is no license exposure:
 | UI (UI Toolkit, code + USS) | Hand-written | `Assets/Scripts/UI`, `Assets/UI/SubGame.uss` | Project-owned |
 | Station signage atlas + sign plates | Procedural (Blender 5.2 Python + numpy) | `Art/BlenderSource/scripts/build_signs.py` | Project-owned. The lettering is rasterized from Blender's built-in text font ("Bfont Regular"). Blender 5.2 bundles only Inter and Noto (SIL Open Font License 1.1) and DejaVu Sans Mono (Bitstream Vera / Arev licence), per `Blender 5.2/license/license.md`. All of these allow commercial use, and the OFL does not restrict rendered output. No font file ships with the game. |
 | Seabed terrain + rocks | Procedural (Blender 5.2 Python + numpy) | `Art/BlenderSource/scripts/build_seabed.py` | Project-owned |
+| Gauge dial atlas (8 printed dials) | Procedural (Blender 5.2 Python + numpy) | `Art/BlenderSource/scripts/build_gauges.py` | Project-owned. Lettering from Blender's built-in font, as for the signage row |
+| Notices kit (notices, chalkboard, memorial plaque, log page) and all their text | Procedural (Blender 5.2 Python + numpy); text written for this project | `Art/BlenderSource/scripts/build_notices.py` | Project-owned. Lettering from Blender's built-in font, as for the signage row |
+| Leather texture (remade in Pass 2) | Procedural (numpy) | `Art/BlenderSource/scripts/make_textures.py` | Project-owned |
 
 Engine packages used (Netcode for GameObjects, URP, Shader Graph, Input System, UI Toolkit, Test Framework) are Unity
 packages under the Unity Companion License. UI text uses Unity's default runtime theme font.

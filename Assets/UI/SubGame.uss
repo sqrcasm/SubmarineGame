@@ -295,3 +295,12 @@
 .chip--on { border-color: var(--c-teal); color: var(--c-teal); background-color: var(--c-teal-dim); }
 
 .scroll { flex-shrink: 1; max-height: 520px; }
+
+/* Themed scrollbar: a thin brass rail. The default Unity scroller was a white bar with arrow buttons. */
+.scroll .unity-scroller--vertical { width: 10px; border-width: 0; background-color: rgba(0, 0, 0, 0); }
+.scroll .unity-scroller--vertical > .unity-scroller__slider { margin-top: 0; margin-bottom: 0; }
+.scroll .unity-scroller__low-button,
+.scroll .unity-scroller__high-button { display: none; }
+.scroll .unity-scroller--vertical .unity-base-slider__tracker { background-color: rgba(201, 163, 92, 0.08); border-width: 0; }
+.scroll .unity-scroller--vertical .unity-base-slider__dragger { background-color: var(--c-brass-dim); border-width: 0; border-radius: 0; width: 6px; left: 2px; }
+.scroll .unity-scroller--vertical .unity-base-slider__dragger:hover { background-color: var(--c-brass); }

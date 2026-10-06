@@ -45,6 +45,12 @@ namespace SubGame
             yield return new WaitForSeconds(2.5f);
             yield return Shot("01_Spawn_Hangar");
 
+            // The station's wall: signage over the services, the notices and memorial by the dock.
+            yield return Face(diver, new Vector3(-9.3f, 0.02f, 2.7f), new Vector3(-12f, 1.45f, 2.7f));
+            yield return Shot("01b_Station_Notices");
+            yield return Face(diver, new Vector3(-5.2f, 0.02f, -2.2f), new Vector3(-12f, 2.2f, -5.2f));
+            yield return Shot("01c_Station_Signage");
+
             // Walk up to the fuel pump: the HUD prompt appears.
             StationTerminal pump = FindTerminal(TerminalKind.FuelPump);
             yield return Face(diver, pump.transform.position + pump.transform.forward * 1.4f, pump.transform.position + Vector3.up * 1.2f);
@@ -77,6 +83,20 @@ namespace SubGame
             yield return Shot("06_Helm_Docked");
             // Lets the needle positions in the shot be checked against the real values.
             Debug.Log($"[DemoCapture] helm gauges: depth {sub.Depth:0.0} m, fuel {sub.Fuel01:P0}, hull {sub.Hull01:P0}, speed {sub.ForwardSpeed:0.0} m/s");
+            if (System.Environment.GetCommandLineArgs().Contains("-diaglights"))
+            {
+                // Diagnostic: the same view with single cockpit lights switched off, to find the source of a glare.
+                foreach (string lightName in new[] { "Light_Cockpit", "Light_Instruments" })
+                {
+                    Light l = sub.GetComponentsInChildren<Light>(true).FirstOrDefault(x => x.name == lightName);
+                    if (l == null) continue;
+                    bool was = l.enabled;
+                    l.enabled = false;
+                    yield return new WaitForSeconds(0.3f);
+                    yield return Shot("06_Diag_No" + lightName);
+                    l.enabled = was;
+                }
+            }
 
             sub.RequestUndock();
             // Same as pressing L at the helm: open water is only lit by the sub's own lamps.
@@ -97,6 +117,9 @@ namespace SubGame
             }
 
             yield return Shot("08_Helm_OpenWater");
+            // From outside: the headlight beams in the murk, then the sub over the seabed.
+            yield return ExteriorShot("10_Exterior_Headlights", sub, new Vector3(-12f, 2f, 5f), new Vector3(0f, -1.5f, 20f));
+            yield return ExteriorShot("11_Exterior_Seabed", sub, new Vector3(7f, -1f, -16f), new Vector3(0f, -3f, 8f));
             seat.RequestStandUp();
             yield return new WaitForSeconds(1f);
             yield return Shot("09_Aboard_Underway");
@@ -118,6 +141,37 @@ namespace SubGame
         {
             diver.DebugTeleportWorld(standAt, lookAt);
             yield return new WaitForSeconds(0.8f);
+        }
+
+        /// <summary>A shot from a temporary camera placed relative to the moving sub (the environment follows it).</summary>
+        private IEnumerator ExteriorShot(string name, SubmarineVessel sub, Vector3 local, Vector3 lookAtLocal)
+        {
+            Camera playerCam = DiverController.Local != null ? DiverController.Local.PlayerCamera : null;
+            if (playerCam == null) yield break;
+            GameObject go = Instantiate(playerCam.gameObject);
+            foreach (AudioListener l in go.GetComponentsInChildren<AudioListener>()) Destroy(l);
+            foreach (Light l in go.GetComponentsInChildren<Light>()) Destroy(l);
+            CameraRig rig = go.GetComponent<CameraRig>();
+            if (rig != null) Destroy(rig);
+            go.transform.SetParent(null);
+            Camera cam = go.GetComponent<Camera>();
+            cam.enabled = true;
+            playerCam.enabled = false;
+            Core.IEnvironmentProbe env = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude).OfType<Core.IEnvironmentProbe>().FirstOrDefault();
+            env?.SetViewOverride(cam);
+            float t = 0f;
+            while (t < 1.5f)
+            {
+                Vector3 p = sub.transform.TransformPoint(local);
+                go.transform.SetPositionAndRotation(p, Quaternion.LookRotation(sub.transform.TransformPoint(lookAtLocal) - p));
+                t += Time.deltaTime;
+                yield return null;
+            }
+
+            yield return Shot(name);
+            env?.SetViewOverride(null);
+            playerCam.enabled = true;
+            Destroy(go);
         }
 
         private IEnumerator Shot(string name)

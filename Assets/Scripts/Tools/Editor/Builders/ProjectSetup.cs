@@ -97,13 +97,13 @@ namespace SubGame.EditorTools
             new Tier
             {
                 Name = "Medium", RenderScale = 1f, Upscaler = UpscalingFilterSelection.Auto, Msaa = 1, ShadowDistance = 40f, Cascades = 2,
-                MainShadowRes = 2048, AdditionalShadowRes = 2048, SoftShadows = true, Ssao = false, ResidentDrawer = true,
+                MainShadowRes = 2048, AdditionalShadowRes = 2048, SoftShadows = true, Ssao = false, ResidentDrawer = false,
                 LodBias = 1f, TextureMipLimit = 0, Aniso = 1, SkinWeights = 4, MaxLod = 0,
             },
             new Tier
             {
                 Name = "High", RenderScale = 1f, Upscaler = UpscalingFilterSelection.Auto, Msaa = 2, ShadowDistance = 60f, Cascades = 4,
-                MainShadowRes = 2048, AdditionalShadowRes = 4096, SoftShadows = true, Ssao = true, ResidentDrawer = true,
+                MainShadowRes = 2048, AdditionalShadowRes = 4096, SoftShadows = true, Ssao = true, ResidentDrawer = false,
                 LodBias = 1.5f, TextureMipLimit = 0, Aniso = 2, SkinWeights = 4, MaxLod = 0,
             },
         };
@@ -263,15 +263,16 @@ namespace SubGame.EditorTools
 
         private static void SetupGraphicsSettings()
         {
-            // Default pipeline (used when a quality level has none) -> Medium; keep the BRG variants the GPU Resident
-            // Drawer needs.
+            // Default pipeline (used when a quality level has none) -> Medium. The GPU Resident Drawer is off on every
+            // tier: in the Pass 1 capture it cost more than it saved on this content (+0.2 ms GPU, +0.1 ms CPU and about
+            // 190 B/frame of allocations on Medium). So the BRG (DOTS instancing) variants are stripped again.
             var medium = AssetDatabase.LoadAssetAtPath<RenderPipelineAsset>(RenderingFolder + "/URP_Medium.asset");
             GraphicsSettings.defaultRenderPipeline = medium;
             var gso = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]);
             SerializedProperty brg = gso.FindProperty("m_BrgStripping");
             if (brg != null)
             {
-                brg.intValue = 2;   // Keep All
+                brg.intValue = 0;   // Strip unless Entities Graphics is installed
                 gso.ApplyModifiedPropertiesWithoutUndo();
             }
 

@@ -215,3 +215,40 @@ Critique and evidence: `Docs/Pass_1_Critique.md` (16 issues). Numbers: `Docs/Per
   - A 1 km² seabed with boulders under the station, so open water finally has a floor.
 - **Not changed:** the team's three test scenes are still in Build Settings, and they would ship the CC BY-NC
   Orthoceras model if someone used File > Build. `PlayerBuilder` builds only the station scene.
+
+## 2026-10-05 — Improvement pass 2: atmosphere, lighting, audio, animation, UI, storytelling
+
+Critique and evidence: `Docs/Pass_2_Critique.md` (17 issues). Numbers: `Docs/PerfReport.md` ("Pass 2").
+Screenshots: `Docs/Screenshots/Demo_Pass2`.
+
+- **Lighting.**
+  - The helm had a "sun" on the console that hid the view out. A one-light-at-a-time diagnostic capture traced it to
+    the cockpit lamp's highlight on over-polished brass, inflated by bloom (clamp 30).
+  - Fixed by aging the brass, clamping bloom to 8, raising the interior bloom threshold and dimming the lamp.
+  - Moving the lamp forward was tried and reverted, because the bulb itself came into view.
+- **Atmosphere.**
+  - Bioluminescence had been drawing solid squares: the shader read the glow texture's red channel instead of alpha.
+  - Marine snow now follows whichever camera the environment is evaluated for.
+  - Mid-depth ambient is up about 25%, so silhouettes hold against the fog.
+- **Performance.**
+  - The GPU Resident Drawer is off on every tier, as measured in Pass 1.
+  - The engine-room bulb no longer renders a point shadow map from outside the sub (180–340 shadow casters per frame).
+  - Results: Lit variants 480 → 256; Medium GPU about 30% lower; profiled allocations about 35 B/frame on every tier,
+    all from the EventSystem.
+- **Audio.** The mix is now data-driven. A script measures every clip's short-term loudness, each sound family
+  declares a target, and the builder solves the volumes. That fixed a deny buzzer louder than the hatch, a sonar ping
+  near alarm level, and "distant" threat cues that were neither distant nor directional.
+- **Animation.**
+  - Sitting at or leaving the helm now eases the camera over 0.45 s instead of cutting.
+  - The dock clamps move like hydraulics.
+- **UI.**
+  - At the helm the readout panel moves off the gauges and the funds corner hides.
+  - The funds corner also hides while a terminal is open.
+  - The terminals have a brass scrollbar.
+  - The depth dial reaches 300 m (the foundry is at 260 m).
+- **Materials and story.**
+  - The leather is remade: it no longer looks like stone.
+  - The station gained a voice: the harbourmaster's warning, a MISSING poster for the *Perseverance*, salvage rates,
+    an expedition chalkboard, and a memorial plaque.
+  - A page from the last crew's log lies on the sub's chart table.
+- **Tooling.** The Audio Mixer window now shows the groups. The content builder creates the missing view.

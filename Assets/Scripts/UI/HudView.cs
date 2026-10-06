@@ -31,6 +31,7 @@ namespace SubGame
         private readonly VisualElement hullFill;
         private readonly Label subStatus;
         private readonly VisualElement helmHints;
+        private bool lastSeated;
         private readonly VisualElement nav;
         private readonly Label navName;
         private readonly Label navDistance;
@@ -180,7 +181,9 @@ namespace SubGame
 
             // Money and hands
             bool ready = session != null && session.IsReady;
-            UiBuild.Show(bottomLeft, ready && local != null);
+            // Funds and hands stay out of the way while a terminal shows its own funds, and at the helm, where the
+            // corner sat on top of the speed gauge.
+            UiBuild.Show(bottomLeft, ready && local != null && !modalOpen && !local.IsSeated);
             if (ready)
             {
                 if (session.Money != lastMoney)
@@ -225,6 +228,14 @@ namespace SubGame
 
         private void TickSubPanel(SubmarineVessel sub, bool seated)
         {
+            if (seated != lastSeated)
+            {
+                // At the helm the panel moves to the top-left corner (dome frame), clear of the console's gauges.
+                lastSeated = seated;
+                subPanel.EnableInClassList("hud-br", !seated);
+                subPanel.EnableInClassList("hud-tl", seated);
+            }
+
             int d = Mathf.Max(0, Mathf.RoundToInt(sub.Depth));
             if (d != lastDepth)
             {
