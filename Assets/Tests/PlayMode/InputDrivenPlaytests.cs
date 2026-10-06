@@ -77,6 +77,9 @@ namespace SubGame.Tests
         [UnityTest, Timeout(400000)]
         public IEnumerator Doors_OpenWalkThroughClose_ThroughRealInput() => Run("doors", 240f);
 
+        [UnityTest, Timeout(300000)]
+        public IEnumerator Gamepad_LookWalkPickUpDropPause_ThroughVirtualPad() => Run("pad", 180f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

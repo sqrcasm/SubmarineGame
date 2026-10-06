@@ -707,7 +707,7 @@ namespace SubGame.EditorTools
 
             // Stern deck: salvage drop-off with today's haul (the test scrap spawns around it).
             P("SM_Prop_ScrapPile", new Vector3(-9.0f, 0f, -17.6f), 20f);
-            P("SM_Prop_Crate_Wood", new Vector3(-11f, 0f, -18.6f), 5f);
+            P("SM_Prop_Crate_Wood", new Vector3(-11.35f, 0f, -18.6f), 5f);   // clear of the scrap pile (static scan: 23 cm overlap)
             P("SM_Prop_Crate_Wood", new Vector3(-10.9f, 0f, -15.0f), -12f);   // clear of the scrap pile and the pillar (LV-009)
             P("SM_Prop_Crate_Metal", new Vector3(-6.4f, 0f, -18.8f), 0f);
             P("SM_Prop_Barrel", new Vector3(-5.4f, 0f, -19.1f), 0f);

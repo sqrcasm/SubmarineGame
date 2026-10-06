@@ -1,6 +1,7 @@
-# Animation Review (Pass B2)
+# Animation Review (Pass B2, rescored in Phase C)
 
-The scored review of the player animation after the eighth and last B2 loop. The history is in
+The scored review of the player animation after the eighth and last B2 loop, rescored after passes D and E
+(see [Phase C rescore](#phase-c-rescore)). The history is in
 `AnimationLoopLog.md`; the bar is `AnimationResearch.md`.
 
 **Character.** The HD diver (`Assets/Art/Characters/DiverHD`):
@@ -30,18 +31,54 @@ The same 0–10 scale as the playtest report, made explicit here:
 
 ## Scores
 
-| Category | Before | After | Evidence and reasoning |
-|---|---|---|---|
-| Weight and momentum | 3 | **8** | See [Weight and momentum](#weight-and-momentum). |
-| Foot planting | 2 | **9** | See [Foot planting](#foot-planting). |
-| Transitions | 2 | **8** | See [Transitions](#transitions). |
-| Arcs and follow-through | 3 | **8** | See [Arcs and follow-through](#arcs-and-follow-through). |
-| Pose clarity | 4 | **8** | See [Pose clarity](#pose-clarity). |
-| Hand contact | 2 | **8** | See [Hand contact](#hand-contact). |
-| Consistency | 4 | **8** | See [Consistency](#consistency). |
-| Responsiveness | 6 | **8** | See [Responsiveness](#responsiveness). |
-| Believability | 3 | **8** | See [Believability](#believability). |
-| **Overall** | **3.2** | **8.1** | Every category is at 8 or above. The overall is short of the brief's 8.5; the next section lists what lifts each category to 9. |
+| Category | Before | B2 | Phase C | Evidence and reasoning |
+|---|---|---|---|---|
+| Weight and momentum | 3 | 8 | **9** | See [Weight and momentum](#weight-and-momentum) and [Phase C](#phase-c-rescore). |
+| Foot planting | 2 | 9 | **9** | See [Foot planting](#foot-planting). |
+| Transitions | 2 | 8 | **8** | See [Transitions](#transitions). |
+| Arcs and follow-through | 3 | 8 | **9** | See [Arcs and follow-through](#arcs-and-follow-through) and [Phase C](#phase-c-rescore). |
+| Pose clarity | 4 | 8 | **8** | See [Pose clarity](#pose-clarity). |
+| Hand contact | 2 | 8 | **8** | See [Hand contact](#hand-contact). |
+| Consistency | 4 | 8 | **8** | See [Consistency](#consistency). |
+| Responsiveness | 6 | 8 | **9** | See [Responsiveness](#responsiveness) and [Phase C](#phase-c-rescore). |
+| Believability | 3 | 8 | **9** | See [Believability](#believability) and [Phase C](#phase-c-rescore). |
+| **Overall** | **3.2** | **8.1** | **8.6** | Every category is at 8 or above and the mean is 8.56, above the brief's 8.5. |
+
+## Phase C rescore
+
+What changed after B2 (FixLog 42, 53, 54, 61) and how it was checked:
+
+- **Weight and momentum, 8 → 9.**
+  - The push-off is 3.6 m/s², inside the 2.5–4 m/s² design range; it was 4.5.
+  - The chest pitches into the push-off (up to 6°) and settles back on a stop (4°). It is applied after the animator
+    and IK, so the planted feet don't move.
+  - Breathing deepens and quickens after a sprint, over about 6 s, and eases off over 25 s.
+  - Left: the cadence is still about 5 % above the research's diver band.
+- **Arcs and follow-through, 8 → 9.**
+  - A belt lamp on a damped pendulum (water damping when wet) swings through every start, stop and turn, and
+    settles when the diver stands. The `station` bot checks it: 3–65° while walking, under 8° settled.
+  - With the lean, every speed change now has a visible follow-through.
+  - Left: the air hose and the backpack are skinned rigid.
+- **Responsiveness, 8 → 9.** Measured in the `diver` bot from the W key:
+  - the capsule moves on the next frame (7–11 ms);
+  - the first visible pose change (2 mm at a foot or the chest) comes at 23–26 ms;
+  - the walk blend is past half at about 240 ms;
+  - the editor runs at 165–200 fps.
+- **Believability, 8 → 9.**
+  - Additive breathing (chest, shoulders and neck) follows the helmet audio's breaths, with exertion and fear (a
+    threat cue, or the hull under 35 % aboard) driving rate and depth.
+  - After 10–18 s standing still, the diver looks around (`Idle_Look`) or reads the wrist gauge (`Idle_Gauge`). It
+    alternates between them, and moving off fades either out. Checked in the `diver` bot: `idle_look_*`,
+    `idle_gauge_00`.
+  - Carried scrap sits in both hands (`station` bot: wrists within 7 cm of the grips).
+- **Unchanged at 8:**
+  - Transitions: no dedicated start and stop clips, AN-009 and D-62.
+  - Pose clarity.
+  - Hand contact: the carry is fixed, but the helm grip's palm alignment was reverted (D-53).
+  - Consistency.
+- **Foot planting stays 9.** The gates pass on consecutive runs. About one `diver` run in six records a 2.5 cm first
+  contact when the turn-in-place test begins inside the trot-stop blend (gate 2 cm); D-55 logs it rather than
+  loosening the gate.
 
 ### Weight and momentum
 
@@ -214,11 +251,11 @@ The raw frames stay out of git.
 
 ## Known gaps (carried to Phase C)
 
-| Issue | What is missing | Lifts |
-|---|---|---|
-| AN-004 (rest) | Forward start and stop clips matched to a gentler acceleration (≤ 4 m/s²); a pivot clip for reversing | Transitions, Weight → 9 |
-| B2.3 additive | Breathing at 14/min resting and up to 30/min after a trot, plus fear and sub-sway additives | Believability → 9 |
-| AN-007 (rest) | Carry pose with hand IK on a held item; helm hand rotation aligned to each control | Hand contact → 9 |
-| — | Secondary motion on the air hose and harness | Arcs → 9 |
-| D2 diver polish | Thin light spikes at the forearm and inner elbow when the arms reach forward (skin weights); a few back-of-suit vertices weighted to the upper arms; suit albedo reads cream under strong spot lights; stain blotches read as camouflage up close | Visual quality of the character |
-| Revive, Land | Right foot twist 20% past the avatar's limit for 8 frames in Revive; foot flex 13% past its limit in Land's crouch | Minor: Unity clamps it |
+| Issue | What is missing | Lifts | Phase C |
+|---|---|---|---|
+| AN-004 (rest) | Forward start and stop clips matched to a gentler acceleration (≤ 4 m/s²); a pivot clip for reversing | Transitions, Weight → 9 | Push-off 3.6 m/s² and the inertia lean done (Weight 9); start, stop and pivot clips not authored: AN-009, D-62 |
+| B2.3 additive | Breathing at 14/min resting and up to 30/min after a trot, plus fear and sub-sway additives | Believability → 9 | Breathing with exertion and fear done (FixLog 42), plus idle variations (FixLog 54); the seated sub-sway additive is not built |
+| AN-007 (rest) | Carry pose with hand IK on a held item; helm hand rotation aligned to each control | Hand contact → 9 | Carry done (FixLog 42); the palm-alignment attempt looked worse and was reverted (D-53) |
+| — | Secondary motion on the air hose and harness | Arcs → 9 | A belt lamp on a pendulum (FixLog 53); the hose and harness stay rigid |
+| D2 diver polish | Thin light spikes at the forearm and inner elbow when the arms reach forward (skin weights); a few back-of-suit vertices weighted to the upper arms; suit albedo reads cream under strong spot lights; stain blotches read as camouflage up close | Visual quality of the character | Open |
+| Revive, Land | Right foot twist 20% past the avatar's limit for 8 frames in Revive; foot flex 13% past its limit in Land's crouch | Minor: Unity clamps it | Open (clamped) |

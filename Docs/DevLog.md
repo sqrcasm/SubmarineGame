@@ -252,3 +252,22 @@ Screenshots: `Docs/Screenshots/Demo_Pass2`.
     an expedition chalkboard, and a memorial plaque.
   - A page from the last crew's log lies on the sub's chart table.
 - **Tooling.** The Audio Mixer window now shows the groups. The content builder creates the missing view.
+
+## 2026-10-06 — Playtest critique-and-fix pass (`fix/playtest-pass`)
+
+An unattended critique-and-fix run against the starting scene. Everything is documented under `Docs/Playtest/`:
+
+- **What was found:** `PlaytestReport.md` (playtest bot, static scan, asset audit, animation gates, code review) and
+  `FixPlan.md`.
+- **What was done:** `FixLog.md` (63 rows), the decisions in `DecisionLog.md`, the asset rebuilds in
+  `AssetUpgradeLog.md`, the animation loops in `AnimationLoopLog.md` and `AnimationReview.md`, and the UI work in
+  `UIResearch.md` and `UIRedesign.md`.
+- **Highlights:**
+  - The loop is playable on real input.
+  - The diver was rebuilt with IK, breathing and idle variations.
+  - The UI is diegetic: CRT terminals, and the dashboard as the HUD.
+  - The water has per-channel absorption.
+  - The sub, the station kit, the props and the rocks were rebuilt.
+  - The station now reads from the sea by its lamps.
+- **Performance:** `PerfReport.md` (playtest E4).
+- **Retest:** the Phase C loops and the after-scores are at the top of `PlaytestReport.md`.
