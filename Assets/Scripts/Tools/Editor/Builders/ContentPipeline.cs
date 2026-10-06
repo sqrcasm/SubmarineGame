@@ -22,6 +22,7 @@ namespace SubGame.EditorTools
             UiAssetBuilder.Build();
             LookBuilder.Build();
             FxBuilder.Build();
+            UnderwaterSetup.Build();
             MixerBuilder.Build();
             PrefabBuilder.BuildAll();
             SceneBuilder.Build();

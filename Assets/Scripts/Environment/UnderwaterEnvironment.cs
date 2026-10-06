@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using SubGame.Core;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -21,6 +22,13 @@ namespace SubGame
         public static float WaterLevelAtCamera { get; private set; }
 
         private static readonly int WaterLevelId = Shader.PropertyToID("_SubGameWaterLevel");
+        private static readonly int SigmaId = Shader.PropertyToID("_UW_SigmaT");
+        private static readonly int InscatterId = Shader.PropertyToID("_UW_Inscatter");
+        private static readonly int ParamsId = Shader.PropertyToID("_UW_Params");
+        private static readonly int SkyId = Shader.PropertyToID("_UW_Sky");
+        private static readonly int SkyAboveId = Shader.PropertyToID("_UW_SkyAbove");
+        private static readonly int AirBoxId = Shader.PropertyToID("_UW_AirBox");
+        private static readonly int AirBoxCountId = Shader.PropertyToID("_UW_AirBoxCount");
 
         [SerializeField] private Light sun;
         [SerializeField] private float sunBaseIntensity = 3f;
@@ -30,6 +38,22 @@ namespace SubGame
         [SerializeField] private float fogResponse = 10f;
         [Tooltip("Fog density multiplier inside the sub (the small cabin barely shows it; portholes do).")]
         [SerializeField] private float subInteriorFogScale = 0.6f;
+
+        // Underwater volume pass tuning (WaterTechDecision.md). Code constants, not scene data, so the generated scene
+        // always matches the docs.
+        // Path multiplier: the lamps' light travels out and back, so lit objects lose colour faster than the view ray alone.
+        private const float PathScale = 1.0f;
+        private const float MeniscusWidth = 0.0035f;
+        // In-scatter of the moon pool seen from the hangar (lit from above by the hangar lamps), linear.
+        private static readonly Color PoolInscatter = new Color(0.004f, 0.016f, 0.018f);
+        // Light just under the sea surface, seen through Snell's window (HDR, linear), and the sky in the sea from above.
+        private static readonly Color SurfaceLight = new Color(1.1f, 1.7f, 1.9f);
+        private static readonly Color SkyAbove = new Color(0.35f, 0.42f, 0.46f);
+        // Green-channel extinction (1/m) by depth below the sea surface: 1 % of light is left after 4.6/sigma metres.
+        private static readonly AnimationCurve GreenExtinctionByDepth = new AnimationCurve(
+            new Keyframe(0f, 0.05f), new Keyframe(40f, 0.065f), new Keyframe(100f, 0.09f), new Keyframe(200f, 0.12f));
+
+        private readonly Matrix4x4[] airBoxes = new Matrix4x4[4];
 
         private readonly float[] targetWeights = new float[4];
         private readonly float[] weights = new float[4];
@@ -128,9 +152,15 @@ namespace SubGame
                 targetAmbient = profile.EvaluateAmbient(depth);
             }
 
+            // The water itself is the volume pass now (per-channel absorption along the part of each ray that runs
+            // through water); the in-shader fog only keeps the hangar's air haze.
+            if (!hall) targetDensity = 0f;
+
             float k = initialized ? 1f - Mathf.Exp(-fogResponse * dt) : 1f;
             fogColor = Color.Lerp(fogColor, targetFog, k);
             fogDensity = Mathf.Lerp(fogDensity, targetDensity, k);
+            // Gradient colours are gamma (like RenderSettings.fogColor, which Unity linearises); the pass wants linear.
+            UpdateVolumePass(water, p, level, hall ? PoolInscatter : waterFog.linear, depth);
             ambient = Color.Lerp(ambient, targetAmbient, k);
             RenderSettings.fogColor = fogColor;
             RenderSettings.fogDensity = fogDensity;
@@ -156,6 +186,43 @@ namespace SubGame
             }
 
             initialized = true;
+        }
+
+        /// <summary>
+        /// Globals for SubGame/UnderwaterVolume. Extinction by depth (Jerlov type II water getting murkier with depth): red
+        /// loses 0.22 /m more than green, blue 0.02 /m less (pure-water absorption, Pope and Fry, plus coastal matter that
+        /// greens the water; GraphicsResearch.md 3.2). Air boxes: every pocket above its water level and every sub cabin.
+        /// </summary>
+        private void UpdateVolumePass(WaterWorld water, Vector3 cameraPosition, float levelAtCamera, Color inscatter, float depth)
+        {
+            float green = GreenExtinctionByDepth.Evaluate(depth);
+            // Blue keeps 0.03 /m of the pure-water advantage for the greener coastal teal the band colours are painted in.
+            Shader.SetGlobalVector(SigmaId, new Vector4(green + 0.223f, green, Mathf.Max(0.03f, green - 0.018f), PathScale));
+            Shader.SetGlobalVector(InscatterId, new Vector4(inscatter.r, inscatter.g, inscatter.b, 1f));
+            Shader.SetGlobalVector(ParamsId, new Vector4(water.OceanSurfaceY, 600f, levelAtCamera, MeniscusWidth));
+            Shader.SetGlobalVector(SkyId, new Vector4(SurfaceLight.r, SurfaceLight.g, SurfaceLight.b, 0.035f));
+            Shader.SetGlobalVector(SkyAboveId, new Vector4(SkyAbove.r, SkyAbove.g, SkyAbove.b, 0f));
+
+            int n = 0;
+            IReadOnlyList<AirPocketVolume> pockets = water.Pockets;
+            for (int i = 0; i < pockets.Count && n < airBoxes.Length; i++)
+            {
+                if (pockets[i] == null) continue;
+                Bounds b = pockets[i].AirBounds;
+                airBoxes[n++] = Matrix4x4.TRS(b.center, Quaternion.identity, Vector3.Max(b.size, Vector3.one * 0.001f)).inverse;
+            }
+
+            var subs = SubmarineInterior.All;
+            for (int i = 0; i < subs.Count && n < airBoxes.Length; i++)
+            {
+                if (subs[i] == null) continue;
+                Matrix4x4 m = subs[i].transform.localToWorldMatrix * Matrix4x4.TRS(subs[i].BoundsCenter, Quaternion.identity, subs[i].BoundsSize);
+                airBoxes[n++] = m.inverse;
+            }
+
+            for (int i = n; i < airBoxes.Length; i++) airBoxes[i] = Matrix4x4.zero;
+            Shader.SetGlobalMatrixArray(AirBoxId, airBoxes);
+            Shader.SetGlobalFloat(AirBoxCountId, n);
         }
 
         private static bool InsideAnySub(Vector3 world)

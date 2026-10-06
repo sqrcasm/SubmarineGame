@@ -33,17 +33,29 @@ namespace SubGame.EditorTools
             Shader bio = Find("SubGame/SG_Bioluminescence");
             Shader line = Find("SubGame/SG_WaterlineOverlay");
 
-            Water = LookBuilder.Mat(WaterSurfaces.PoolMaterialPath, water, m =>
+            // The moon pool (pass D1): Gerstner surface over the absorbed scene (SubGame/MoonPoolWater).
+            Shader pool = Find("SubGame/MoonPoolWater");
+            Water = LookBuilder.Mat(WaterSurfaces.PoolMaterialPath, pool != null ? pool : water, m =>
             {
                 m.shaderKeywords = new string[0];
                 m.SetTexture("_NormalA", BuildUtil.Load<Texture>("Assets/Art/Textures/FX/T_FX_WaterRippleA_N.png"));
                 m.SetTexture("_NormalB", BuildUtil.Load<Texture>("Assets/Art/Textures/FX/T_FX_WaterRippleB_N.png"));
-                m.SetColor("_ShallowColor", new Color(0.09f, 0.36f, 0.34f, 1f));
-                m.SetColor("_DeepColor", new Color(0.015f, 0.07f, 0.085f, 1f));
-                m.SetColor("_FoamColor", new Color(0.72f, 0.82f, 0.78f, 0.5f));
-                m.SetVector("_Params", new Vector4(0.2f, 0.35f, 2.4f, 0.4f));
+                m.SetVector("_Detail", new Vector4(0.35f, 0.6f, 0.35f, 30f));
                 m.SetVector("_Scroll", new Vector4(0.035f, 0.02f, -0.025f, 0.03f));
-                m.SetVector("_Optics", new Vector4(0.86f, 4f, 0.92f, 0.4f));
+                // Wavelength (m) and amplitude (m): a slow slosh plus short ripples (WaterTechDecision.md).
+                m.SetVector("_WaveA", new Vector4(1f, 0.15f, 4.0f, 0.03f));
+                m.SetVector("_WaveB", new Vector4(-0.35f, 1f, 2.3f, 0.015f));
+                m.SetVector("_WaveC", new Vector4(0.7f, -0.6f, 1.3f, 0.008f));
+                m.SetVector("_WaveD", new Vector4(-0.8f, -0.45f, 0.7f, 0.004f));
+                m.SetFloat("_Steepness", 0.55f);
+                m.SetVector("_Grid", new Vector4(8f, 28f, 0.6f, 0f));
+                m.SetFloat("_PerceptualRoughness", 0.07f);
+                m.SetColor("_BodyColor", new Color(0.004f, 0.018f, 0.02f, 1f));
+                m.SetColor("_UnderColor", new Color(0.003f, 0.014f, 0.016f, 1f));
+                m.SetColor("_FoamColor", new Color(0.62f, 0.66f, 0.64f, 1f));
+                m.SetVector("_Foam", new Vector4(0.35f, 0.7f, 0f, 0f));
+                m.SetFloat("_GlintClamp", 30f);
+                m.renderQueue = 3000;
             });
             GodRay = LookBuilder.Mat($"{MatFolder}/M_FX_GodRay.mat", shaft, m =>
             {
