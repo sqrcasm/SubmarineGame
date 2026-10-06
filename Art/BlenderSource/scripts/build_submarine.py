@@ -1054,8 +1054,9 @@ def build_engine(parent):
 
 def build_inner_doors(parent):
     def airlock_door(mb):
-        # 1.58 x 2.33: covers the 1.5 x 2.25 opening by 4 cm each side (it was 1.46 wide with 2 cm light gaps: LV-011).
-        mb.box((0, 1.165, 0.0), (0.06, 2.33, 1.58), IRON, bevel=0.015)
+        # 1.54 x 2.33: covers the 1.5 x 2.25 opening by 2 cm each side (it was 1.46 wide with 2 cm light gaps: LV-011),
+        # narrow enough to slide clear of the opening without running 18 cm into bulkhead B2 (pass D3 validator).
+        mb.box((0, 1.165, 0.0), (0.06, 2.33, 1.54), IRON, bevel=0.015)
         mb.box((0.04, 1.12, 0.0), (0.02, 2.0, 1.25), GREEN, bevel=0.01)
         mb.box((0.06, 1.05, -0.55), (0.04, 0.5, 0.05), BRASS, bevel=0.01)
         mb.box((0.04, 0.12, 0.0), (0.02, 0.12, 1.3), HAZ)

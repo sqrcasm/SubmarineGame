@@ -375,7 +375,7 @@ def SM_Prop_Crane():
     crane = mb.build()
     tr = MB("Trolley")
     tr.box((0, -0.22, 0), (0.62, 0.3, 0.5), IRON, bevel=0.03)
-    tr.cylinder((-0.32, -0.22, 0.0), (-0.6, -0.22, 0.0), 0.13, OCHRE, segments=14)     # hoist motor
+    tr.cylinder((-0.29, -0.22, 0.0), (-0.6, -0.22, 0.0), 0.13, OCHRE, segments=14)     # hoist motor, bolted to the frame
     for sx in (-1, 1):
         for sz in (-1, 1):
             tr.cylinder((sx * 0.22, 0.03, sz * 0.2), (sx * 0.22, 0.03, sz * 0.12), 0.06, IRON, segments=10)

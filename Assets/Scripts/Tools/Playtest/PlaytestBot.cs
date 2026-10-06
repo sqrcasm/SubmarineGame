@@ -588,6 +588,15 @@ namespace SubGame.Playtest
             sub.Impacted += OnImpact;
             yield return Shot("helm_00_spawn_view");
 
+            // 0. The pre-dive checklist board at the gangway (PT-008). A new game starts with the nearest ruin plotted
+            // and a full tank, so the first open step is boarding; the board must agree with the session.
+            LaunchChecklist board = LaunchChecklist.Instance;
+            bool course = GameSession.Instance != null && GameSession.Instance.SelectedMap != null;
+            int firstOpen = !course ? 0 : sub.LowFuelForTrip || !sub.HasPower ? 1 : 2;
+            Check(board != null && board.NextStep == firstOpen && board.IsDone(0) == course && !board.IsDone(2) && !board.IsDone(3),
+                $"at spawn the checklist board's next step is step {firstOpen + 1} (course plotted: {course}) " + ChecklistState());
+            yield return ChecklistShot("helm_00b_checklist_board");
+
             // 1. Walk to the gangway, open the outer hatch with E, walk aboard.
             SubDoor hatch = OuterHatch();
             Vector3 hatchPos = hatch.transform.position;
@@ -606,6 +615,8 @@ namespace SubGame.Playtest
 
             yield return WalkTo(new Vector3(-1.4f, 0f, 0.3f), 0.5f, 8f);
             Check(d.CurrentInterior != null, "walking through the open hatch boards the sub (interior proxy)");
+            Check(board != null && board.IsDone(2) && board.NextStep == (firstOpen < 2 ? firstOpen : 3),
+                "boarding lights step 3 (aboard) and moves NEXT on " + ChecklistState());
             Log("after boarding: " + DiverState());
             yield return Shot("helm_03_aboard_airlock");
 
@@ -627,6 +638,7 @@ namespace SubGame.Playtest
             DiverInteractor it = d.GetComponent<DiverInteractor>();
             yield return TrySit("first sit from the walkway");
             Check(d.IsSeated, "E on the seat sits the diver at the helm (from the walkway)");
+            Check(board != null && board.IsDone(3), "taking the helm lights step 4 " + ChecklistState());
             Log("seated: " + DiverState());
             yield return Wait(0.6f);
             yield return Shot("helm_05_seated_docked");
@@ -713,6 +725,8 @@ namespace SubGame.Playtest
             Check(!sub.IsDocked && !sub.IsLaunching, "holding C at the helm releases the clamps and the cradle lowers the sub out");
             Check(impacts == impacts0, $"no impacts while leaving the cradle ({impacts - impacts0})");
             Check(sub.transform.position.y < -7.5f, $"the sub ends the launch clear of the moon pool (y {sub.transform.position.y:0.0})");
+            Check(board != null && board.NextStep == 5 && board.IsDone(0) && board.IsDone(1) && board.IsDone(4),
+                "once the clamps let go, steps 1-5 are done and DIVE CLEAR is next " + ChecklistState());
             yield return Shot("helm_07b_clear_of_pool");
             Log("after undock: " + SubState());
             yield return Wait(2.0f);
@@ -827,6 +841,38 @@ namespace SubGame.Playtest
 
             // 10. Back to the seat, drive back toward the dock and check re-docking.
             Log("final: " + SubState());
+            DockingPort port = DockingPort.FindNearest(sub.transform.position, 1000f);
+            float fromCradle = port != null ? Vector3.Distance(port.DockedPosition, sub.transform.position) : -1f;
+            if (fromCradle > sub.RecoveryArmDistance)
+                Check(board != null && board.NextStep == LaunchChecklist.StepCount, $"{fromCradle:0} m from the cradle the checklist is complete " + ChecklistState());
+            else
+                Log($"checklist: still {fromCradle:0.0} m from the cradle (clear at {sub.RecoveryArmDistance:0}) " + ChecklistState());
+        }
+
+        private static string ChecklistState()
+        {
+            LaunchChecklist b = LaunchChecklist.Instance;
+            if (b == null) return "[no board]";
+            var sb = new System.Text.StringBuilder("[");
+            for (int i = 0; i < LaunchChecklist.StepCount; i++) sb.Append(b.IsDone(i) ? 'X' : '.');
+            return sb.Append(" next ").Append(b.NextStep + 1).Append(']').ToString();
+        }
+
+        /// <summary>Close-up of the checklist board, timed so the blinking NEXT lamp is lit.</summary>
+        private IEnumerator ChecklistShot(string name)
+        {
+            LaunchChecklist board = LaunchChecklist.Instance;
+            if (board == null) yield break;
+            float guard = 0f;
+            while (guard < 2f)
+            {
+                float phase = Mathf.Repeat(Time.time, 1f);
+                if (phase > 0.14f && phase < 0.24f) break;
+                guard += Time.unscaledDeltaTime;
+                yield return null;
+            }
+
+            yield return ThirdPersonShot(name, board.transform, new Vector3(0.12f, 1.52f, 1.05f), new Vector3(0f, 1.42f, 0.06f));
         }
 
         private IEnumerator ControlTest(string label, float seconds, params Key[] keys)
