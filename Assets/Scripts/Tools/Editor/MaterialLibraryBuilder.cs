@@ -152,6 +152,15 @@ namespace SubGame.EditorTools
             // the volume pass leaves about 5 % of green and nothing of red.
             Emissive(lit, "M_Emit_Marker", new Color(1f, 0.82f, 0.62f), 28f, bakedGI: false);
             Jewel(lit, "M_Emit_StrobeLens", new Color(0.62f, 0.68f, 0.72f, 1f));
+            // Lettered enamel placards in the sub (build_placards.py atlas; they were bars standing in for text).
+            Material placards = GetOrCreate("M_Sub_Placards", lit);
+            placards.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture>("Assets/Art/Textures/Props/T_Sub_Placards_BC.png"));
+            placards.SetColor("_BaseColor", Color.white);
+            placards.SetTexture("_MetallicGlossMap", null);
+            placards.SetFloat("_Metallic", 0f);
+            placards.SetFloat("_Smoothness", 0.52f);
+            placards.enableInstancing = true;
+            EditorUtility.SetDirty(placards);
             Material window = GetOrCreate("M_Emit_WindowGlow", lit);
             window.SetColor("_BaseColor", Color.black);
             window.SetFloat("_Smoothness", 0.2f);

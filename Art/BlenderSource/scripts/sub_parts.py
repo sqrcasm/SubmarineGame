@@ -369,15 +369,28 @@ def junction_box(mb, m, w, h, d, body_mat, lid_mat, bolt_mat):
                  bolt_mat)
 
 
-def placard(mb, m, w, h, plate_mat, ink_mat, rng, lines=3, screw_mat=None):
-    """Enamel plate (back on local z = 0) with painted lettering suggested by bars. Text runs from local +X (a viewer
-    in front sees +X on their left), so the bars are left-aligned for the reader."""
-    mb.box((0, 0, 0.0025), (w, h, 0.005), plate_mat, m=m)
+def placard(mb, m, w, h, plate_mat, ink_mat, rng, lines=3, screw_mat=None, label=None):
+    """Enamel plate (back on local z = 0). With a label (a build_placards.PLACARDS key) the face carries that plate's
+    lettered cell of the placard atlas; without one the lettering is suggested by bars. Text runs from local +X (a
+    viewer in front sees +X on their left)."""
     margin = min(0.012, w * 0.1)
+    if label is not None:
+        import build_placards
+        pw, ph = build_placards.PLACARDS[label][:2]
+        assert abs(pw - w) < 1e-6 and abs(ph - h) < 1e-6, (label, w, h)
+        u0, v0, u1, v1 = build_placards.uv_rect(label)
+        mb.box((0, 0, 0.0025), (w, h, 0.005), plate_mat, m=m, faces=("+x", "-x", "+y", "-y", "-z"))
+        mb.poly([(w / 2, -h / 2, 0.005), (w / 2, h / 2, 0.005), (-w / 2, h / 2, 0.005), (-w / 2, -h / 2, 0.005)],
+                build_placards.MATERIAL, normal_u=(0, 0, 1), m=m, uvs=[(u0, v0), (u0, v1), (u1, v1), (u1, v0)])
+    else:
+        mb.box((0, 0, 0.0025), (w, h, 0.005), plate_mat, m=m)
     lh = h * 0.62 / max(1, lines)
     for i in range(lines):
         y = h / 2 - h * 0.2 - (i + 0.5) * lh
+        # The bar widths draw from rng either way, so a label leaves every later random choice in the build unchanged.
         lw = (w - 2 * margin) * (0.95 if i == 0 else rng.uniform(0.45, 0.85))
+        if label is not None:
+            continue
         x0 = w / 2 - margin
         mb.poly([(x0, y - lh * 0.28, 0.0065), (x0 - lw, y - lh * 0.28, 0.0065), (x0 - lw, y + lh * 0.28, 0.0065),
                  (x0, y + lh * 0.28, 0.0065)], ink_mat, normal_u=(0, 0, 1), m=m)
