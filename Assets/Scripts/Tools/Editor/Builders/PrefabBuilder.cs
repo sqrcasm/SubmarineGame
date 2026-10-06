@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using SubGame.Core;
 using Unity.Netcode;
 using Unity.Netcode.Components;
@@ -51,6 +52,7 @@ namespace SubGame.EditorTools
             var model = BuildUtil.Load<GameObject>(DiverImportSetup.ModelPath);
             var controller = BuildUtil.Load<RuntimeAnimatorController>(AnimatorBuilder.ControllerPath);
             var material = BuildUtil.Load<Material>(DiverImportSetup.MaterialPath);
+            var glass = BuildUtil.Load<Material>(DiverImportSetup.GlassMaterialPath);
             var actions = BuildUtil.Load<InputActionAsset>(InputPath);
 
             var root = new GameObject("Player_Diver") { layer = GameLayers.Player };
@@ -96,11 +98,34 @@ namespace SubGame.EditorTools
             animator.runtimeAnimatorController = controller;
             animator.applyRootMotion = false;
             animator.cullingMode = AnimatorCullingMode.CullUpdateTransforms;
+            // HD diver (playtest pass D2/B2): LOD0-2 body meshes plus the first-person arms (owner only).
+            var bodyRenderers = new List<Renderer>();
+            SkinnedMeshRenderer arms = null;
             foreach (SkinnedMeshRenderer smr in body.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
-                smr.sharedMaterial = material;
+                int subs = smr.sharedMesh != null ? smr.sharedMesh.subMeshCount : 1;
+                smr.sharedMaterials = subs > 1 ? new[] { material, glass } : new[] { material };
                 smr.updateWhenOffscreen = false;
                 smr.skinnedMotionVectors = false;
+                if (smr.name.EndsWith("ArmsFP"))
+                {
+                    arms = smr;
+                    smr.enabled = false;
+                }
+                else
+                {
+                    bodyRenderers.Add(smr);
+                }
+            }
+
+            var ik = body.AddComponent<DiverIK>();
+            var lods = body.GetComponent<LODGroup>();
+            if (lods != null)
+            {
+                LOD[] l = lods.GetLODs();
+                float[] heights = { 0.45f, 0.18f, 0.03f };
+                for (int i = 0; i < l.Length && i < heights.Length; i++) l[i].screenRelativeTransitionHeight = heights[i];
+                lods.SetLODs(l);
             }
 
             var pivot = new GameObject("CameraPivot");
@@ -150,6 +175,10 @@ namespace SubGame.EditorTools
             BuildUtil.Set(diver, "interactor", interactor);
             BuildUtil.Set(anim, "animator", animator);
             BuildUtil.Set(anim, "controller", diver);
+            BuildUtil.Set(anim, "ik", ik);
+            BuildUtil.Set(anim, "armsRenderer", arms);
+            BuildUtil.SetArray(anim, "bodyRenderers", bodyRenderers.Cast<Object>().ToArray());
+            BuildUtil.Set(ik, "diverAnimator", anim);
 
             GameObject prefab = PrefabUtility.SaveAsPrefabAsset(root, PlayerPath);
             Object.DestroyImmediate(root);
