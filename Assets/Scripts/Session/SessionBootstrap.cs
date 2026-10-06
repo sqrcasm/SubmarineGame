@@ -38,7 +38,11 @@ namespace SubGame
                     ushort p = transport.ConnectionData.Port;
                     if (port != null) ushort.TryParse(port, out p);
                     // Solo play listens on loopback only (no firewall prompt, no exposed port); co-op hosting is opt-in.
-                    string listen = HasArg(args, "-host") ? "0.0.0.0" : "127.0.0.1";
+                    bool coopHost = HasArg(args, "-host");
+                    string listen = coopHost ? "0.0.0.0" : "127.0.0.1";
+                    // Nobody else connects to a solo session, so its port only has to be free: if another program (or
+                    // another copy of the game) holds the configured one, take the next free one instead of failing.
+                    if (!client && !coopHost && port == null) p = FreeLoopbackPort(p);
                     transport.SetConnectionData(ip ?? transport.ConnectionData.Address, p, client ? null : listen);
                 }
 
@@ -55,6 +59,30 @@ namespace SubGame
                 GameSession session = Instantiate(sessionPrefab);
                 session.NetworkObject.Spawn(true);
             }
+        }
+
+        /// <summary>The first port from `preferred` up that a loopback UDP socket can bind (the preferred one if none of
+        /// the next 16 can).</summary>
+        private static ushort FreeLoopbackPort(ushort preferred)
+        {
+            for (int i = 0; i < 16 && preferred + i <= ushort.MaxValue; i++)
+            {
+                ushort candidate = (ushort)(preferred + i);
+                try
+                {
+                    using (new System.Net.Sockets.UdpClient(new System.Net.IPEndPoint(System.Net.IPAddress.Loopback, candidate)))
+                    {
+                    }
+
+                    if (i > 0) Debug.Log($"[SessionBootstrap] port {preferred} is in use; solo session on {candidate}.");
+                    return candidate;
+                }
+                catch (System.Net.Sockets.SocketException)
+                {
+                }
+            }
+
+            return preferred;
         }
 
         private static bool HasArg(string[] args, string name)

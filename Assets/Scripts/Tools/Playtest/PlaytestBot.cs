@@ -93,6 +93,7 @@ namespace SubGame.Playtest
             if (DiverController.Local == null)
             {
                 Log("FAIL: session never became ready");
+                failures++;     // it used to finish as "0 failed" (Phase C loop 1)
                 Finish();
                 yield break;
             }
@@ -109,6 +110,7 @@ namespace SubGame.Playtest
                 "ui" => UiScenario(),
                 "recovery" => RecoveryScenario(),
                 "diver" => DiverScenario(),
+                "pad" => PadScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -138,6 +140,122 @@ namespace SubGame.Playtest
             yield break;
         }
 
+        // ------------------------------------------------------------------ scenario: pad (virtual gamepad, PT-011)
+
+        private Gamepad pad;
+
+        /// <summary>
+        /// A virtual gamepad fed through the Input System as a real pad's reports would be (PT-011, CR-09, CR-10, CR-27):
+        /// the look rate at full stick (it was about 1,680 deg/s), walking on the stick, prompts switching to pad glyphs
+        /// and back, picking up on X, B not dropping (it is Descend), d-pad down dropping, and Start for the pause plate.
+        /// </summary>
+        private IEnumerator PadScenario()
+        {
+            DiverController d = DiverController.Local;
+            pad = InputSystem.AddDevice<Gamepad>("PlaytestPad");
+            var state = new GamepadState();
+            void Send() => InputSystem.QueueStateEvent(pad, state);
+            IEnumerator Press(GamepadButton b)
+            {
+                state = state.WithButton(b, true);
+                Send();
+                for (int i = 0; i < 3; i++) yield return null;
+                state = state.WithButton(b, false);
+                Send();
+                yield return null;
+                yield return null;
+            }
+
+            DiverInput input = d.GetComponent<DiverInput>();
+            InputAction interact = input != null && input.Actions != null ? input.Actions.FindAction("Player/Interact") : null;
+            yield return Wait(0.5f);
+
+            // Look: full right stick for a second.
+            float turned = 0f, last = d.CameraTransform.eulerAngles.y, t = 0f;
+            state.rightStick = new Vector2(1f, 0f);
+            Send();
+            while (t < 1f)
+            {
+                yield return null;
+                t += Time.deltaTime;
+                float y = d.CameraTransform.eulerAngles.y;
+                turned += Mathf.DeltaAngle(last, y);
+                last = y;
+            }
+
+            state.rightStick = Vector2.zero;
+            Send();
+            float rate = turned / Mathf.Max(t, 1e-3f);
+            Log($"pad look: {rate:0} deg/s at full stick (about 1,680 before FixLog 4)");
+            Check(rate > 80f && rate < 300f, $"full right stick turns the view at a usable rate ({rate:0} deg/s)");
+
+            // Glyphs follow the last device.
+            yield return null;
+            string padGlyph = DeviceGlyphs.For(interact);
+            Check(DeviceGlyphs.UsingGamepad && padGlyph != "E", $"after pad input the prompts show pad glyphs (Interact = {padGlyph})");
+            yield return Tap(Key.W);
+            string keyGlyph = DeviceGlyphs.For(interact);
+            Check(!DeviceGlyphs.UsingGamepad && keyGlyph == "E", $"a key press switches them back (Interact = {keyGlyph})");
+
+            // Walk on the left stick.
+            yield return Wait(0.3f);
+            Vector3 p0 = d.Position;
+            Vector3 heading = d.CameraTransform.forward;
+            InputAction move = input != null && input.Actions != null ? input.Actions.FindAction("Player/Move") : null;
+            state.leftStick = new Vector2(0f, 1f);
+            Send();
+            int frames = 0;
+            float maxDt = 0f;
+            Vector2 seen = Vector2.zero;
+            for (float tw = 0f; tw < 1.2f; tw += Time.deltaTime)
+            {
+                yield return null;
+                frames++;
+                maxDt = Mathf.Max(maxDt, Time.deltaTime);
+                if (move != null) seen = Vector2.Max(seen, move.ReadValue<Vector2>());
+            }
+
+            state.leftStick = Vector2.zero;
+            Send();
+            yield return Wait(0.6f);
+            float moved = Vector3.Distance(d.Position, p0);
+            Log($"pad walk: from {Fmt(p0)} heading {Fmt(heading)} to {Fmt(d.Position)}; Move read {seen} over {frames} frames (max dt {maxDt * 1000f:0} ms)");
+            Check(moved > 0.6f, $"the left stick walks the diver ({moved:0.00} m in 1.2 s)");
+
+            // Scrap on the pad: X picks up, B (Descend) must not drop, d-pad down drops.
+            ScrapPickup scrap = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).OrderBy(s => Vector3.Distance(s.transform.position, d.Position)).FirstOrDefault();
+            if (scrap != null)
+            {
+                Vector3 sp = scrap.transform.position;
+                Vector3 approach = sp + (d.Position - sp).normalized * 1.0f;
+                approach.y = d.Position.y;
+                yield return WalkTo(approach, 0.45f, 45f);
+                yield return LookAtPoint(sp + Vector3.up * 0.1f);
+                int count0 = d.Inventory.Count;
+                yield return Press(GamepadButton.West);
+                yield return Wait(0.8f);
+                Check(d.Inventory.Count == count0 + 1, $"X picks up scrap (hands {count0} -> {d.Inventory.Count})");
+                yield return Press(GamepadButton.East);
+                yield return Wait(0.5f);
+                Check(d.Inventory.Count == count0 + 1, "B does not drop the scrap (it is Descend, for swimming)");
+                yield return Press(GamepadButton.DpadDown);
+                yield return Wait(0.6f);
+                Check(d.Inventory.Count == count0, $"d-pad down drops it (hands {d.Inventory.Count})");
+            }
+            else
+            {
+                Check(false, "scrap pickups exist in the station");
+            }
+
+            // Start toggles the pause plate.
+            yield return Press(GamepadButton.Start);
+            yield return Wait(0.4f);
+            Check(GameUI.Instance != null && GameUI.Instance.ModalOpen, "Start opens the pause plate");
+            yield return Press(GamepadButton.Start);
+            yield return Wait(0.4f);
+            Check(GameUI.Instance != null && !GameUI.Instance.ModalOpen, "Start closes it");
+        }
+
         private void Finish()
         {
             ReleaseAll();
@@ -150,6 +268,7 @@ namespace SubGame.Playtest
             PilotSeat.HelmWarning -= OnHelmWarning;
             if (kb != null) InputSystem.RemoveDevice(kb);
             if (mouse != null) InputSystem.RemoveDevice(mouse);
+            if (pad != null) InputSystem.RemoveDevice(pad);
             if (originalSettings != null) InputSystem.settings = originalSettings;
 #if UNITY_EDITOR
             UnityEditor.ShaderUtil.allowAsyncCompilation = asyncShaders;
@@ -1308,6 +1427,8 @@ namespace SubGame.Playtest
         public static readonly (string name, Vector3 pos, Vector3 look)[] HeroPoses =
         {
             ("01_station_approach_underwater", new Vector3(-34f, -7f, 44f), new Vector3(-2f, -2f, -2f)),
+            // Pass E: the same approach from 30 m, where the marker lamps, lit portholes and flood beams read.
+            ("01b_station_approach_30m", new Vector3(-24f, -3f, 22f), new Vector3(-2f, 2f, -2f)),
             ("02_station_hangar_interior", new Vector3(-10.5f, 5.2f, -17.5f), new Vector3(-1f, 0.5f, 6f)),
             ("03_sub_exterior_docked", new Vector3(6.6f, 2.1f, 12.4f), new Vector3(0f, 1.0f, 0f)),
             ("06_moonpool_surface_from_deck", new Vector3(3.6f, 1.75f, -13.2f), new Vector3(-0.5f, -0.4f, -5f)),
@@ -1404,6 +1525,9 @@ namespace SubGame.Playtest
             {
                 camGo.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look - pos, Vector3.up));
                 yield return Wait(1.2f);
+                // Station views are taken on a strobe flash (one every 2.5 s), as a crew coming home sees it.
+                if (name.StartsWith("01"))
+                    for (float w = 0f; w < 3f && StationBeacon.Flash(Time.time) < 0.6f; w += Time.deltaTime) yield return null;
                 yield return ShotTo(Path.Combine(dir, $"{name}_{tag}.jpg"));
             }
 

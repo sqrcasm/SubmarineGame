@@ -63,7 +63,7 @@ camera goes; LODs keep the frame inside budget.
 
 | Asset | LOD0 | LOD1 | LOD2 | Notes |
 |---|---|---|---|---|
-| Sub exterior | 60–150k | 25–40k | 6–10k | Hero. LOD bias on Low. |
+| Sub exterior | 30–150k | 10–40k | 1.5–10k | Hero. LOD bias on Low. Built at 34k / 11.6k / 1.5k: a smooth hull reads round with 64 segments, so triangles go to the parts that read (D-61). |
 | Sub interior (all zones) | ≤ 90k | — | — | Culled by zone; cockpit ≤ 30k. |
 | Player (HD diver) | ≤ 40k | 15k | 5k | Done in B2 (`AssetUpgradeLog.md`). |
 | Hero station prop (pump, counter, workbench, terminal, board, crane) | 5–25k | 40 % | 15 % | |
@@ -124,6 +124,18 @@ Defined in [`WaterTechDecision.md`](Playtest/WaterTechDecision.md). In short:
   (lamps, phosphor, bioluminescence).
 - **Exposure per space.** The hangar sits about 1.5 stops brighter than the sub interior; open water is graded down
   so the lamps carry the frame. No automatic exposure.
+
+### Exterior and signal lights
+
+- **Red dies first.** The water takes red within about 10 m and leaves green-blue. Lights that must read at range
+  (homing beacons, markers) are white or green-white; red is for alarms seen close, in air.
+- **A structure is drawn by its lamps.** Beyond about 30 m lit plating is gone in this water and only light sources
+  carry. Outline stations with marker lamps along roof edges and deck lines, emission about 28. Light portholes from
+  outside with glow discs that face the sea only.
+- **Homing strobe:** a white double flash every 2.5 s (`StationBeacon`), on a fixed rhythm the crew learns.
+- **Beams:** floodlights and lamps get scattering shafts dimmed by the water between beam and eye (`SG_LightShaft`).
+- **Lamp code** (annunciators, checklist, cradle guide): amber triangle = caution (1 Hz blink when it wants action),
+  green dot = OK, red square = danger (3 Hz). Filament response: warm in about 100 ms, cool in about 300 ms.
 
 ## 8. UI
 
