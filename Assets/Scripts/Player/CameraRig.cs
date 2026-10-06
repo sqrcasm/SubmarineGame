@@ -65,12 +65,37 @@ namespace SubGame
             set => baseFov = value;
         }
 
+        // Terminal focus (playtest pass C): the camera eases onto a world pose (square to a CRT) and back.
+        private Vector3 focusPos;
+        private Quaternion focusRot = Quaternion.identity;
+        private float focusWeight;
+        private float focusTarget;
+        private float focusSpeed = 2.5f;
+
+        public bool IsFocused => focusTarget > 0.5f;
+
+        /// <summary>Ease the camera onto a world pose over the given time (smoothstep), holding it there until
+        /// <see cref="Unfocus"/>; bob and shake fade out while focused.</summary>
+        public void Focus(Vector3 worldPosition, Quaternion worldRotation, float seconds)
+        {
+            focusPos = worldPosition;
+            focusRot = worldRotation;
+            focusTarget = 1f;
+            focusSpeed = 1f / Mathf.Max(0.05f, seconds);
+        }
+
+        public void Unfocus(float seconds)
+        {
+            focusTarget = 0f;
+            focusSpeed = 1f / Mathf.Max(0.05f, seconds);
+        }
+
         private void Awake()
         {
             cam = GetComponent<Camera>();
             seed = Random.value * 100f;
-            BobScale = PlayerPrefs.GetFloat("subgame.comfort.bob", 1f);
-            ShakeScale = PlayerPrefs.GetFloat("subgame.comfort.shake", 1f);
+            BobScale = GameSettings.HeadBob;
+            ShakeScale = GameSettings.CameraShake;
         }
 
         /// <summary>Gait phase from the boots: 0 at a heel strike, 1 at the next; foot -1 left / +1 right.</summary>
@@ -180,11 +205,21 @@ namespace SubGame
                 localRot = Quaternion.Slerp(blendFromRot, localRot, e);
             }
 
+            focusWeight = Mathf.MoveTowards(focusWeight, focusTarget, Time.unscaledDeltaTime * focusSpeed);
+            if (focusWeight > 0f && transform.parent != null)
+            {
+                Transform parent = transform.parent;
+                float e = focusWeight * focusWeight * (3f - 2f * focusWeight);
+                localPos = Vector3.Lerp(localPos, parent.InverseTransformPoint(focusPos), e);
+                localRot = Quaternion.Slerp(localRot, Quaternion.Inverse(parent.rotation) * focusRot, e);
+            }
+
             transform.localPosition = localPos;
             transform.localRotation = localRot;
 
             if (cam != null)
             {
+                baseFov = GameSettings.VerticalFov;
                 float fov = baseFov + (sprinting ? sprintFovBoost : 0f) - swimWeight * 2f;
                 cam.fieldOfView = Mathf.Lerp(cam.fieldOfView, fov, 1f - Mathf.Exp(-6f * dt));
             }

@@ -288,7 +288,8 @@ namespace SubGame
         private Vector2 LookDelta(float dt)
         {
             Vector2 raw = input.Look;
-            return input.LookIsGamepad ? raw * (gamepadLookSpeed * dt) : raw * lookSensitivity;
+            if (GameSettings.InvertY) raw.y = -raw.y;
+            return input.LookIsGamepad ? raw * (gamepadLookSpeed * GameSettings.PadLookSpeed * dt) : raw * (lookSensitivity * GameSettings.LookSensitivity);
         }
 
         private void Look(Vector2 look)

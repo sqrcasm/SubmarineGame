@@ -186,11 +186,32 @@ namespace SubGame.EditorTools
             SetKeyword(face, "_EMISSION", true);
             face.SetTexture("_EmissionMap", dials);
             face.SetColor("_EmissionColor", new Color(0.11f, 0.08f, 0.04f));
-            face.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
+            // BakedEmissive like the bulbs: with None the editor dropped _EMISSION on load (the faces never glowed).
+            // The sub is not lightmapped, so nothing bakes from it.
+            face.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
+            SetKeyword(face, "_EMISSION", true);
             face.enableInstancing = true;
+            EditorUtility.SetDirty(face);
+
+            // Annunciator lenses at the helm (build_annunciators.py atlas, playtest pass C). Dark tinted glass with an
+            // opaque legend; the backlight is the emission map, coloured and switched per lamp by HelmDisplay.
+            Material lamp = GetOrCreate("M_Helm_Annunciator", lit);
+            lamp.SetTexture("_BaseMap", LoadTex("Props/T_Helm_Annunciator_BC"));
+            lamp.SetColor("_BaseColor", Color.white);
+            lamp.SetFloat("_Smoothness", 0.35f);
+            lamp.SetFloat("_Metallic", 0f);
+            SetKeyword(lamp, "_EMISSION", true);
+            lamp.SetTexture("_EmissionMap", LoadTex("Props/T_Helm_Annunciator_E"));
+            // Not quite black, and BakedEmissive: a black emission or GI flags of None made the editor drop _EMISSION
+            // on load, and the per-lamp property blocks then lit nothing.
+            lamp.SetColor("_EmissionColor", new Color(0.002f, 0.002f, 0.002f));
+            lamp.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
+            SetKeyword(lamp, "_EMISSION", true);
+            lamp.enableInstancing = true;
+            EditorUtility.SetDirty(lamp);
 
             AssetDatabase.SaveAssets();
-            return $"materials: {count + 7}";
+            return $"materials: {count + 8}";
         }
 
         private static void Emissive(Shader lit, string name, Color color, float intensity, bool bakedGI = true)

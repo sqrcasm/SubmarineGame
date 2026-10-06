@@ -12,7 +12,7 @@ Hierarchy (Unity names):
     Hatch_Outer, Propeller, BowPlanes, Rudder, Spotlight           (animated parts, pivots on their hinge/axle)
     Interior
       Int_Cockpit, Int_Crew, Int_Mid, Int_Cargo, Int_Engine       (culling zones)
-      Door_AirlockInner, Door_Engine, Needle_*, Lever_*, Switch_Lights, Screen_Sonar
+      Door_AirlockInner, Door_Engine, Needle_*, Lever_*, Switch_Lights, Screen_Sonar, Lamp_* (annunciator lenses)
     InteriorCollision/Col_*_COL                                   (static proxy collision, imported as MeshColliders)
     Anchors (empties): Light_*, Anchor_*, Seat_*
 """
@@ -573,6 +573,34 @@ def lever_obj(name, base, rot, length, knob_mat, parent):
     return mesh_at(name, trs(base, rot), body, parent=parent, weighted=False)
 
 
+# Annunciator lamps beside the dash CRT (playtest pass C, UI-002): lens name -> (atlas cell in T_Helm_Annunciator_BC,
+# panel-local centre). Panel +X is the pilot's left. Caution and OK pair up top (CLAMPED | CLEAR), the danger and
+# caution lamps sit under them beside their gauges (HULL left, FUEL right). HelmDisplay drives each lens' emission.
+ANNUNCIATOR_CELLS = {"Lamp_Clamped": (0, (0.305, 0.095)), "Lamp_Clear": (1, (-0.305, 0.095)),
+                     "Lamp_Hull": (2, (0.305, -0.035)), "Lamp_Fuel": (3, (-0.305, -0.035))}
+LENS_W, LENS_H = 0.09, 0.045
+
+
+def annunciators(mb, panel, parent):
+    for name, (cell, (x, y)) in ANNUNCIATOR_CELLS.items():
+        m = panel @ trs((x, y, 0.0))
+        fw, fh, bar = LENS_W + 0.014, LENS_H + 0.014, 0.007
+        mb.box((0, 0, 0.004), (LENS_W, LENS_H, 0.008), BLACK, m=m)
+        mb.box((0, (fh - bar) / 2, 0.011), (fw, bar, 0.014), BRASS, bevel=0.002, m=m)
+        mb.box((0, -(fh - bar) / 2, 0.011), (fw, bar, 0.014), BRASS, bevel=0.002, m=m)
+        mb.box(((fw - bar) / 2, 0, 0.011), (bar, fh - 2 * bar, 0.014), BRASS, bevel=0.002, m=m)
+        mb.box((-(fw - bar) / 2, 0, 0.011), (bar, fh - 2 * bar, 0.014), BRASS, bevel=0.002, m=m)
+        col, row = cell % 2, cell // 2
+
+        def lens(lb, col=col, row=row):
+            hw, hh = LENS_W / 2, LENS_H / 2
+            pts = [(hw, -hh, 0.0), (-hw, -hh, 0.0), (-hw, hh, 0.0), (hw, hh, 0.0)]
+            # Face along +Z: a viewer in front has +X on their left, so U runs from +X to -X.
+            uvs = [((col + 0.5 - px / LENS_W) / 2, 1.0 - (row + 0.5 - py / LENS_H) / 2) for px, py, _ in pts]
+            lb.poly(pts, "M_Helm_Annunciator", normal_u=(0, 0, 1), uvs=uvs)
+        mesh_at(name, m @ trs((0, 0, 0.0095)), lens, parent=parent, weighted=False)
+
+
 COL = {k: [] for k in ZONES}   # collision boxes per zone: (center, size, rotation)
 
 
@@ -610,7 +638,8 @@ def build_cockpit(parent):
     # Fitted to the desk (playtest PT-002): the old box was 23.5 cm taller than the desk and enclosed the clamp lever,
     # so the interaction ray hit the console instead of the lever.
     col_box("Cockpit", (0, FLOOR + 0.385, cz + 0.12), (2.96, 0.77, 0.5))
-    gauges = {"Depth": -0.78, "Fuel": -0.46, "Hull": 0.46, "Speed": 0.78}
+    # Spread a little (playtest pass C) to make room for the annunciator lamps between the CRT and the inner gauges.
+    gauges = {"Depth": -0.82, "Fuel": -0.5, "Hull": 0.5, "Speed": 0.82}
     from mathutils import Vector
     rot_panel = (-35, 180, 0)
     for name, x in gauges.items():
@@ -623,9 +652,11 @@ def build_cockpit(parent):
         mb.box((bx, by, 0.03), (bw, bh, 0.02), BRASS, m=panel)
 
     def screen(sb):
+        # The dash CRT shows text since playtest pass C: U runs from +X to -X (the pilot has +X on their left).
         sb.poly([(-0.185, -0.145, 0.0), (0.185, -0.145, 0.0), (0.185, 0.145, 0.0), (-0.185, 0.145, 0.0)], TEAL, normal_u=(0, 0, 1),
-                uvs=[(0, 0), (1, 0), (1, 1), (0, 1)])
+                uvs=[(1, 0), (0, 0), (0, 1), (1, 1)])
     mesh_at("Screen_Sonar", panel @ trs((0, 0.03, 0.026)), screen, parent=parent, weighted=False)
+    annunciators(mb, panel, parent)
     # levers on the console flanks (rotate around local X)
     # levers on the console wings beside the instrument panel (they rotate around local X)
     levers = {"Lever_Clamps": (-1.2, RED, 0.26), "Switch_Lights": (1.2, "M_Emit_Amber", 0.14)}

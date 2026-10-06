@@ -1,118 +1,74 @@
-using SubGame.Core;
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
 
 namespace SubGame
 {
     /// <summary>
-    /// In-game HUD: crosshair and interaction prompt, toasts, money and carried scrap, the submarine panel while aboard
-    /// (depth, speed, fuel, hull, helm hints when seated), the course indicator while under way, and the diver's own
-    /// depth while swimming. Updates only what changed; formatted numbers are cached.
+    /// The screen-space layer, cut to the minimum (playtest pass C, UI-002/004/005/006):
+    /// - a reticle dot, the only always-on element (50% idle, 100% when something is in reach);
+    /// - a label-tape tag (device glyph + VERB OBJECT) beside the object in reach, after an 80 ms dwell, one at a time;
+    /// - one subtitle line for crew and device messages (toasts), never while a terminal has the camera;
+    /// - the Assist mirror (off by default): hull, fuel, depth and the current alarm in plain text.
+    /// Depth, speed, fuel, hull, course and funds live on the dashboard, terminals and receipts instead.
     /// </summary>
     public sealed class HudView
     {
-        private const int ToastSlots = 4;
+        private const float Dwell = 0.08f, FadeIn = 0.1f, FadeOut = 0.15f;
 
         private readonly VisualElement root;
-        private readonly VisualElement crosshair;
-        private readonly VisualElement promptRow;
-        private readonly Label promptText;
-        private readonly Label[] toasts = new Label[ToastSlots];
-        private readonly float[] toastUntil = new float[ToastSlots];
-        private readonly VisualElement bottomLeft;
-        private readonly Label money;
-        private readonly Label hands;
-        private readonly VisualElement subPanel;
-        private readonly Label depth;
-        private readonly Label speed;
-        private readonly Label fuelLabel;
-        private readonly Label hullLabel;
-        private readonly VisualElement fuelFill;
-        private readonly VisualElement hullFill;
-        private readonly Label subStatus;
-        private readonly VisualElement helmHints;
-        private bool lastSeated;
-        private readonly VisualElement nav;
-        private readonly Label navName;
-        private readonly Label navDistance;
-        private readonly Label navArrow;
-        private readonly VisualElement diverPanel;
-        private readonly Label diverDepth;
-
-        private readonly CachedText meters = new CachedText(v => v + " m");
-        private readonly CachedText knots = new CachedText(v => (v / 10f).ToString("0.0") + " kn");
-        private readonly CachedText liters = new CachedText(v => "FUEL  " + v + " L");
-        private readonly CachedText hullPct = new CachedText(v => "HULL  " + v + "%");
-        private readonly CachedText handsText = new CachedText(v => "HANDS  " + (v >> 16) + "/" + (v & 0xFFFF));
-        private readonly CachedText moneyText = new CachedText(FormatMoney);
+        private readonly VisualElement reticle;
+        private readonly VisualElement tag;
+        private readonly Label tagKey;
+        private readonly Label tagLabel;
+        private readonly VisualElement subtitle;
+        private readonly Label subtitleText;
+        private readonly VisualElement assist;
+        private readonly Label assistHull, assistFuel, assistDepth, assistState;
+        private readonly VisualElement assistHullKey, assistFuelKey, assistStateKey;
 
         private DiverController cachedLocal;
         private DiverInteractor cachedInteractor;
+        private InputAction interactAction;
         private string lastPrompt;
-        private int lastMoney = int.MinValue;
-        private int lastHands = -1;
-        private int lastDepth = int.MinValue;
-        private int lastSpeed = int.MinValue;
-        private int lastFuel = int.MinValue;
-        private int lastHull = int.MinValue;
-        private int lastNavDistance = int.MinValue;
-        private int lastDiverDepth = int.MinValue;
-        private string lastStatus;
-        private MapDefinition lastNavMap;
+        private string lastTagText;
+        private string lastKey;
+        private float promptSince;
+        private float tagAlpha;
+        private float subtitleUntil;
+        private int lastHull = int.MinValue, lastFuel = int.MinValue, lastDepth = int.MinValue;
+        private string lastState;
+        private InputAction releaseAction;
+        private string lastClampKey;
+        private string clampText;
+        private readonly CachedText pct = new CachedText(v => v.ToString("000") + " %");
+        private readonly CachedText liters = new CachedText(v => v.ToString("000") + " L");
+        private readonly CachedText meters = new CachedText(v => v.ToString("000") + " M");
 
         public HudView(VisualElement parent)
         {
             root = UiBuild.Div(parent, "sg-layer");
             root.pickingMode = PickingMode.Ignore;
 
-            crosshair = UiBuild.Div(root, "hud-crosshair");
-            promptRow = UiBuild.Div(root, "hud-prompt sg-hidden");   // hidden until a prompt exists (Tick only reacts to changes)
-            UiBuild.Text(promptRow, "E", "keycap");
-            promptText = UiBuild.Text(promptRow, string.Empty, "hud-prompt__text");
+            reticle = UiBuild.Div(root, "reticle");
+            tag = UiBuild.Div(root, "tag");
+            tag.pickingMode = PickingMode.Ignore;
+            tagKey = UiBuild.Text(tag, "E", "tag__key");
+            tagLabel = UiBuild.Text(tag, string.Empty, "tag__label");
 
-            VisualElement toastColumn = UiBuild.Div(root, "hud-toasts");
-            for (int i = 0; i < ToastSlots; i++)
-            {
-                toasts[i] = UiBuild.Text(toastColumn, string.Empty, "toast sg-hidden");
-            }
+            subtitle = UiBuild.Div(root, "subtitle sg-hidden");
+            subtitle.pickingMode = PickingMode.Ignore;
+            subtitleText = UiBuild.Text(subtitle, string.Empty, "subtitle__text");
 
-            bottomLeft = UiBuild.Div(root, "hud-corner hud-bl");
-            UiBuild.Text(bottomLeft, "CREW FUNDS", "caption");
-            money = UiBuild.Text(bottomLeft, string.Empty, "readout readout--money");
-            hands = UiBuild.Text(bottomLeft, string.Empty, "hint mt-s");
-
-            subPanel = UiBuild.Div(root, "hud-corner hud-br");
-            VisualElement row = UiBuild.Div(subPanel, "row row--spread");
-            VisualElement depthCol = UiBuild.Div(row);
-            UiBuild.Text(depthCol, "DEPTH", "caption");
-            depth = UiBuild.Text(depthCol, string.Empty, "readout");
-            VisualElement speedCol = UiBuild.Div(row);
-            UiBuild.Text(speedCol, "SPEED", "caption");
-            speed = UiBuild.Text(speedCol, string.Empty, "readout");
-            fuelLabel = UiBuild.Text(subPanel, string.Empty, "caption mt-m");
-            UiBuild.Bar(subPanel, out fuelFill);
-            hullLabel = UiBuild.Text(subPanel, string.Empty, "caption");
-            UiBuild.Bar(subPanel, out hullFill);
-            subStatus = UiBuild.Text(subPanel, string.Empty, "readout readout--small readout--alarm sg-hidden");
-            helmHints = UiBuild.Div(subPanel, "mt-s");
-            Hint(helmHints, "W / S", "throttle");
-            Hint(helmHints, "A / D", "rudder");
-            Hint(helmHints, "R / F", "dive planes");
-            Hint(helmHints, "SPACE / CTRL", "ballast up / down");
-            Hint(helmHints, "L", "headlights      Q  sonar");
-            Hint(helmHints, "C (hold)", "release the clamps");
-            Hint(helmHints, "E", "leave the helm");
-
-            nav = UiBuild.Div(root, "hud-corner hud-tr");
-            UiBuild.Text(nav, "COURSE", "caption");
-            VisualElement navRow = UiBuild.Div(nav, "row");
-            navName = UiBuild.Text(navRow, string.Empty, "readout readout--small");
-            navArrow = UiBuild.Text(navRow, "▲", "nav-arrow");
-            navDistance = UiBuild.Text(nav, string.Empty, "hint");
-
-            diverPanel = UiBuild.Div(root, "hud-corner hud-tl");
-            UiBuild.Text(diverPanel, "DIVER DEPTH", "caption");
-            diverDepth = UiBuild.Text(diverPanel, string.Empty, "readout");
+            assist = UiBuild.Div(root, "assist sg-hidden");
+            assistHullKey = UiBuild.Text(assist, "HULL", "assist__key");
+            assistHull = UiBuild.Text(assist, string.Empty, "assist__value");
+            assistFuelKey = UiBuild.Text(assist, "FUEL", "assist__key");
+            assistFuel = UiBuild.Text(assist, string.Empty, "assist__value");
+            UiBuild.Text(assist, "DEPTH", "assist__key");
+            assistDepth = UiBuild.Text(assist, string.Empty, "assist__value");
+            assistStateKey = UiBuild.Text(assist, "ALARM", "assist__key");
+            assistState = UiBuild.Text(assist, string.Empty, "assist__value assist__value--caution");
 
             Toast.Shown += OnToast;
         }
@@ -122,191 +78,212 @@ namespace SubGame
             Toast.Shown -= OnToast;
         }
 
-        private static void Hint(VisualElement parent, string key, string action)
-        {
-            VisualElement r = UiBuild.Div(parent, "row");
-            UiBuild.Text(r, key, "hint hint-key gap-s");
-            UiBuild.Text(r, action, "hint");
-        }
-
         private void OnToast(string message, float seconds)
         {
-            // Newest at the bottom; shift older ones up, dropping the oldest.
-            for (int i = 0; i < ToastSlots - 1; i++)
-            {
-                toasts[i].text = toasts[i + 1].text;
-                toastUntil[i] = toastUntil[i + 1];
-            }
-
-            toasts[ToastSlots - 1].text = message;
-            toastUntil[ToastSlots - 1] = Time.unscaledTime + seconds;
-            for (int i = 0; i < ToastSlots; i++) UiBuild.Show(toasts[i], toastUntil[i] > Time.unscaledTime);
+            if (string.IsNullOrEmpty(message)) return;
+            subtitleText.text = message;
+            subtitleUntil = Time.unscaledTime + Mathf.Clamp(seconds, 2f, 7f);
         }
 
-        private static string FormatMoney(int value)
+        /// <summary>"Use the fuel pump" becomes "USE FUEL PUMP": label tape carries a verb and an object, no articles.</summary>
+        public static string TagText(string prompt)
         {
-            GameSession session = GameSession.Instance;
-            return session != null ? session.FormatMoney(value) : "$" + value;
+            if (string.IsNullOrEmpty(prompt)) return string.Empty;
+            string s = " " + prompt.Trim() + " ";
+            s = s.Replace(" the ", " ").Replace(" The ", " ").Replace(" a ", " ").Replace(" an ", " ");
+            return s.Trim().ToUpperInvariant();
         }
 
-        public void Tick(bool modalOpen)
+        public void Tick(bool modalOpen, bool terminalFocused)
         {
             float now = Time.unscaledTime;
-            for (int i = 0; i < ToastSlots; i++)
-            {
-                bool visible = toastUntil[i] > now;
-                if (toasts[i].ClassListContains("sg-hidden") == visible) UiBuild.Show(toasts[i], visible);
-                if (visible) toasts[i].style.opacity = Mathf.Clamp01((toastUntil[i] - now) / 0.5f);
-            }
-
+            float dt = Time.unscaledDeltaTime;
             DiverController local = DiverController.Local;
-            GameSession session = GameSession.Instance;
-            bool alive = local != null && !modalOpen;
-            UiBuild.Show(crosshair, alive);
+            bool alive = local != null && !modalOpen && !terminalFocused;
+            UiBuild.Show(reticle, alive);
 
-            // Prompt
             if (local != cachedLocal)
             {
                 cachedLocal = local;
                 cachedInteractor = local != null ? local.GetComponent<DiverInteractor>() : null;
+                interactAction = local != null && local.Controls != null && local.Controls.Actions != null ? local.Controls.Actions.FindAction("Player/Interact") : null;
             }
 
+            // Tag: dwell, then fade in beside the object; fade out when nothing is in reach.
             string prompt = alive && cachedInteractor != null ? cachedInteractor.Prompt : null;
             if (!ReferenceEquals(prompt, lastPrompt))
             {
+                if (prompt == null || lastPrompt == null || TagText(prompt) != lastTagText) promptSince = now;
                 lastPrompt = prompt;
-                if (prompt != null) promptText.text = prompt;
-                UiBuild.Show(promptRow, prompt != null);
-                crosshair.EnableInClassList("hud-crosshair--active", prompt != null);
             }
 
-            // Money and hands
-            bool ready = session != null && session.IsReady;
-            // Funds and hands stay out of the way while a terminal shows its own funds, and at the helm, where the
-            // corner sat on top of the speed gauge.
-            UiBuild.Show(bottomLeft, ready && local != null && !modalOpen && !local.IsSeated);
-            if (ready)
+            bool want = prompt != null && now - promptSince >= Dwell;
+            tagAlpha = Mathf.MoveTowards(tagAlpha, want ? 1f : 0f, dt / (want ? FadeIn : FadeOut));
+            reticle.EnableInClassList("reticle--active", prompt != null);
+            if (want)
             {
-                if (session.Money != lastMoney)
+                string text = TagText(prompt);
+                if (text != lastTagText)
                 {
-                    lastMoney = session.Money;
-                    money.text = moneyText.Get(lastMoney);
+                    lastTagText = text;
+                    tagLabel.text = text;
                 }
 
-                PlayerInventory inv = local != null ? local.Inventory : null;
-                int packed = inv != null ? (inv.Count << 16) | inv.Capacity : 0;
-                if (packed != lastHands)
+                string key = DeviceGlyphs.For(interactAction);
+                if (key != lastKey)
                 {
-                    lastHands = packed;
-                    hands.text = handsText.Get(packed);
-                }
-            }
-
-            // Submarine panel
-            SubmarineVessel sub = SubmarineVessel.Main;
-            bool aboard = local != null && sub != null && local.CurrentInterior != null && local.CurrentInterior == sub.Interior;
-            UiBuild.Show(subPanel, aboard);
-            if (aboard) TickSubPanel(sub, local.IsSeated);
-
-            // Course
-            RuinMarker marker = sub != null && !sub.IsDocked ? RuinMarker.ForSelectedMap() : null;
-            UiBuild.Show(nav, marker != null && local != null && !modalOpen);
-            if (marker != null && local != null) TickNav(marker, local, sub);
-
-            // Diver depth while swimming
-            bool swimming = local != null && local.IsSwimming;
-            UiBuild.Show(diverPanel, swimming);
-            if (swimming && WaterWorld.Instance != null)
-            {
-                int d = Mathf.Max(0, Mathf.RoundToInt(WaterWorld.Instance.DepthAt(local.CameraTransform.position)));
-                if (d != lastDiverDepth)
-                {
-                    lastDiverDepth = d;
-                    diverDepth.text = meters.Get(d);
+                    lastKey = key;
+                    tagKey.text = key;
                 }
             }
+
+            tag.style.opacity = tagAlpha;
+            if (tagAlpha > 0f && local != null) PlaceTag(local);
+
+            bool showSubtitle = subtitleUntil > now && !terminalFocused && !modalOpen;
+            UiBuild.Show(subtitle, showSubtitle);
+            if (showSubtitle) subtitle.style.opacity = Mathf.Clamp01((subtitleUntil - now) / 0.4f);
+
+            TickAssist(local, modalOpen || terminalFocused);
         }
 
-        private void TickSubPanel(SubmarineVessel sub, bool seated)
+        /// <summary>Beside the object: right of its projected bounds, vertically centred on them; flipped left near the
+        /// screen edge; at the reticle when the object fills the view.</summary>
+        private void PlaceTag(DiverController local)
         {
-            if (seated != lastSeated)
+            IPanel panel = root.panel;
+            Camera cam = local.PlayerCamera;
+            Component target = cachedInteractor != null ? cachedInteractor.TargetComponent : null;
+            if (panel == null || cam == null) return;
+            float pw = root.layout.width, ph = root.layout.height;
+            float tw = tag.layout.width, th = tag.layout.height;
+            if (float.IsNaN(pw) || pw <= 0f) return;
+            Vector2 center = new Vector2(pw * 0.5f, ph * 0.5f);
+            float left = center.x + 60f, top = center.y - th * 0.5f;
+            if (target != null && TryBounds(target, out Bounds b))
             {
-                // At the helm the panel moves to the top-left corner (dome frame), clear of the console's gauges.
-                lastSeated = seated;
-                subPanel.EnableInClassList("hud-br", !seated);
-                subPanel.EnableInClassList("hud-tl", seated);
+                float minX = float.MaxValue, maxX = float.MinValue, minY = float.MaxValue, maxY = float.MinValue;
+                int seen = 0;
+                Vector3 camPos = cam.transform.position, camFwd = cam.transform.forward;
+                for (int i = 0; i < 8; i++)
+                {
+                    Vector3 c = new Vector3((i & 1) == 0 ? b.min.x : b.max.x, (i & 2) == 0 ? b.min.y : b.max.y, (i & 4) == 0 ? b.min.z : b.max.z);
+                    if (Vector3.Dot(c - camPos, camFwd) < 0.1f) continue;
+                    Vector2 p = RuntimePanelUtils.CameraTransformWorldToPanel(panel, c, cam);
+                    minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
+                    minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
+                    seen++;
+                }
+
+                if (seen >= 4 && maxX - minX < pw * 0.6f)
+                {
+                    float midY = Mathf.Clamp((minY + maxY) * 0.5f, ph * 0.2f, ph * 0.8f);
+                    left = maxX + 24f;
+                    if (left + tw > pw - 40f) left = minX - 24f - tw;
+                    top = midY - th * 0.5f;
+                }
             }
 
-            int d = Mathf.Max(0, Mathf.RoundToInt(sub.Depth));
-            if (d != lastDepth)
+            tag.style.left = Mathf.Clamp(left, 24f, Mathf.Max(24f, pw - tw - 24f));
+            tag.style.top = Mathf.Clamp(top, 24f, Mathf.Max(24f, ph - th - 24f));
+        }
+
+        private static bool TryBounds(Component target, out Bounds bounds)
+        {
+            bounds = default;
+            bool any = false;
+            foreach (Renderer r in target.GetComponentsInChildren<Renderer>())
             {
-                lastDepth = d;
-                depth.text = meters.Get(d);
+                if (!r.enabled || r is ParticleSystemRenderer) continue;
+                if (!any)
+                {
+                    bounds = r.bounds;
+                    any = true;
+                }
+                else
+                {
+                    bounds.Encapsulate(r.bounds);
+                }
             }
 
-            int s = Mathf.RoundToInt(Mathf.Abs(sub.ForwardSpeed) * 1.944f * 10f);
-            if (s != lastSpeed)
+            if (!any)
             {
-                lastSpeed = s;
-                speed.text = knots.Get(s);
+                Collider c = target.GetComponentInChildren<Collider>();
+                if (c == null) return false;
+                bounds = c.bounds;
+                any = true;
             }
 
-            int f = Mathf.RoundToInt(sub.Fuel);
-            if (f != lastFuel)
+            return any;
+        }
+
+        private void TickAssist(DiverController local, bool hidden)
+        {
+            bool on = GameSettings.AssistHud && local != null && !hidden;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            bool aboard = on && sub != null && local.CurrentInterior != null && local.CurrentInterior == sub.Interior;
+            bool swimming = on && local.IsSwimming;
+            UiBuild.Show(assist, aboard || swimming);
+            if (!aboard && !swimming) return;
+            UiBuild.Show(assistHullKey, aboard);
+            UiBuild.Show(assistHull, aboard);
+            UiBuild.Show(assistFuelKey, aboard);
+            UiBuild.Show(assistFuel, aboard);
+            int depth;
+            if (aboard)
             {
-                lastFuel = f;
-                fuelLabel.text = liters.Get(f);
-                UiBuild.SetFill(fuelFill, sub.Fuel01);
+                int h = Mathf.RoundToInt(sub.Hull01 * 100f);
+                if (h != lastHull)
+                {
+                    lastHull = h;
+                    assistHull.text = pct.Get(h);
+                    assistHull.EnableInClassList("assist__value--danger", h < 25);
+                }
+
+                int f = Mathf.RoundToInt(sub.Fuel);
+                if (f != lastFuel)
+                {
+                    lastFuel = f;
+                    assistFuel.text = liters.Get(f);
+                }
+
+                depth = Mathf.Max(0, Mathf.RoundToInt(sub.Depth));
+            }
+            else
+            {
+                depth = WaterWorld.Instance != null ? Mathf.Max(0, Mathf.RoundToInt(WaterWorld.Instance.DepthAt(local.CameraTransform.position))) : 0;
             }
 
-            int h = Mathf.RoundToInt(sub.Hull01 * 100f);
-            if (h != lastHull)
+            if (depth != lastDepth)
             {
-                lastHull = h;
-                hullLabel.text = hullPct.Get(h);
-                UiBuild.SetFill(hullFill, sub.Hull01);
+                lastDepth = depth;
+                assistDepth.text = meters.Get(depth);
             }
 
-            string status = !sub.HasPower ? "NO FUEL: ENGINES DEAD"
+            if (aboard && releaseAction == null && local.Controls != null && local.Controls.Actions != null)
+                releaseAction = local.Controls.Actions.FindAction("Submarine/ReleaseClamps");
+            string clampKey = aboard && sub.IsDocked ? DeviceGlyphs.For(releaseAction) : null;
+            if (clampKey != lastClampKey)
+            {
+                lastClampKey = clampKey;
+                clampText = clampKey != null ? "CLAMPED  HOLD " + clampKey : null;
+            }
+
+            string state = !aboard ? null
+                : !sub.HasPower ? "NO FUEL"
                 : sub.Hull01 < 0.25f ? "HULL CRITICAL"
                 : sub.IsReleasePending ? "SEALING HATCH"
-                : sub.IsLaunching ? "LOWERING FROM THE CRADLE"
-                : sub.IsDocked && seated ? "CLAMPED: HOLD C TO RELEASE"
-                : sub.InRecoveryWindow ? "IN THE CRADLE WINDOW: HOLD STILL"
+                : sub.IsLaunching ? "LOWERING"
+                : sub.IsDocked ? clampText
+                : sub.InRecoveryWindow ? "CRADLE: HOLD STILL"
                 : null;
-            if (!ReferenceEquals(status, lastStatus))
+            if (!ReferenceEquals(state, lastState))
             {
-                lastStatus = status;
-                if (status != null) subStatus.text = status;
-                UiBuild.Show(subStatus, status != null);
+                lastState = state;
+                assistState.text = state ?? string.Empty;
+                UiBuild.Show(assistStateKey, state != null);
+                UiBuild.Show(assistState, state != null);
             }
-
-            UiBuild.Show(helmHints, seated);
-        }
-
-        private void TickNav(RuinMarker marker, DiverController local, SubmarineVessel sub)
-        {
-            if (marker.Map != lastNavMap)
-            {
-                lastNavMap = marker.Map;
-                navName.text = marker.Map != null ? marker.Map.DisplayName.ToUpperInvariant() : "RUIN";
-            }
-
-            Vector3 from = sub.transform.position;
-            Vector3 to = marker.transform.position;
-            int dist = Mathf.RoundToInt(Vector3.Distance(from, to));
-            if (dist != lastNavDistance)
-            {
-                lastNavDistance = dist;
-                navDistance.text = meters.Get(dist);
-            }
-
-            Vector3 fwd = local.CameraTransform.forward;
-            Vector3 dir = to - local.CameraTransform.position;
-            fwd.y = 0f;
-            dir.y = 0f;
-            float angle = Vector3.SignedAngle(fwd, dir, Vector3.up);
-            navArrow.style.rotate = new Rotate(new Angle(angle, AngleUnit.Degree));
         }
     }
 }

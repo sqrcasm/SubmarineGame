@@ -101,7 +101,7 @@ namespace SubGame
             AudioClip clip = e.clips.Length == 1 ? e.clips[0] : e.clips[UnityEngine.Random.Range(0, e.clips.Length)];
             src.transform.position = position;
             src.clip = clip;
-            src.volume = e.volume * volume;
+            src.volume = e.volume * volume * (ui ? GameSettings.InterfaceVolume : GameSettings.EffectsVolume);
             src.pitch = UnityEngine.Random.Range(e.pitch.x, e.pitch.y);
             src.spatialBlend = ui ? 0f : e.spatialBlend;
             src.minDistance = e.minDistance;

@@ -351,7 +351,8 @@ namespace SubGame.EditorTools
                 Point(root, "Light_Airlock", 4f, 6f, new Color(0.85f, 0.9f, 1f)),
                 Point(root, "Light_Cargo_A", 5.5f, 8f, warm),
                 Point(root, "Light_Cargo_B", 5.5f, 8f, warm),
-                Point(root, "Light_Instruments", 1.8f, 1.5f, new Color(0.6f, 1f, 0.85f)),
+                // The dash CRT's glow on the console: amber phosphor since playtest pass C (it was the teal placeholder sonar).
+                Point(root, "Light_Instruments", 1.8f, 1.5f, new Color(1f, 0.74f, 0.45f)),
             };
             Light flicker = Point(root, "Light_Engine", 5.5f, 9f, warm);
             flicker.shadows = LightShadows.Hard;
@@ -384,8 +385,12 @@ namespace SubGame.EditorTools
             };
             foreach (MeshRenderer b in beams) b.gameObject.layer = GameLayers.Submarine;
             inst.AddComponent<HeadlightCones>().Configure(new[] { headL, headR, search }, beams);
+            // The dash CRT (playtest pass C): a 28 x 9 Company text screen that also draws the sonar scope. The CRT
+            // material asset shows in the editor; at runtime CrtDisplay swaps in its own instance.
             Transform sonarScreen = BuildUtil.FindDeep(root, "Screen_Sonar");
-            if (sonarScreen != null && sonarScreen.GetComponent<Renderer>() != null) sonarScreen.GetComponent<Renderer>().sharedMaterial = FxBuilder.Sonar;
+            Material crtMaterial = AssetDatabase.LoadAssetAtPath<Material>(UiAssetBuilder.CrtMaterialPath);
+            if (sonarScreen != null && sonarScreen.GetComponent<Renderer>() != null)
+                sonarScreen.GetComponent<Renderer>().sharedMaterial = crtMaterial != null ? crtMaterial : FxBuilder.Sonar;
 
             // Storytelling: a torn page from the last crew's log, left on the chart table. "Int_" so it culls with the
             // interior.
@@ -407,7 +412,8 @@ namespace SubGame.EditorTools
             foreach (Transform child in root)
             {
                 string n = child.name;
-                if (n.StartsWith("Int_") || n.StartsWith("Door_") || n.StartsWith("Needle_") || n.StartsWith("Lever_") || n == "Switch_Lights" || n == "Screen_Sonar")
+                if (n.StartsWith("Int_") || n.StartsWith("Door_") || n.StartsWith("Needle_") || n.StartsWith("Lever_") || n.StartsWith("Lamp_")
+                    || n == "Switch_Lights" || n == "Screen_Sonar")
                     interiorRenderers.AddRange(child.GetComponentsInChildren<Renderer>(true));
             }
 
@@ -421,6 +427,24 @@ namespace SubGame.EditorTools
             SetGauge(instruments, "speed", BuildUtil.FindDeep(root, "Needle_Speed"));
             Transform sonar = BuildUtil.FindDeep(root, "Screen_Sonar");
             if (sonar != null) BuildUtil.Set(instruments, "sonarScreen", sonar.GetComponent<Renderer>());
+
+            // The dashboard as the HUD: dash CRT pages and scope, annunciator lamps (HelmDisplay).
+            var helm = inst.AddComponent<HelmDisplay>();
+            CrtDisplay dashCrt = null;
+            if (sonar != null)
+            {
+                dashCrt = sonar.gameObject.AddComponent<CrtDisplay>();
+                dashCrt.Configure(sonar.GetComponent<Renderer>(), new Vector2Int(1024, 800), 28, 9);
+            }
+
+            Renderer LampRenderer(string name)
+            {
+                Transform t = BuildUtil.FindDeep(root, name);
+                if (t == null) Debug.LogWarning($"[AGENT] sub: {name} missing (re-export SM_Sub_Explorer)");
+                return t != null ? t.GetComponent<Renderer>() : null;
+            }
+
+            helm.Configure(dashCrt, LampRenderer("Lamp_Clamped"), LampRenderer("Lamp_Clear"), LampRenderer("Lamp_Hull"), LampRenderer("Lamp_Fuel"));
 
             // Audio loops
             Transform engineAnchor = BuildUtil.Require(root, "Anchor_EngineAudio");
@@ -608,7 +632,7 @@ namespace SubGame.EditorTools
             panel.scaleMode = PanelScaleMode.ScaleWithScreenSize;
             panel.referenceResolution = new Vector2Int(1920, 1080);
             panel.screenMatchMode = PanelScreenMatchMode.MatchWidthOrHeight;
-            panel.match = 0.5f;
+            panel.match = 1f;   // scale with screen height (pass C, UI-003): text keeps its size relative to the view
             panel.sortingOrder = 10;
             EditorUtility.SetDirty(panel);
         }

@@ -68,6 +68,7 @@ namespace SubGame.Playtest
             LogPath = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Logs", "playtest_" + scenario + ".log");
             Application.logMessageReceived += OnLog;
             Toast.Shown += OnToast;
+            PilotSeat.HelmWarning += OnHelmWarning;
 
             // Route all device input to the game even though the Game view does not have keyboard focus.
             originalSettings = InputSystem.settings;
@@ -145,6 +146,7 @@ namespace SubGame.Playtest
             Flush();
             Application.logMessageReceived -= OnLog;
             Toast.Shown -= OnToast;
+            PilotSeat.HelmWarning -= OnHelmWarning;
             if (kb != null) InputSystem.RemoveDevice(kb);
             if (mouse != null) InputSystem.RemoveDevice(mouse);
             if (originalSettings != null) InputSystem.settings = originalSettings;
@@ -172,6 +174,13 @@ namespace SubGame.Playtest
         {
             toasts.Add(message);
             Log("TOAST: " + message);
+        }
+
+        /// <summary>Helm warnings print on the dash CRT (pass C) instead of the subtitle line; the checks read both.</summary>
+        private void OnHelmWarning(string message)
+        {
+            toasts.Add(message);
+            Log("DASH: " + message);
         }
 
         // ------------------------------------------------------------------ logging / checks
@@ -285,11 +294,13 @@ namespace SubGame.Playtest
 
         private static IEnumerator Wait(float seconds)
         {
+            // Game time, as the measurements expect (deltaTime is capped on a hitch frame, so a capture stall doesn't
+            // shorten a settle wait); real time only while the pause menu stops the world (Time.timeScale = 0).
             float t = 0f;
             while (t < seconds)
             {
                 yield return null;
-                t += Time.deltaTime;
+                t += Time.timeScale > 0f ? Time.deltaTime : Time.unscaledDeltaTime;
             }
         }
 
@@ -389,6 +400,31 @@ namespace SubGame.Playtest
 
         /// <summary>A co-op partner's view of the local diver (full body, hand IK) from a camera placed in an anchor's
         /// local space; the first-person view is restored afterwards.</summary>
+        /// <summary>From the seat, look down at the dash CRT and its lamps, shoot, and look ahead again.</summary>
+        private IEnumerator DashShot(string name, Transform seatTransform)
+        {
+            DiverController d = DiverController.Local;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            Transform screen = sub != null ? FindDeep(sub.transform, "Screen_Sonar") : null;
+            if (d == null || screen == null) yield break;
+            yield return LookAtPoint(screen.position + sub.transform.up * 0.05f);
+            yield return Wait(0.4f);
+            yield return Shot(name);
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+        }
+
+        private static Transform FindDeep(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            foreach (Transform c in t)
+            {
+                Transform r = FindDeep(c, name);
+                if (r != null) return r;
+            }
+
+            return null;
+        }
+
         private IEnumerator ThirdPersonShot(string name, Transform anchor, Vector3 localCam, Vector3 localLook)
         {
             DiverController d = DiverController.Local;
@@ -612,6 +648,14 @@ namespace SubGame.Playtest
             Log("after W x2.5s while docked: " + SubState());
             bool told = toasts.Skip(toasts0).Any(t => t.IndexOf("CLAMP", StringComparison.OrdinalIgnoreCase) >= 0);
             Check(told, "W while clamped tells the pilot how to release (toasts: " + string.Join(" | ", toasts.Skip(toasts0)) + ")");
+            HelmDisplay dash = sub.GetComponent<HelmDisplay>();
+            string dashText = dash != null ? dash.PageText : string.Empty;
+            Log("dash CRT:\n" + dashText);
+            Check(dashText.IndexOf("CLAMP", StringComparison.Ordinal) >= 0 && dashText.IndexOf("RELEASE", StringComparison.Ordinal) >= 0,
+                "the dash CRT shows the launch check and the clamp warning");
+            Check(dash != null && dash.LampLevel(0) > 0.5f && dash.LampLevel(1) < 0.1f, "the CLAMPED lamp is lit and CLEAR is dark in the cradle");
+            if (dash != null) Log("lamps: " + dash.LampReport());
+            yield return DashShot("helm_05d_dash_warning", seat.transform);
             Check(maxThrVis > 0.5f, $"the throttle lever follows W even while clamped (max {maxThrVis:0.00})");
             Check(Vector3.Distance(p0, sub.transform.position) < 0.05f, "a clamped sub does not move");
             yield return Shot("helm_05b_clamped_feedback");
@@ -678,6 +722,12 @@ namespace SubGame.Playtest
             yield return ControlTest("Ctrl (ballast down)", 3.0f, Key.LeftCtrl);
             yield return ControlTest("W (throttle)", 5.0f, Key.W);
             yield return Shot("helm_08_driving_forward");
+            HelmDisplay dashUnderway = sub.GetComponent<HelmDisplay>();
+            string scopeText = dashUnderway != null ? dashUnderway.PageText : string.Empty;
+            Log("dash CRT under way:\n" + scopeText);
+            Check(scopeText.Contains("HDG") && scopeText.Contains("CRS"), "under way the dash CRT shows the sonar scope with heading and course");
+            Check(dashUnderway != null && dashUnderway.LampLevel(1) > 0.5f && dashUnderway.LampLevel(0) < 0.1f, "under way CLEAR is lit and CLAMPED is dark");
+            yield return DashShot("helm_08c_dash_scope", seat.transform);
             yield return ThirdPersonShot("helm_08b_driving_thirdperson", seat.transform, new Vector3(-0.55f, 1.3f, 0.75f), new Vector3(0f, 0.75f, 0.25f));
             yield return ControlTest("A (rudder left)", 3.0f, Key.A, Key.W);
             yield return ControlTest("D (rudder right)", 3.0f, Key.D, Key.W);
@@ -693,6 +743,12 @@ namespace SubGame.Playtest
             yield return Tap(Key.Q);
             yield return Wait(0.5f);
             Check(sub.SonarOn != sonar0, $"Q toggles sonar ({sonar0} -> {sub.SonarOn})");
+            yield return Wait(0.6f);
+            string cardText = dashUnderway != null ? dashUnderway.PageText : string.Empty;
+            Log("dash CRT, sonar off:\n" + cardText);
+            Check(sub.SonarOn || cardText.Contains("SONAR OFF"), "with the sonar off the dash shows the helm card");
+            yield return DashShot("helm_09b_dash_card", seat.transform);
+            yield return Tap(Key.Q);
             yield return Shot("helm_09_after_controls");
 
             // 6. Leave the helm while the sub is moving and try to walk.
@@ -835,7 +891,8 @@ namespace SubGame.Playtest
 
                 Vector3 approach = t.transform.position + t.transform.forward * 1.3f;
                 approach.y = d.transform.position.y;
-                yield return WalkTo(approach, 0.5f, 15f);
+                // 30 s: the lead-boot walk (1.08 m/s, pass B2) needs ~22 s from the workshop to the board.
+                yield return WalkTo(approach, 0.5f, 30f);
                 yield return LookAtPoint(InteractPoint(t));
                 Log($"{kind}: {DiverState()}");
                 Check(it.HasTarget && it.TargetComponent == t, $"{kind} shows a prompt when looked at ('{(it.HasTarget ? it.Prompt : "none")}')");
@@ -873,7 +930,7 @@ namespace SubGame.Playtest
                 Vector3 sp = scrap.transform.position;
                 Vector3 approach = sp + (d.Position - sp).normalized * 1.0f;
                 approach.y = d.Position.y;
-                yield return WalkTo(approach, 0.45f, 20f);
+                yield return WalkTo(approach, 0.45f, 45f);   // ~32 m from the board at the lead-boot walk
                 yield return LookAtPoint(sp + Vector3.up * 0.1f);
                 Log("at scrap: " + DiverState());
                 yield return Shot("station_scrap_prompt");
@@ -1066,6 +1123,13 @@ namespace SubGame.Playtest
             yield return Tap(Key.E);
             yield return Wait(0.8f);
             yield return ShotsAtResolutions("terminal_fuel");
+            // Buy 25 L with the terminal's own keys: the ledger answers on the CRT and the printer feeds a receipt.
+            int money0 = GameSession.Instance != null ? GameSession.Instance.Money : 0;
+            yield return Tap(Key.Digit1);
+            yield return Wait(2.8f);
+            Check(GameSession.Instance != null && GameSession.Instance.Money < money0, $"key 1 at the fuel terminal buys fuel (funds {money0} -> {(GameSession.Instance != null ? GameSession.Instance.Money : -1)})");
+            Check(FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude).Any(r => r.name == "Receipt"), "a receipt hangs from the printer");
+            yield return ShotsAtResolutions("terminal_fuel_receipt");
             yield return Tap(Key.Escape);
             yield return Wait(0.4f);
             StationTerminal shop = Terminal(TerminalKind.Workshop);
@@ -1082,14 +1146,34 @@ namespace SubGame.Playtest
             yield return Tap(Key.Escape);
             yield return Wait(0.6f);
             yield return ShotsAtResolutions("pause");
+            // Settings: down to SETTINGS and open it (the Comfort page), then back out to the plate and resume.
+            yield return Tap(Key.S);
+            yield return Wait(0.2f);
+            yield return Tap(Key.Enter);
+            yield return Wait(0.5f);
+            Check(GameUI.Instance != null && GameUI.Instance.SettingsOpen, "S then Enter on the pause plate opens SETTINGS (keyboard focus not stolen by the resting mouse)");
+            yield return ShotsAtResolutions("settings");
             yield return Tap(Key.Escape);
-            yield return Wait(0.4f);
+            yield return Wait(0.3f);
+            Check(GameUI.Instance != null && GameUI.Instance.PauseOpen && !GameUI.Instance.SettingsOpen, "Escape in SETTINGS steps back to the pause plate");
+            for (int i = 0; i < 3 && GameUI.Instance != null && GameUI.Instance.PauseOpen; i++)
+            {
+                yield return Tap(Key.Escape);
+                yield return Wait(0.3f);
+            }
+
+            Check(GameUI.Instance != null && !GameUI.Instance.PauseOpen, "Escape on the pause plate resumes");
             d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
             yield return Wait(0.5f);
             yield return TrySit("ui helm");
             yield return LookAtPoint(d.CameraTransform.position + SubmarineVessel.Main.transform.forward * 10f - SubmarineVessel.Main.transform.up * 1.5f, 0.8f);
             yield return Wait(0.5f);
             yield return ShotsAtResolutions("helm");
+            bool assist0 = GameSettings.AssistHud;
+            GameSettings.SetAssistHud(true);
+            yield return Wait(0.5f);
+            yield return ShotsAtResolutions("assist_helm");
+            GameSettings.SetAssistHud(assist0);
         }
 
         // ------------------------------------------------------------------ scenario: hero shots (fixed poses, High tier, no HUD)
@@ -1336,7 +1420,8 @@ namespace SubGame.Playtest
             bool pass = mean <= (fast ? 0.05f : 0.03f) && driftMax <= (fast ? 0.02f : 0.012f);
             if (!pass) failures++;
             float over10 = sorted.Count(x => x > 0.10f) / (float)sorted.Count;
-            return $"{(pass ? "PASS" : "FAIL")} in-game slide {label}: mean {mean * 100f:0.0} cm/s, p95 {p95 * 100f:0.0} cm/s, samples over 10 cm/s {over10:P0} ({sorted.Count} planted samples, {s.Frames} frames); drift per contact mean {drift * 100f:0.0} cm, max {driftMax * 100f:0.0} cm over {s.Drifts.Count} contacts";
+            return $"{(pass ? "PASS" : "FAIL")} in-game slide {label}: mean {mean * 100f:0.0} cm/s, p95 {p95 * 100f:0.0} cm/s, samples over 10 cm/s {over10:P0} ({sorted.Count} planted samples, {s.Frames} frames); drift per contact mean {drift * 100f:0.0} cm, max {driftMax * 100f:0.0} cm over {s.Drifts.Count} contacts"
+                   + (pass ? string.Empty : " [" + string.Join(", ", s.Drifts.Select(x => (x * 100f).ToString("0.00"))) + " cm]");
         }
 
         private IEnumerator DiverScenario()
@@ -1446,7 +1531,9 @@ namespace SubGame.Playtest
             // 3. Walk backward.
             var back = new SlideStats();
             Hold(Key.S);
-            yield return Wait(0.8f);
+            // Steady state, like the forward walk (measured 1.0 s after the key): the first backward contact out of
+            // Idle drifts about 1.3 cm while the blend settles; that start-up belongs to the start/stop clips work.
+            yield return Wait(1.0f);
             StartCoroutine(MeasureSlide(a, 2.0f, back));
             yield return Frames("walk_back", 6, 0.18f);
             yield return Wait(1.0f);
