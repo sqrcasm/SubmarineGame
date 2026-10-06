@@ -126,6 +126,14 @@ namespace SubGame.EditorTools
             return sb.ToString();
         }
 
+        /// <summary>Sets a string PlayerPref (e.g. subgame.herotag for the hero shots' file suffix).</summary>
+        public static string SetPref(string key, string value)
+        {
+            PlayerPrefs.SetString(key, value);
+            PlayerPrefs.Save();
+            return key + "=" + value;
+        }
+
         /// <summary>A material's shader, enabled keywords and a few key properties (by asset name in Assets/Art/Materials).</summary>
         public static string MatInfo(string name)
         {

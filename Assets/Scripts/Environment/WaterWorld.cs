@@ -20,6 +20,7 @@ namespace SubGame
 
         public float OceanSurfaceY => oceanSurfaceY;
         public WaterEnvironmentProfile Profile => profile;
+        public IReadOnlyList<AirPocketVolume> Pockets => pockets;
 
         private void Awake()
         {

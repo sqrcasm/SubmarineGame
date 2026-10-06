@@ -28,59 +28,62 @@ namespace SubGame.EditorTools
                 tm.mode.value = TonemappingMode.ACES;
             });
 
+            // Pass D4 grade (StyleGuide.md 7): ACES, saturation -12 to -18, shadows lifted a touch toward blue-green,
+            // warm highlights, contrast +10 to +14, vignette 0.2-0.3, grain 0.1-0.2, chromatic aberration only in the
+            // helmet view (the water bands; the interior volume wins aboard and in the hangar). Underwater exposure rises
+            // with depth because the UnderwaterVolume pass now does the darkening the old fog and lift used to fake.
             Interior = Profile("VP_Interior", p =>
             {
                 Color(p, 0.85f, 10f, -12f, new Color(1f, 0.985f, 0.965f));
                 Bloom(p, 1.3f, 0.35f, 0.62f, new Color(1f, 0.9f, 0.78f));
-                Vignette(p, 0.26f, new Color(0.02f, 0.02f, 0.02f));
+                Vignette(p, 0.22f, new Color(0.02f, 0.02f, 0.02f));
                 Balance(p, -4f, 0f);
-                Lgg(p, new Vector4(0.97f, 0.99f, 1.03f, 0.005f), new Vector4(1f, 1f, 1f, 0.02f), new Vector4(1f, 0.985f, 0.96f, 0f));
-                Grain(p, 0.12f);
-                Chroma(p, 0.02f);
+                Lgg(p, new Vector4(0.98f, 1f, 1.02f, 0.006f), new Vector4(1f, 1f, 1f, 0.02f), new Vector4(1f, 0.985f, 0.96f, 0f));
+                Grain(p, 0.1f);
             });
 
             Surface = Profile("VP_Surface", p =>
             {
-                Color(p, 0.35f, 6f, -4f, new Color(0.86f, 1f, 1f));
+                Color(p, 0.45f, 8f, -8f, new Color(0.9f, 1f, 1f));
                 Bloom(p, 0.9f, 0.5f, 0.75f, new Color(0.75f, 1f, 0.95f));
-                Vignette(p, 0.22f, new Color(0f, 0.04f, 0.05f));
-                Balance(p, -12f, -4f);
-                Lgg(p, new Vector4(0.92f, 1f, 1f, 0f), new Vector4(0.95f, 1f, 1f, 0f), new Vector4(0.9f, 1f, 1f, 0f));
+                Vignette(p, 0.2f, new Color(0f, 0.04f, 0.05f));
+                Balance(p, -10f, -4f);
+                Lgg(p, new Vector4(0.96f, 1f, 1.02f, 0.004f), new Vector4(0.97f, 1f, 1f, 0f), new Vector4(1f, 0.99f, 0.97f, 0f));
                 Grain(p, 0.08f);
                 Chroma(p, 0.03f);
             });
 
             Shallow = Profile("VP_Shallow", p =>
             {
-                Color(p, 0.55f, 10f, -10f, new Color(0.86f, 1f, 0.97f));
-                Bloom(p, 0.85f, 0.65f, 0.75f, new Color(0.7f, 1f, 0.92f));
-                Vignette(p, 0.3f, new Color(0f, 0.03f, 0.04f));
-                Balance(p, -8f, -8f);
-                Lgg(p, new Vector4(0.9f, 1f, 1f, -0.005f), new Vector4(0.92f, 1f, 1f, 0f), new Vector4(0.85f, 1f, 0.98f, 0f));
+                Color(p, 0.75f, 10f, -10f, new Color(0.9f, 1f, 0.98f));
+                Bloom(p, 0.85f, 0.65f, 0.75f, new Color(0.75f, 1f, 0.92f));
+                Vignette(p, 0.25f, new Color(0f, 0.03f, 0.04f));
+                Balance(p, -8f, -6f);
+                Lgg(p, new Vector4(0.96f, 1f, 1.03f, 0.006f), new Vector4(0.96f, 1f, 1.01f, 0f), new Vector4(1f, 0.98f, 0.95f, 0f));
                 Grain(p, 0.12f);
-                Chroma(p, 0.05f);
+                Chroma(p, 0.04f);
             });
 
             Deep = Profile("VP_Deep", p =>
             {
-                Color(p, 0.6f, 14f, -16f, new Color(0.84f, 0.98f, 1f));
-                Bloom(p, 0.8f, 0.85f, 0.8f, new Color(0.65f, 0.95f, 1f));
-                Vignette(p, 0.38f, new Color(0f, 0.015f, 0.02f));
-                Balance(p, -10f, -10f);
-                Lgg(p, new Vector4(0.9f, 0.97f, 1.05f, -0.01f), new Vector4(0.9f, 0.98f, 1.05f, 0f), new Vector4(0.85f, 0.95f, 1f, 0f));
-                Grain(p, 0.18f);
-                Chroma(p, 0.08f);
+                Color(p, 1.0f, 12f, -14f, new Color(0.9f, 1f, 1f));
+                Bloom(p, 0.8f, 0.85f, 0.8f, new Color(0.7f, 0.95f, 1f));
+                Vignette(p, 0.28f, new Color(0f, 0.015f, 0.02f));
+                Balance(p, -8f, -6f);
+                Lgg(p, new Vector4(0.95f, 1f, 1.04f, 0.008f), new Vector4(0.95f, 0.99f, 1.03f, 0f), new Vector4(1f, 0.97f, 0.93f, 0f));
+                Grain(p, 0.16f);
+                Chroma(p, 0.05f);
             });
 
             Abyss = Profile("VP_Abyss", p =>
             {
-                Color(p, 0.5f, 20f, -26f, new Color(0.8f, 0.93f, 1f));
-                Bloom(p, 0.75f, 1.05f, 0.85f, new Color(0.6f, 0.9f, 1f));
-                Vignette(p, 0.48f, new Color(0f, 0.005f, 0.01f));
-                Balance(p, -14f, -6f);
-                Lgg(p, new Vector4(0.88f, 0.93f, 1.05f, -0.015f), new Vector4(0.88f, 0.95f, 1.05f, 0f), new Vector4(0.8f, 0.9f, 1f, 0f));
-                Grain(p, 0.28f);
-                Chroma(p, 0.12f);
+                Color(p, 1.15f, 14f, -18f, new Color(0.88f, 0.98f, 1f));
+                Bloom(p, 0.75f, 1.05f, 0.85f, new Color(0.65f, 0.92f, 1f));
+                Vignette(p, 0.32f, new Color(0f, 0.005f, 0.01f));
+                Balance(p, -10f, -4f);
+                Lgg(p, new Vector4(0.94f, 0.99f, 1.05f, 0.008f), new Vector4(0.94f, 0.98f, 1.04f, 0f), new Vector4(1f, 0.96f, 0.92f, 0f));
+                Grain(p, 0.2f);
+                Chroma(p, 0.06f);
             });
 
             BuildFxMaterials();
