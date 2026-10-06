@@ -189,11 +189,15 @@ namespace SubGame.EditorTools
 
         private static void BuildFxMaterials()
         {
-            Shader particles = Shader.Find("Universal Render Pipeline/Particles/Unlit");
+            // Marine snow is lit (pass D1): the flakes show where a lamp or flood reaches them and stay dark elsewhere,
+            // so the beams fill with drifting matter and the open water doesn't (GraphicsResearch 3.3 step 7).
+            Shader particles = Shader.Find("Universal Render Pipeline/Particles/Lit");
             MarineSnow = Mat($"{FxFolder}/M_FX_MarineSnow.mat", particles, m =>
             {
                 m.SetTexture("_BaseMap", BuildUtil.Load<Texture>("Assets/Art/Textures/FX/T_FX_SoftDot.png"));
-                m.SetColor("_BaseColor", new Color(0.75f, 0.85f, 0.82f, 0.55f));
+                m.SetColor("_BaseColor", new Color(0.42f, 0.46f, 0.45f, 0.5f));
+                m.SetFloat("_Smoothness", 0f);
+                m.SetFloat("_Metallic", 0f);
                 SetTransparent(m, additive: false);
                 m.SetFloat("_SoftParticlesEnabled", 0f);
             });

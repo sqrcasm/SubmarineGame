@@ -268,6 +268,10 @@ def SETS():
         "PaintRed": (lambda: repaint_hue(ph("green_metal_rust"), (0.40, 0.07, 0.05), tol=0.1), 1024, "oxide-red paint (valves, wheels)"),
         "PaintBlack": (lambda: repaint_hue(ph("green_metal_rust"), (0.055, 0.055, 0.05), tol=0.1), 1024, "black enamel"),
         "Hazard": (lambda: hazard(ph("rusty_metal_03")), 1024, "worn hazard chevrons"),
+        # Pass D2 sub repaint (StyleGuide 2): dark steel-grey hull and faded international-orange sail and planes, the
+        # scan's rust chips and streaks kept.
+        "SubPaintGrey": (lambda: repaint_hue(ph("green_metal_rust"), (0.23, 0.24, 0.235), tol=0.1), 2048, "submarine hull paint, dark steel grey"),
+        "SubPaintOrange": (lambda: repaint_hue(ph("green_metal_rust"), (0.5, 0.31, 0.21), tol=0.1), 1024, "submarine sail and planes, faded international orange"),
         "Brass": (lambda: metalize(ph("rusty_metal_sheet"), (0.66, 0.48, 0.22), 0.8, 0.05), 1024, "aged brass"),
         "Verdigris": (lambda: patina(metalize(acg("Metal047A"), (0.62, 0.36, 0.22), 0.9), ph("rust_coarse_01")), 1024, "copper with verdigris"),
         "Wood": (lambda: ph("worn_planks"), 1024, "worn planking"),

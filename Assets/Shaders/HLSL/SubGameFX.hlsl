@@ -3,6 +3,10 @@
 #ifndef SUBGAME_FX_INCLUDED
 #define SUBGAME_FX_INCLUDED
 
+// Water extinction from the UnderwaterVolume pass (xyz per channel, 1/m). Transparents draw after that pass, so the
+// shafts dim with their distance from the camera themselves.
+float4 _UW_SigmaT;
+
 // Additive shaft on a cone or quad mesh. UV.y runs from the light source (0) to the far end (1).
 void LightShaft_float(float3 PositionWS, float3 NormalWS, float4 ScreenPos, float SceneEye, float Time, float4 UV,
                       UnityTexture2D ShaftTex, float4 Tint, float4 Params,
@@ -18,8 +22,10 @@ void LightShaft_float(float3 PositionWS, float3 NormalWS, float4 ScreenPos, floa
     float2 nuv = float2(UV.x * 2.0 + Time * Params.z * 0.03, UV.y * 0.8 - Time * Params.z * 0.06);
     float noise = SAMPLE_TEXTURE2D(ShaftTex.tex, ShaftTex.samplerstate, nuv).r;
     float a = edge * lengthFade * soft * nearFade * (0.45 + 0.55 * noise) * Params.x;
-    Color = Tint.rgb;
-    Alpha = saturate(a);
+    // Through the water between the shaft and the eye, per channel (red goes first).
+    float3 t = exp(-_UW_SigmaT.xyz * ScreenPos.w * 0.85);
+    Color = Tint.rgb * t / max(max(t.r, t.g), max(t.b, 1e-4));
+    Alpha = saturate(a * max(max(t.r, t.g), t.b));
 }
 
 // Sonar CRT: rotating sweep with a phosphor trail, range rings, crosshair and a few contacts lit by the sweep.
