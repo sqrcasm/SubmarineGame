@@ -347,8 +347,9 @@ namespace SubGame.Tests
             Debug.Log($"[AGENT] feel sub dive: {diveTop:0.00} m/s, 90% after {dive90:0.0} s, sank {y0 - yRelease:0.0} m in 3 s, then {overshoot:0.0} m more in {clock:0.0} s after release");
             Debug.Log($"[AGENT] feel sub hull before/after runs: {hull0:0.0} / {sub.Hull:0.0}, fuel {sub.Fuel:0.0}, end y {sub.Position.y:0.0}");
 
-            // Design envelope: heavy and deliberate, but never sluggish to the point of frustration.
-            Assert.That(walkTop, Is.InRange(1.2f, 2.2f), "diver walking speed");
+            // Design envelope: heavy and deliberate, but never sluggish to the point of frustration. The walk is the lead-
+            // boot clip's own speed since pass B2 (1.08 m/s at 100 steps/min, D-18); the old 1.2-2.2 range predates it.
+            Assert.That(walkTop, Is.InRange(0.95f, 1.3f), "diver walking speed");
             Assert.Less(walkUp, 0.5f, "diver takes too long to reach walking speed");
             Assert.Less(walkStop, 0.45f, "diver slides too long after releasing the stick");
             Assert.That(t90, Is.InRange(3f, 16f), "sub time to 90% speed");

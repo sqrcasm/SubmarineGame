@@ -36,6 +36,7 @@ Frames over 10 cm/s are reported but not gated.
 | 6 | Runtime foot-lock rewrite | 0 / 26 | 1.4, 3.6; 0.6 / 1.0 |
 | 7 | Turn overshoot, suit re-bake, full in-game pass | 0 / 26 | 1.4, 3.6; 0.6 / 1.1. Diagonal fails intermittently (drift max 7.8–11.3 cm) |
 | 8 | Diagonals, foot-cleanup rework, Idle-matched turns, ball-joint pin, hand grip | 0 / 31 | **0.8–0.9, 3.6; 0.1–0.2 / 0.2–0.3**; every gait passes on two consecutive runs |
+| C1 | Phase C retest after passes D and E (push-off 3.6 m/s², lean, breathing, belt lamp, carry, idle variations, IK allocations) | 0 / 33 | 0.8, 2.7; 0.2 / 0.2; every gait and the idle check pass |
 
 ## Loop 1: HD diver and source set
 
@@ -201,3 +202,39 @@ The turn ends with a body offset of −2.2°.
 
 **Pass order.** This was the eighth loop, the maximum the brief allows for Pass B2. The remaining gaps are listed in
 `AnimationReview.md` and are carried into the Phase C retest loops.
+
+## Phase C, loop C1
+
+The full retest after passes D and E: a clean content rebuild, then the authored gates and the `diver` bot.
+
+**Changes since loop 8:**
+
+| Change | FixLog |
+|---|---|
+| Push-off 4.5 → 3.6 m/s², stop 6 → 5 m/s² | 42 |
+| Additive breathing synced to the helmet audio, with exertion and fear | 42 |
+| Carry pose with both hands on the piece | 42 |
+| Inertia lean after IK; belt-lamp pendulum | 53 |
+| `Idle_Look` and `Idle_Gauge` | 54 |
+| `DiverIK` scratch buffers (no per-frame allocation) | 61 |
+
+**Authored gates:** 33 clips, 0 failing (the 31 earlier clips plus the two idle variations).
+
+**In game**, `diver` bot, 0 failures:
+
+| Gait | Mean slide (cm/s) | p95 (cm/s) | Drift mean / max (cm) |
+|---|---|---|---|
+| Walk forward | 0.8 | 2.7 | 0.2 / 0.2 |
+| Walk back | 1.1 | 5.4 | 0.2 / 0.3 |
+| Side step | 0.2 | 0.4 | 0.0 / 0.1 |
+| Diagonal | 0.9 | 3.5 | 0.2 / 0.4 |
+| Diagonal back | 0.7 | 3.4 | 0.2 / 0.3 |
+| Trot | 0.2 | 1.1 | 0.3 / 0.8 |
+| Turn in place | 1.0 | 0.9 | 0.2 / 0.8 |
+
+- **Responsiveness.** From the W key, the capsule moves on frame 1 (6 ms) and the pose changes on frame 4 (24 ms). The
+  walk blend is past half at 247 ms. The editor ran at 153 fps.
+- **Idle variations.** Both play after standing still, hand back to the idle, and fade out within 0.7 s of walking
+  off.
+- **Turn-start flake.** In the runs before C1, about one in six turn tests recorded a 2.5 cm first contact when the
+  turn began inside the trot-stop blend (gate 2 cm). C1 did not reproduce it: max 0.8 cm. D-55 logs it.
