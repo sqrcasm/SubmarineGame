@@ -24,6 +24,22 @@ namespace SubGame
             box.isTrigger = true;
         }
 
+        /// <summary>The air part of the pocket (above its water level) as a world-space box, for the underwater pass.</summary>
+        public Bounds AirBounds
+        {
+            get
+            {
+                if (box == null) box = GetComponent<BoxCollider>();
+                Vector3 c = transform.TransformPoint(box.center);
+                Vector3 size = Vector3.Scale(box.size, transform.lossyScale);
+                Vector3 min = c - size * 0.5f, max = c + size * 0.5f;
+                min.y = Mathf.Max(min.y, waterLevel);
+                var b = new Bounds();
+                b.SetMinMax(min, Vector3.Max(min, max));
+                return b;
+            }
+        }
+
         public bool Contains(Vector3 worldPoint)
         {
             if (box == null) box = GetComponent<BoxCollider>();

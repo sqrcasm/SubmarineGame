@@ -127,7 +127,6 @@ GameObject:
   - component: {fileID: 632128205868841163}
   - component: {fileID: 2265140530912366048}
   - component: {fileID: 7031868922815306782}
-  - component: {fileID: 5319834110612548198}
   m_Layer: 0
   m_Name: PlayerCamera
   m_TagString: MainCamera
@@ -228,7 +227,7 @@ MonoBehaviour:
   m_Antialiasing: 1
   m_AntialiasingQuality: 2
   m_StopNaN: 0
-  m_Dithering: 0
+  m_Dithering: 1
   m_ClearDepth: 1
   m_AllowXRRendering: 1
   m_AllowHDROutput: 1
@@ -289,20 +288,6 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 2cb406c3aef323242a7f76becc6c2e4b, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SubGame.CameraQuality
---- !u!114 &5319834110612548198
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 2490324036788989615}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 05d00fc9ca046054191b67cdf641d337, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::SubGame.WaterlineOverlay
-  material: {fileID: 2100000, guid: 568d9111bc2156d4789a9fa8b4af620f, type: 2}
-  activeBand: 0.9
 --- !u!1 &5680125658237869965
 GameObject:
   m_ObjectHideFlags: 0
@@ -389,7 +374,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 1160573124
+  GlobalObjectIdHash: 2055479873
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0

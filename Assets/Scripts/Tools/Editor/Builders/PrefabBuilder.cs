@@ -144,13 +144,15 @@ namespace SubGame.EditorTools
             var urp = camGo.AddComponent<UniversalAdditionalCameraData>();
             urp.renderPostProcessing = true;
             urp.antialiasing = AntialiasingMode.FastApproximateAntialiasing;
+            // Dark blue-green gradients band at 8 bits (StyleGuide 7): dither before quantisation.
+            urp.dithering = true;
             urp.renderShadows = true;
             var listener = camGo.AddComponent<AudioListener>();
             listener.enabled = false;
             var rig = camGo.AddComponent<CameraRig>();
             rig.enabled = false;
             camGo.AddComponent<CameraQuality>();
-            camGo.AddComponent<WaterlineOverlay>().Configure(FxBuilder.Waterline);
+            // The waterline is drawn by the underwater volume pass now (per pixel, with the meniscus): no overlay quad.
 
             var lampGo = new GameObject("HelmetLamp");
             lampGo.transform.SetParent(pivot.transform, false);
