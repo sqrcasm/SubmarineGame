@@ -32,11 +32,15 @@ namespace SubGame
         [SerializeField] private DiverInteractor interactor;
 
         [Header("On foot (lead boots)")]
-        [SerializeField] private float walkSpeed = 1.6f;
-        [SerializeField] private float sprintSpeed = 3.2f;
-        [SerializeField] private float backwardFactor = 0.65f;
-        [SerializeField] private float strafeFactor = 0.8f;
-        [SerializeField] private float acceleration = 9f;
+        // Lead-boot gait (playtest pass B2, AN-003): the speeds are the HD diver clips' measured ground speeds, so the
+        // locomotion blend plays at 1x (walk 1.08 m/s at 100 steps/min, the 45-degree diagonals the same, back 0.93,
+        // side step 0.45, trot 2.0). See GaitSpeed.
+        [SerializeField] private float walkSpeed = 1.08f;
+        [SerializeField] private float sprintSpeed = 2.0f;
+        [SerializeField] private float backwardFactor = 0.86f;
+        [SerializeField] private float strafeFactor = 0.42f;
+        [SerializeField] private float acceleration = 4.5f;
+        [SerializeField] private float deceleration = 6f;
         [SerializeField] private float airControl = 0.25f;
         [SerializeField] private float jumpHeight = 0.6f;
         [SerializeField] private float gravity = -20f;
@@ -351,15 +355,17 @@ namespace SubGame
 
         private void Walk(CharacterController cc, Vector2 move, bool sprint, bool jump, float dt)
         {
+            // The capsule goes where the stick points; how fast depends on the direction (GaitSpeed), the same ring the
+            // animation blends on, so every direction plays its clip at 1x with the boots planted.
             Quaternion facing = Quaternion.Euler(0f, yaw, 0f);
-            float forwardInput = move.y >= 0f ? move.y : move.y * backwardFactor;
-            Vector3 wish = facing * new Vector3(move.x * strafeFactor, 0f, forwardInput);
-            if (wish.sqrMagnitude > 1f) wish.Normalize();
-            sprinting = sprint && move.y > 0.3f && grounded;
-            float speed = sprinting ? sprintSpeed : walkSpeed;
+            float amount = Mathf.Min(1f, move.magnitude);
+            sprinting = sprint && grounded && move.y > 0.3f && Mathf.Abs(move.x) < move.y;
+            Vector3 wish = amount > 1e-4f ? facing * new Vector3(move.x, 0f, move.y) * (amount / move.magnitude) : Vector3.zero;
 
             Vector3 planar = new Vector3(velocity.x, 0f, velocity.z);
-            planar = Vector3.MoveTowards(planar, wish * speed, acceleration * (grounded ? 1f : airControl) * dt);
+            Vector3 goal = wish * GaitSpeed(move, sprinting);
+            float rate = goal.sqrMagnitude >= planar.sqrMagnitude ? acceleration : deceleration;
+            planar = Vector3.MoveTowards(planar, goal, rate * (grounded ? 1f : airControl) * dt);
             float vy = velocity.y;
             if (grounded)
             {
@@ -386,6 +392,20 @@ namespace SubGame
             airTime = nowGrounded ? 0f : airTime + dt;
             grounded = nowGrounded;
             if ((flags & CollisionFlags.Above) != 0 && velocity.y > 0f) velocity.y = 0f;
+        }
+
+        /// <summary>Top speed on foot in an input direction: the walk forward (the trot when sprinting) and on the
+        /// 45-degree diagonals, the side step at 90 degrees, the back walk behind; piecewise-linear in angle between
+        /// them (playtest B2 loop 8: the old ellipse sent W+A 23 degrees off the diagonal at 0.83 m/s, between the
+        /// forward and side clips, and the planted boot swivelled).</summary>
+        private float GaitSpeed(Vector2 move, bool sprint)
+        {
+            float ang = Mathf.Atan2(Mathf.Abs(move.x), move.y) * Mathf.Rad2Deg;
+            float fwd = sprint ? sprintSpeed : walkSpeed, side = walkSpeed * strafeFactor, back = walkSpeed * backwardFactor;
+            if (ang <= 45f) return Mathf.Lerp(fwd, walkSpeed, ang / 45f);
+            if (ang <= 90f) return Mathf.Lerp(walkSpeed, side, (ang - 45f) / 45f);
+            if (ang <= 135f) return Mathf.Lerp(side, back, (ang - 90f) / 45f);
+            return back;
         }
 
         private void Swim(Vector2 move, bool up, bool down, bool jump, WaterWorld water, float dt)
@@ -426,7 +446,7 @@ namespace SubGame
             climbTo = ledge.point + forward * 0.25f + Vector3.up * 0.05f;
             worldCC.enabled = false;
             velocity = Vector3.zero;
-            if (diverAnimator != null) diverAnimator.PlayAction(DiverAction.Jump);
+            if (diverAnimator != null) diverAnimator.PlayAction(DiverAction.Climb);
             return true;
         }
 
@@ -578,6 +598,7 @@ namespace SubGame
         {
             if (seat == newSeat) return;
             seatChangedFrame = Time.frameCount;
+            if (diverAnimator != null) diverAnimator.OnSeatChanged(newSeat);
             if (IsOwner && cameraRig != null)
             {
                 // Sitting down or standing up moves the body about a metre in one step; LateUpdate blends the view.

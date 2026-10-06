@@ -5,6 +5,9 @@ namespace SubGame
     /// <summary>
     /// Procedural first-person camera motion layered on the camera pivot: heavy-boot head bob, landing dip (spring),
     /// slow underwater sway, sprint FOV, and trauma-based shake (impacts, creaks, monsters). Purely local, no allocations.
+    /// The bob follows the boots (playtest pass B2, AN-008): its phase comes from the animation's heel strikes, lowest at
+    /// contact and highest at mid-stance, with a short boot-impact dip; it falls back to a speed-driven phase when no
+    /// gait is available. Comfort scales (0..1) for bob and shake come from PlayerPrefs.
     /// </summary>
     [RequireComponent(typeof(Camera))]
     public class CameraRig : MonoBehaviour
@@ -22,19 +25,28 @@ namespace SubGame
 
         [Header("Landing")]
         [SerializeField] private float landStiffness = 140f;
-        [SerializeField] private float landDamping = 14f;
+        [SerializeField] private float landDamping = 23.7f;          // 2 * sqrt(k): critically damped, no overshoot
 
         [Header("Shake")]
         [SerializeField] private float traumaDecay = 1.1f;
         [SerializeField] private Vector3 maxShakeAngles = new Vector3(2.5f, 2f, 3.5f);
-        [SerializeField] private float maxShakeOffset = 0.035f;
+        [SerializeField] private float maxShakeOffset = 0.01f;       // rotation does the work; 1 cm keeps clear of walls
         [SerializeField] private float shakeFrequency = 22f;
 
         [Header("Field of view")]
         [SerializeField] private float baseFov = 72f;
         [SerializeField] private float sprintFovBoost = 4f;
 
+        /// <summary>Comfort settings (0..1): head bob and camera shake. Persisted by the settings page.</summary>
+        public static float BobScale = 1f;
+        public static float ShakeScale = 1f;
+
         private Camera cam;
+        private float gaitPhase;
+        private bool gaitValid;
+        private int gaitFoot;
+        private float impactT = 1f;
+        private float impactStrength;
         private float trauma;
         private float bobPhase;
         private float bobWeight;
@@ -57,6 +69,23 @@ namespace SubGame
         {
             cam = GetComponent<Camera>();
             seed = Random.value * 100f;
+            BobScale = PlayerPrefs.GetFloat("subgame.comfort.bob", 1f);
+            ShakeScale = PlayerPrefs.GetFloat("subgame.comfort.shake", 1f);
+        }
+
+        /// <summary>Gait phase from the boots: 0 at a heel strike, 1 at the next; foot -1 left / +1 right.</summary>
+        public void SetGait(float phase, bool valid, int foot)
+        {
+            gaitPhase = phase;
+            gaitValid = valid;
+            gaitFoot = foot;
+        }
+
+        /// <summary>A boot coming down: a 60 ms raised-cosine dip on top of the bob.</summary>
+        public void Footfall(float strength)
+        {
+            impactT = 0f;
+            impactStrength = 0.6f + 0.4f * Mathf.Clamp01(strength);
         }
 
         private void OnDisable()
@@ -92,13 +121,32 @@ namespace SubGame
         {
             if (dt <= 0f) return;
 
-            // Bob: one vertical dip per step, one lateral sway per stride.
-            float targetWeight = walking ? Mathf.Clamp01(planarSpeed / 1.4f) : 0f;
+            // Bob: lowest at each heel strike, highest at mid-stance; the head sways over the stance foot.
+            float targetWeight = walking ? Mathf.Clamp01(planarSpeed / 1.1f) * BobScale : 0f;
             bobWeight = Mathf.MoveTowards(bobWeight, targetWeight, dt * 4f);
-            if (walking) bobPhase += planarSpeed / stepLength * Mathf.PI * dt;
-            float vertical = -Mathf.Abs(Mathf.Sin(bobPhase)) * bobHeight * bobWeight;
-            float lateral = Mathf.Sin(bobPhase * 0.5f) * bobSway * bobWeight;
-            float roll = Mathf.Sin(bobPhase * 0.5f) * bobRoll * bobWeight;
+            float vertical, lateral, roll;
+            if (gaitValid)
+            {
+                float p = Mathf.Clamp01(gaitPhase);
+                vertical = -bobHeight * bobWeight * (1f + Mathf.Cos(2f * Mathf.PI * p)) * 0.5f;
+                float side = gaitFoot * Mathf.Sin(Mathf.PI * p);
+                lateral = bobSway * bobWeight * side;
+                roll = -bobRoll * bobWeight * side;
+                bobPhase = Mathf.PI * p;
+            }
+            else
+            {
+                if (walking) bobPhase += planarSpeed / stepLength * Mathf.PI * dt;
+                vertical = -bobHeight * bobWeight * (1f + Mathf.Cos(2f * bobPhase)) * 0.5f;
+                lateral = Mathf.Sin(bobPhase * 0.5f) * bobSway * bobWeight;
+                roll = Mathf.Sin(bobPhase * 0.5f) * bobRoll * bobWeight;
+            }
+
+            if (impactT < 1f)
+            {
+                impactT = Mathf.Min(1f, impactT + dt / 0.06f);
+                vertical -= 0.3f * bobHeight * impactStrength * BobScale * 0.5f * (1f - Mathf.Cos(2f * Mathf.PI * impactT));
+            }
 
             // Landing dip: critically damped spring back to zero.
             float accel = -landStiffness * landOffset - landDamping * landVelocity;
@@ -114,7 +162,7 @@ namespace SubGame
 
             // Trauma shake (squared for a nice falloff) plus ambient rumble.
             trauma = Mathf.Max(0f, trauma - traumaDecay * dt);
-            float shake = trauma * trauma + AmbientRumble * 0.04f;
+            float shake = (trauma * trauma + AmbientRumble * 0.04f) * ShakeScale;
             float n = t * shakeFrequency;
             Vector3 shakeAngles = new Vector3(
                 maxShakeAngles.x * shake * Noise(seed, n),

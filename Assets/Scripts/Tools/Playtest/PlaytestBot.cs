@@ -106,6 +106,7 @@ namespace SubGame.Playtest
                 "hero" => HeroScenario(),
                 "ui" => UiScenario(),
                 "recovery" => RecoveryScenario(),
+                "diver" => DiverScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -386,6 +387,35 @@ namespace SubGame.Playtest
 
         // ------------------------------------------------------------------ screenshots
 
+        /// <summary>A co-op partner's view of the local diver (full body, hand IK) from a camera placed in an anchor's
+        /// local space; the first-person view is restored afterwards.</summary>
+        private IEnumerator ThirdPersonShot(string name, Transform anchor, Vector3 localCam, Vector3 localLook)
+        {
+            DiverController d = DiverController.Local;
+            if (d == null || d.Animation == null || d.PlayerCamera == null) yield break;
+            d.Animation.DebugThirdPerson(true);
+            GameObject camGo = Instantiate(d.PlayerCamera.gameObject);
+            foreach (AudioListener l in camGo.GetComponentsInChildren<AudioListener>()) Destroy(l);
+            foreach (Light l in camGo.GetComponentsInChildren<Light>()) Destroy(l);
+            foreach (MonoBehaviour mb in camGo.GetComponents<MonoBehaviour>()) if (mb.GetType().Name == "CameraRig") Destroy(mb);
+            camGo.transform.SetParent(null);
+            Camera cam = camGo.GetComponent<Camera>();
+            cam.enabled = true;
+            cam.depth = 100;
+            cam.fieldOfView = 55f;
+            cam.nearClipPlane = 0.03f;
+            for (int i = 0; i < 3; i++)
+            {
+                cam.transform.position = anchor.TransformPoint(localCam);
+                cam.transform.rotation = Quaternion.LookRotation(anchor.TransformPoint(localLook) - cam.transform.position, anchor.up);
+                yield return null;
+            }
+
+            yield return Shot(name);
+            Destroy(camGo);
+            d.Animation.DebugThirdPerson(false);
+        }
+
         private IEnumerator Shot(string name)
         {
             yield return new WaitForEndOfFrame();
@@ -564,6 +594,7 @@ namespace SubGame.Playtest
             Log("seated: " + DiverState());
             yield return Wait(0.6f);
             yield return Shot("helm_05_seated_docked");
+            yield return ThirdPersonShot("helm_05c_seated_thirdperson", seat.transform, new Vector3(0.55f, 1.3f, 0.75f), new Vector3(0f, 0.75f, 0.25f));
 
             // 3. Try to drive while docked (what a new player does first): it must not silently do nothing.
             int toasts0 = toasts.Count;
@@ -647,6 +678,7 @@ namespace SubGame.Playtest
             yield return ControlTest("Ctrl (ballast down)", 3.0f, Key.LeftCtrl);
             yield return ControlTest("W (throttle)", 5.0f, Key.W);
             yield return Shot("helm_08_driving_forward");
+            yield return ThirdPersonShot("helm_08b_driving_thirdperson", seat.transform, new Vector3(-0.55f, 1.3f, 0.75f), new Vector3(0f, 0.75f, 0.25f));
             yield return ControlTest("A (rudder left)", 3.0f, Key.A, Key.W);
             yield return ControlTest("D (rudder right)", 3.0f, Key.D, Key.W);
             yield return ControlTest("R (dive planes up)", 2.0f, Key.R, Key.W);
@@ -1160,6 +1192,354 @@ namespace SubGame.Playtest
             File.WriteAllBytes(path, tex.EncodeToJPG(90));
             Log($"  hero {Path.GetFileName(path)} {tex.width}x{tex.height}");
             Destroy(tex);
+        }
+
+        // ------------------------------------------------------------------ scenario: diver (third-person animation review, B2.6)
+
+        private class SlideStats
+        {
+            public List<float> Speeds = new List<float>();
+            public List<float> Drifts = new List<float>();   // ball displacement per planted contact (m)
+            public List<string> Outliers = new List<string>();  // review: samples over 10 cm/s (time, foot, dt, state)
+            public int Frames;
+        }
+
+        // Sole points calibrated while standing: heel (in the foot bone frame), toe tip (in the toes frame), and the
+        // standing heights of heel, ball and tip above the capsule base.
+        private Vector3 heelLocalL, heelLocalR, tipLocalL, tipLocalR;
+        private float heelBindL, heelBindR, ballBindL, ballBindR, tipBindL, tipBindR;
+
+        /// <summary>In-game foot slide on the final, IK-corrected pose. Per frame and foot, the lowest of heel, ball and
+        /// toe tip (each on its own bone, heights from the standing calibration) is the contact point; when it is within
+        /// 2 cm of the floor, slow vertically and under 0.6 m/s over the ground, its ground speed is a slide sample. This
+        /// is the rule AnimationValidator applies to the authored clips.</summary>
+        private bool ballOnlyMeasure;
+
+        private IEnumerator MeasureSlide(Animator a, float seconds, SlideStats stats)
+        {
+            // In-game planted-foot slide on the final, IK-corrected pose, while the clip's own stance curve says the
+            // foot is planted (FootL/FootR >= 0.9; the heel strike and toe roll-off ramps are the foot's natural
+            // roll). The contact point is the lower of heel and ball. Also the drift per contact: how far the ball
+            // moves over the ground from the start to the end of each planted phase (research target <= 1 cm walking).
+            Transform fl = a.GetBoneTransform(HumanBodyBones.LeftFoot), fr = a.GetBoneTransform(HumanBodyBones.RightFoot);
+            Transform tl = a.GetBoneTransform(HumanBodyBones.LeftToes), tr = a.GetBoneTransform(HumanBodyBones.RightToes);
+            var prevL = new Vector3[3];
+            var prevR = new Vector3[3];
+            bool first = true;
+            bool inL = false, inR = false;
+            Vector3 startL = Vector3.zero, startR = Vector3.zero;
+            float t = 0f;
+            while (t < seconds)
+            {
+                yield return new WaitForEndOfFrame();
+                float dt = Time.deltaTime;
+                t += dt;
+                Vector3[] pl = SolePoints(fl, tl, heelLocalL, tipLocalL);
+                Vector3[] pr = SolePoints(fr, tr, heelLocalR, tipLocalR);
+                float sl = a.GetFloat("FootL"), sr = a.GetFloat("FootR");
+                float floorNow = DiverController.Local.transform.position.y;
+                if (!first && dt > 0f)
+                {
+                    int before = stats.Speeds.Count;
+                    if (sl >= 0.9f) Sample(pl, prevL, new[] { heelBindL, ballBindL }, dt, stats);
+                    if (stats.Speeds.Count > before && stats.Speeds[before] > 0.10f) stats.Outliers.Add(Outlier(a, t, "L", dt, stats.Speeds[before], sl));
+                    before = stats.Speeds.Count;
+                    if (sr >= 0.9f) Sample(pr, prevR, new[] { heelBindR, ballBindR }, dt, stats);
+                    if (stats.Speeds.Count > before && stats.Speeds[before] > 0.10f) stats.Outliers.Add(Outlier(a, t, "R", dt, stats.Speeds[before], sr));
+                }
+
+                // Drift per contact counts from the moment the ball is down (the roll from heel strike onto the ball
+                // is the foot's natural motion, not a slide).
+                Track(ref inL, ref startL, sl >= 0.9f && pl[1].y - floorNow - ballBindL < 0.01f, pl[1], stats);
+                Track(ref inR, ref startR, sr >= 0.9f && pr[1].y - floorNow - ballBindR < 0.01f, pr[1], stats);
+                stats.Frames++;
+                Array.Copy(pl, prevL, 3);
+                Array.Copy(pr, prevR, 3);
+                first = false;
+            }
+        }
+
+        private static string Outlier(Animator a, float t, string foot, float dt, float speed, float stance)
+        {
+            AnimatorStateInfo st = a.GetCurrentAnimatorStateInfo(0);
+            string state = st.IsName("Locomotion") ? "Locomotion" : st.IsName("TurnLeft") ? "TurnLeft" : st.IsName("TurnRight") ? "TurnRight" : st.fullPathHash.ToString();
+            DiverIK ik = a.GetComponent<DiverIK>();
+            string lk = ik != null ? (foot == "L" ? ik.LockedL : ik.LockedR) ? "locked" : "free" : "?";
+            return $"t {t:0.00} {foot} {speed * 100f:0} cm/s dt {dt * 1000f:0} ms stance {stance:0.00} {state} {st.normalizedTime:0.00}{(a.IsInTransition(0) ? " (transition)" : "")} {lk}";
+        }
+
+        private static void Track(ref bool inside, ref Vector3 start, bool planted, Vector3 ball, SlideStats stats)
+        {
+            if (planted && !inside) start = ball;
+            if (!planted && inside) stats.Drifts.Add(new Vector2(ball.x - start.x, ball.z - start.z).magnitude);
+            inside = planted;
+        }
+
+        private static Vector3[] SolePoints(Transform foot, Transform toes, Vector3 heelLocal, Vector3 tipLocal)
+        {
+            return new[] { foot.position + foot.rotation * heelLocal, toes.position, toes.position + toes.rotation * tipLocal };
+        }
+
+        private static bool BallOnly;
+
+        private static void Sample(Vector3[] now, Vector3[] prev, float[] bind, float dt, SlideStats stats)
+        {
+            // The lower of heel (0) and ball (1), relative to their standing heights.
+            int c = !BallOnly && now[0].y - bind[0] <= now[1].y - bind[1] ? 0 : 1;
+            Vector3 v = (now[c] - prev[c]) / dt;
+            stats.Speeds.Add(new Vector2(v.x, v.z).magnitude);
+        }
+
+        private void CalibrateSole(Animator a)
+        {
+            float floor = DiverController.Local.transform.position.y;
+            foreach (bool left in new[] { true, false })
+            {
+                Transform foot = a.GetBoneTransform(left ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
+                Transform toes = a.GetBoneTransform(left ? HumanBodyBones.LeftToes : HumanBodyBones.RightToes);
+                Vector3 fwd = Vector3.ProjectOnPlane(toes.position - foot.position, Vector3.up).normalized;
+                float soleY = Mathf.Min(toes.position.y, foot.position.y) - 0.015f;   // ball joint sits ~1.5 cm above the sole
+                Vector3 heel = new Vector3(foot.position.x, soleY, foot.position.z) - fwd * 0.03f;
+                Vector3 tip = new Vector3(toes.position.x, soleY, toes.position.z) + fwd * 0.079f;
+                Vector3 heelLocal = Quaternion.Inverse(foot.rotation) * (heel - foot.position);
+                Vector3 tipLocal = Quaternion.Inverse(toes.rotation) * (tip - toes.position);
+                if (left)
+                {
+                    heelLocalL = heelLocal;
+                    tipLocalL = tipLocal;
+                    heelBindL = heel.y - floor;
+                    ballBindL = toes.position.y - floor;
+                    tipBindL = tip.y - floor;
+                }
+                else
+                {
+                    heelLocalR = heelLocal;
+                    tipLocalR = tipLocal;
+                    heelBindR = heel.y - floor;
+                    ballBindR = toes.position.y - floor;
+                    tipBindR = tip.y - floor;
+                }
+            }
+
+            Log($"sole calibration: heel {heelBindL:0.000}/{heelBindR:0.000}, ball {ballBindL:0.000}/{ballBindR:0.000}, tip {tipBindL:0.000}/{tipBindR:0.000} above the capsule base");
+        }
+
+        private string Stat(string label, SlideStats s)
+        {
+            if (s.Speeds.Count == 0) return $"{label}: no planted frames";
+            List<float> sorted = s.Speeds.OrderBy(x => x).ToList();
+            float mean = sorted.Average(), p95 = sorted[Mathf.Clamp(Mathf.RoundToInt(0.95f * (sorted.Count - 1)), 0, sorted.Count - 1)];
+            float drift = s.Drifts.Count > 0 ? s.Drifts.Average() : 0f, driftMax = s.Drifts.Count > 0 ? s.Drifts.Max() : 0f;
+            // Research section 6 (in game): mean <= 3 cm/s walking, <= 5 cm/s jogging and turning; drift per contact
+            // <= 1 cm walking, <= 2 cm jogging. p95 is reported, not gated (the warn level is frames over 10 cm/s <= 5%).
+            bool fast = label.Contains("trot") || label.Contains("turn");
+            bool pass = mean <= (fast ? 0.05f : 0.03f) && driftMax <= (fast ? 0.02f : 0.012f);
+            if (!pass) failures++;
+            float over10 = sorted.Count(x => x > 0.10f) / (float)sorted.Count;
+            return $"{(pass ? "PASS" : "FAIL")} in-game slide {label}: mean {mean * 100f:0.0} cm/s, p95 {p95 * 100f:0.0} cm/s, samples over 10 cm/s {over10:P0} ({sorted.Count} planted samples, {s.Frames} frames); drift per contact mean {drift * 100f:0.0} cm, max {driftMax * 100f:0.0} cm over {s.Drifts.Count} contacts";
+        }
+
+        private IEnumerator DiverScenario()
+        {
+            DiverController d = DiverController.Local;
+            DiverAnimator anim = d.Animation;
+            Animator a = anim.Animator;
+            string tag = PlayerPrefs.GetString("subgame.animtag", "review");
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Screenshots", "animation", tag);
+            Directory.CreateDirectory(dir);
+            VisualElement ui = GameUI.Instance != null ? GameUI.Instance.GetComponent<UIDocument>().rootVisualElement : null;
+            if (ui != null) ui.style.display = DisplayStyle.None;
+            anim.DebugThirdPerson(true);
+
+            // A follow camera: a clone of the player camera without its rig, listener or lamp.
+            Camera playerCam = d.PlayerCamera;
+            GameObject camGo = Instantiate(playerCam.gameObject);
+            foreach (AudioListener l in camGo.GetComponentsInChildren<AudioListener>()) Destroy(l);
+            foreach (Light l in camGo.GetComponentsInChildren<Light>()) Destroy(l);
+            foreach (MonoBehaviour mb in camGo.GetComponents<MonoBehaviour>()) if (mb.GetType().Name == "CameraRig") Destroy(mb);
+            camGo.transform.SetParent(null);
+            Camera cam = camGo.GetComponent<Camera>();
+            cam.enabled = true;
+            cam.depth = 100;
+            cam.fieldOfView = 38f;
+
+            // Open floor on the port walkway, facing along it (+Z).
+            yield return WalkTo(new Vector3(-6.5f, 0f, -9f), 0.5f, 20f);
+            yield return LookAtPoint(new Vector3(-6.5f, 1.7f, 10f), 1.5f);
+            Release(Key.W);
+            yield return Wait(1.5f);
+            CalibrateSole(a);
+            DiverIK footIk = a.GetComponent<DiverIK>();
+            Log($"foot IK calibrated: {(footIk != null && footIk.Calibrated)}");
+
+            Vector3 SideOffset() => d.transform.right * 3.4f + Vector3.up * 0.25f;
+            Vector3 FrontOffset() => d.transform.forward * 3.6f + d.transform.right * 1.2f + Vector3.up * 0.3f;
+            bool follow = true;
+            Func<Vector3> offset = SideOffset;
+            IEnumerator Follow()
+            {
+                while (follow)
+                {
+                    Vector3 target = d.transform.position + Vector3.up * 0.95f;
+                    cam.transform.position = target + offset();
+                    cam.transform.rotation = Quaternion.LookRotation(target - cam.transform.position, Vector3.up);
+                    yield return null;
+                }
+            }
+
+            StartCoroutine(Follow());
+            IEnumerator Frames(string name, int count, float interval)
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    yield return ShotTo(Path.Combine(dir, $"{name}_{i:00}.jpg"));
+                    yield return Wait(interval);
+                }
+            }
+
+            // 1. Idle.
+            offset = FrontOffset;
+            yield return Wait(0.5f);
+            yield return Frames("idle", 3, 0.6f);
+
+            // 2. Walk forward: start, steady (measured), stop.
+            offset = SideOffset;
+            var walk = new SlideStats();
+            Hold(Key.W);
+            yield return Frames("walk_start", 4, 0.1f);
+            yield return Wait(0.6f);
+            StartCoroutine(MeasureSlide(a, 2.4f, walk));
+            Vector3 p0 = d.transform.position;
+            float t0 = Time.time;
+            DiverIK ikProbe = a.GetComponent<DiverIK>();
+            ikProbe?.ResetLockDrift();
+            AnimatorStateInfo s0 = a.GetCurrentAnimatorStateInfo(0);
+            yield return Frames("walk", 8, 0.15f);
+            float dtw = Time.time - t0;
+            AnimatorStateInfo s1 = a.GetCurrentAnimatorStateInfo(0);
+            Log($"walk instrumentation: root speed {(d.transform.position - p0).magnitude / dtw:0.000} m/s, MoveX {a.GetFloat("MoveX"):0.000} MoveZ {a.GetFloat("MoveZ"):0.000} MotionSpeed {a.GetFloat("MotionSpeed"):0.000}, " +
+                $"cycle rate {(s1.normalizedTime - s0.normalizedTime) / dtw:0.000}/s (Walk_F at 1.08 m/s = 0.833/s), body yaw {anim.BodyYawOffset:0.0}, fps {1f / Time.smoothDeltaTime:0}, " +
+                $"locked-ball drift mean {(ikProbe != null ? ikProbe.LockDriftMean * 100f : -1f):0.00} cm max {(ikProbe != null ? ikProbe.LockDriftMax * 100f : -1f):0.00} cm, ankle-target miss {(ikProbe != null ? ikProbe.TargetMissMean * 100f : -1f):0.00} cm, ball model error {(ikProbe != null ? ikProbe.ModelErrMean * 100f : -1f):0.00} cm, goal/bone rotation drift {(ikProbe != null ? ikProbe.RotErrMean : -1f):0.0} deg");
+            yield return Wait(1.2f);
+            Release(Key.W);
+            yield return Frames("walk_stop", 5, 0.1f);
+            yield return Wait(0.6f);
+            // The same walk with foot IK off: separates the clip/blend from the runtime IK.
+            DiverIK feetIk = a.GetComponent<DiverIK>();
+            if (feetIk != null)
+            {
+                yield return LookAtPoint(new Vector3(-6.5f, 1.7f, -16f), 2f);
+                feetIk.FeetEnabled = false;
+                var raw = new SlideStats();
+                Hold(Key.W);
+                yield return Wait(1.0f);
+                yield return MeasureSlide(a, 2.0f, raw);
+                Release(Key.W);
+                feetIk.FeetEnabled = true;
+                Log("  (no foot IK) " + Stat("walk forward without IK", raw).Replace("FAIL ", "").Replace("PASS ", ""));
+                failures -= Stat("x", raw).StartsWith("FAIL") ? 1 : 0;
+                yield return Wait(1.0f);
+                yield return LookAtPoint(new Vector3(-6.5f, 1.7f, 10f), 2f);
+            }
+            Log(Stat("walk forward", walk));
+
+            // 3. Walk backward.
+            var back = new SlideStats();
+            Hold(Key.S);
+            yield return Wait(0.8f);
+            StartCoroutine(MeasureSlide(a, 2.0f, back));
+            yield return Frames("walk_back", 6, 0.18f);
+            yield return Wait(1.0f);
+            Release(Key.S);
+            yield return Wait(1.0f);
+            Log(Stat("walk backward", back));
+
+            // 4. Side steps (front view).
+            offset = FrontOffset;
+            var side = new SlideStats();
+            Hold(Key.A);
+            yield return Wait(0.8f);
+            StartCoroutine(MeasureSlide(a, 2.0f, side));
+            yield return Frames("side_left", 6, 0.15f);
+            yield return Wait(1.1f);
+            Release(Key.A);
+            yield return Wait(0.6f);
+            Hold(Key.D);
+            yield return Wait(2.2f);
+            Release(Key.D);
+            yield return Wait(1.0f);
+            Log(Stat("side step", side));
+
+            // 5. Diagonal walks (forward-left, then back-right to return).
+            offset = SideOffset;
+            var diag = new SlideStats();
+            Hold(Key.W, Key.A);
+            yield return Wait(0.8f);
+            StartCoroutine(MeasureSlide(a, 2.4f, diag));
+            yield return Frames("diagonal", 6, 0.2f);
+            yield return Wait(1.3f);
+            Release(Key.W, Key.A);
+            yield return Wait(1.0f);
+            Log(Stat("diagonal", diag));
+            var diagBack = new SlideStats();
+            Hold(Key.S, Key.D);
+            yield return Wait(0.8f);
+            StartCoroutine(MeasureSlide(a, 2.4f, diagBack));
+            yield return Frames("diagonal_back", 6, 0.2f);
+            yield return Wait(1.3f);
+            Release(Key.S, Key.D);
+            yield return Wait(1.0f);
+            Log(Stat("diagonal back", diagBack));
+
+            // 6. Trot (sprint) along the walkway, back toward the start.
+            yield return LookAtPoint(new Vector3(-6.5f, 1.7f, -16f), 2f);
+            var trot = new SlideStats();
+            Hold(Key.W, Key.LeftShift);
+            yield return Wait(1.0f);
+            StartCoroutine(MeasureSlide(a, 1.8f, trot));
+            yield return Frames("trot", 6, 0.12f);
+            yield return Wait(0.9f);
+            Release(Key.W, Key.LeftShift);
+            yield return Wait(1.2f);
+            Log(Stat("trot", trot));
+
+            // 7. Turn in place: swing the view 100 degrees right, hold still (the body steps round).
+            offset = FrontOffset;
+            follow = false;
+            Vector3 c0 = d.transform.position + Vector3.up * 0.95f;
+            cam.transform.position = c0 + d.transform.forward * 3.6f + Vector3.up * 0.4f;
+            cam.transform.rotation = Quaternion.LookRotation(c0 - cam.transform.position, Vector3.up);
+            var turn = new SlideStats();
+            for (int i = 0; i < 10; i++)
+            {
+                MouseDelta(new Vector2(10f / 0.09f, 0f));
+                yield return null;
+            }
+
+            BallOnly = true;     // a stepping turn pivots on the ball: the heel swings round by design
+            StartCoroutine(MeasureSlide(a, 1.6f, turn));
+            yield return Frames("turn", 10, 0.1f);
+            BallOnly = false;
+            yield return Wait(0.8f);
+            Log($"turn: body offset after the step {anim.BodyYawOffset:0.0} deg (|offset| < 30 expected)");
+            if (Mathf.Abs(anim.BodyYawOffset) > 30f) failures++;
+            Log(Stat("turn in place", turn));
+            foreach (string o in turn.Outliers.Take(20)) Log("    turn outlier: " + o);
+
+            // 8. Jump and land.
+            follow = true;
+            offset = SideOffset;
+            yield return Wait(0.3f);
+            yield return Tap(Key.Space);
+            yield return Frames("jump", 8, 0.07f);
+            yield return Wait(1.0f);
+
+            follow = false;
+            anim.DebugThirdPerson(false);
+            Destroy(camGo);
+            if (ui != null) ui.style.display = DisplayStyle.Flex;
+            if (footIk != null) Log($"foot locks: left {footIk.LockFramesL} frames, right {footIk.LockFramesR} frames");
+            Log("diver review frames in " + dir);
         }
 
         // ------------------------------------------------------------------ scenario: doors (every sub door, both states, walk-through)

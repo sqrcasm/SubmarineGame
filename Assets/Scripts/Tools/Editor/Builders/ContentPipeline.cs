@@ -16,6 +16,7 @@ namespace SubGame.EditorTools
             double t0 = EditorApplication.timeSinceStartup;
             ProjectSetup.Run();
             DataAssetBuilder.Build();
+            DiverImportSetup.Setup();
             AnimatorBuilder.Build();
             LookBuilder.Build();
             FxBuilder.Build();

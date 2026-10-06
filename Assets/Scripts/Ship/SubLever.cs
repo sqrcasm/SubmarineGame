@@ -18,6 +18,8 @@ namespace SubGame
         }
 
         [SerializeField] private Kind kind;
+
+        public Kind LeverKind => kind;
         [SerializeField] private Vector3 axis = Vector3.right;
         [SerializeField] private float minAngle = -28f;
         [SerializeField] private float maxAngle = 28f;
