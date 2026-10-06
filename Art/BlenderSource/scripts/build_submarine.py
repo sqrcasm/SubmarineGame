@@ -51,9 +51,12 @@ STERN = [(0.5, -11.6), (0.85, -11.35), (1.4, -10.9), (1.9, -10.3), (2.25, -9.6),
 DOOR = dict(z0=-0.4, z1=1.0, y0=FLOOR, y1=1.4)  # outer airlock hatch, port side
 PORTHOLES = [(-1, 4.2), (-1, 5.9), (1, 4.0), (1, 0.3), (-1, -3.2), (1, -3.2), (-1, -5.0), (1, -5.0)]  # (side, z)
 PORT_Y, PORT_HALF = 0.55, 0.27
-B1, B2, B3, B4, B5 = 7.5, 2.6, -1.4, -6.5, -9.4
+# B1 moved aft from 7.5 (playtest PT-001): the seat started 0.15 m in front of the bulkhead, so the cockpit could not be
+# walked into and a pilot who stood up was trapped beside the seat. The walkway behind the seat is now 1.1 m deep.
+B1, B2, B3, B4, B5 = 6.55, 2.6, -1.4, -6.5, -9.4
+B1_DOOR = (1.6, 2.25, 0.5)    # cockpit doorway (width, height, corner radius), widened from 1.3 m
 ZONES = {"Cockpit": (B1, 10.95), "Crew": (B2, B1), "Mid": (B3, B2), "Cargo": (B4, B3), "Engine": (B5, B4)}
-RIBS = [6.7, 3.3, -2.3, -4.1, -5.8, -8.4]
+RIBS = [7.2, 3.3, -2.3, -4.1, -5.8, -8.4]
 
 
 def theta_for_y(y, r, side):
@@ -332,7 +335,7 @@ def hull_details(mb):
     for z in (-5.8, 6.6):
         mb.lathe([(0, 0), (0.11, 0), (0.09, 0.18), (0.13, 0.22), (0.13, 0.27), (0, 0.27)], BLACK, segments=12, m=trs((0.0, R_OUT + 0.02, z)))
     mb.lathe([(0, 0), (0.42, 0), (0.42, 0.12), (0.36, 0.18), (0, 0.18)], IRON, segments=20, m=trs((0, R_OUT - 0.02, -3.6)))
-    mb.torus((0, R_OUT + 0.2, -3.6), (0, 1, 0), 0.18, 0.025, BRASS, seg_major=16, seg_minor=5)
+    mb.torus((0, R_OUT + 0.175, -3.6), (0, 1, 0), 0.18, 0.025, BRASS, seg_major=16, seg_minor=5)   # rests on the lid (LV-008)
     # external pipes along the flanks
     for sx in (-1, 1):
         t = theta_for_y(0.25, R_OUT, sx)
@@ -604,7 +607,9 @@ def build_cockpit(parent):
     mb.box((0, 0, -0.03), (2.1, 0.5, 0.06), BLACK, bevel=0.015, m=panel)
     mb.box((0, -0.27, -0.03), (2.12, 0.04, 0.08), BRASS, m=panel)
     mb.box((0, 0.27, -0.03), (2.12, 0.04, 0.08), BRASS, m=panel)
-    col_box("Cockpit", (0, FLOOR + 0.5, cz + 0.1), (2.96, 1.0, 0.6))
+    # Fitted to the desk (playtest PT-002): the old box was 23.5 cm taller than the desk and enclosed the clamp lever,
+    # so the interaction ray hit the console instead of the lever.
+    col_box("Cockpit", (0, FLOOR + 0.385, cz + 0.12), (2.96, 0.77, 0.5))
     gauges = {"Depth": -0.78, "Fuel": -0.46, "Hull": 0.46, "Speed": 0.78}
     from mathutils import Vector
     rot_panel = (-35, 180, 0)
@@ -660,9 +665,9 @@ def build_crew(parent):
     inner_hull(mb, za, zb)
     floor_strip(mb, za, zb)
     ribs(mb, za, zb)
-    bulkhead(mb, B1, opening=(1.3, 2.25, 0.45), x_center=0.0)
-    # starboard double bunk (z 4.6 .. 6.6)
-    bx, bz0, bz1 = 1.48, 4.6, 6.6
+    bulkhead(mb, B1, opening=B1_DOOR, x_center=0.0)
+    # starboard double bunk (z 4.45 .. 6.35)
+    bx, bz0, bz1 = 1.48, 4.45, 6.35
     for y in (FLOOR + 0.4, FLOOR + 1.6):
         mb.box((bx, y, (bz0 + bz1) / 2), (0.76, 0.06, bz1 - bz0), IRON, bevel=0.01)
         mb.box((bx, y + 0.09, (bz0 + bz1) / 2), (0.7, 0.12, bz1 - bz0 - 0.08), LEATHER, bevel=0.035)
@@ -675,14 +680,14 @@ def build_crew(parent):
     mb.box((1.72, FLOOR + 0.95, 3.25), (0.5, 1.9, 0.62), GREEN, bevel=0.02)
     mb.box((1.46, FLOOR + 1.1, 3.25), (0.02, 0.18, 0.04), BRASS)
     col_box("Crew", (1.72, FLOOR + 0.95, 3.25), (0.52, 1.9, 0.64))
-    # port chart table (z 5.0 .. 6.5) and lockers
-    mb.box((-1.5, FLOOR + 0.84, 5.75), (0.85, 0.05, 1.4), WOOD, bevel=0.012)
-    mb.poly([(-1.85, FLOOR + 0.868, 5.15), (-1.15, FLOOR + 0.868, 5.15), (-1.15, FLOOR + 0.868, 6.35), (-1.85, FLOOR + 0.868, 6.35)], CHART,
+    # port chart table (z 4.9 .. 6.3) and lockers
+    mb.box((-1.5, FLOOR + 0.84, 5.6), (0.85, 0.05, 1.4), WOOD, bevel=0.012)
+    mb.poly([(-1.85, FLOOR + 0.868, 5.0), (-1.15, FLOOR + 0.868, 5.0), (-1.15, FLOOR + 0.868, 6.2), (-1.85, FLOOR + 0.868, 6.2)], CHART,
             normal_u=(0, 1, 0), uvs=[(0.05, 0.05), (0.95, 0.05), (0.95, 0.95), (0.05, 0.95)])
-    for z in (5.15, 6.35):
+    for z in (5.0, 6.2):
         mb.box((-1.25, FLOOR + 0.42, z), (0.06, 0.84, 0.06), IRON)
-    mb.box((-1.5, FLOOR + 0.25, 5.75), (0.8, 0.04, 1.3), IRON)
-    col_box("Crew", (-1.5, FLOOR + 0.45, 5.75), (0.9, 0.9, 1.45))
+    mb.box((-1.5, FLOOR + 0.25, 5.6), (0.8, 0.04, 1.3), IRON)
+    col_box("Crew", (-1.5, FLOOR + 0.45, 5.6), (0.9, 0.9, 1.45))
     for z in (2.95, 3.6):
         mb.box((-1.78, FLOOR + 0.95, z), (0.45, 1.9, 0.6), GREEN, bevel=0.02)
         mb.box((-1.545, FLOOR + 1.1, z + 0.2), (0.02, 0.18, 0.04), BRASS)
@@ -707,7 +712,7 @@ def build_crew(parent):
     # ceiling pipes, lamps
     for (x, y, rad, mat) in ((-0.55, 2.1, 0.06, VERD), (0.55, 2.12, 0.05, RED), (0.0, 2.25, 0.07, GREEN)):
         mb.cylinder((x, y, za + 0.1), (x, y, zb - 0.1), rad, mat, segments=10, caps=False)
-    for z in (3.9, 6.2):
+    for z in (3.9, 5.9):
         cage_lamp_ceiling(mb, (0.05, 2.15, z))
     obj = mb.build()
     obj.parent = parent
@@ -750,6 +755,10 @@ def build_mid(parent):
     gauge(mb, (AIR_X - 0.05, 0.85, 1.6), (0, -90, 0), 0.11, DIAL_CELLS["Pressure"], 0.9)   # airlock still near sea pressure
     mb.torus((AIR_X - 0.13, 0.25, 1.9), (1, 0, 0), 0.13, 0.016, RED, seg_major=16, seg_minor=5)
     mb.cylinder((AIR_X - 0.04, 0.25, 1.9), (AIR_X - 0.13, 0.25, 1.9), 0.03, BRASS, segments=8)
+    # inner hatch lever (playtest: an open gull-wing hatch is outside the hull, so it could not be closed from inside)
+    mb.box((AIR_X - 0.05, 0.12, 1.32), (0.06, 0.34, 0.16), BRASS, bevel=0.01)
+    mb.box((AIR_X - 0.085, 0.3, 1.32), (0.01, 0.06, 0.12), HAZ)
+    lever_obj("Lever_Hatch", (AIR_X - 0.1, 0.0, 1.32), (0, 0, 0), 0.24, RED, parent)
     for z in (-0.9, 1.6):    # grab handles inside the airlock
         mb.tube([(-2.05, 0.2, z), (-1.95, 0.2, z + 0.05), (-1.95, 1.0, z + 0.05), (-2.05, 1.0, z)], 0.02, BRASS, segments=6)
     # corridor dressing: fuse box, pipes, emergency light
@@ -846,7 +855,8 @@ def build_engine(parent):
 
 def build_inner_doors(parent):
     def airlock_door(mb):
-        mb.box((0, 1.12, 0.0), (0.06, 2.24, 1.46), IRON, bevel=0.015)
+        # 1.58 x 2.33: covers the 1.5 x 2.25 opening by 4 cm each side (it was 1.46 wide with 2 cm light gaps: LV-011).
+        mb.box((0, 1.165, 0.0), (0.06, 2.33, 1.58), IRON, bevel=0.015)
         mb.box((0.04, 1.12, 0.0), (0.02, 2.0, 1.25), GREEN, bevel=0.01)
         mb.box((0.06, 1.05, -0.55), (0.04, 0.5, 0.05), BRASS, bevel=0.01)
         mb.box((0.04, 0.12, 0.0), (0.02, 0.12, 1.3), HAZ)
@@ -854,9 +864,18 @@ def build_inner_doors(parent):
         mb.cylinder((0.03, 1.75, 0.0), (0.05, 1.75, 0.0), 0.085, GLASS, segments=14)
     mesh_at("Door_AirlockInner", trs((AIR_X + 0.09, FLOOR, 0.3)), airlock_door, parent=parent)
 
+    # the sliding door's top track and floor guide on the mid-deck side of the airlock wall
+    def track(mb):
+        mb.box((0.0, 2.38, 1.05), (0.07, 0.06, 3.3), IRON, bevel=0.008)
+        mb.box((-0.03, 2.38, 1.05), (0.02, 0.09, 3.3), BRASS)
+        mb.box((0.02, 0.012, 1.05), (0.05, 0.024, 3.3), IRON)
+    mesh_at("Track_AirlockDoor", trs((AIR_X + 0.09, FLOOR, 0.0)), track, parent=parent)
+
     def engine_door(mb):
-        w, h = 1.16, 2.16
-        outline = [(x + w / 2, y) for x, y in rounded_top_outline(w, h, 0.33, 5)]
+        # Leaf = opening (1.2 x 2.2, r 0.35) + 4 cm overlap each side (playtest LV-010: it was 1.16 wide in a 1.2 m
+        # opening, 4.3 cm off-centre with a 4 cm light gap on the latch side and 3 cm at the top).
+        w, h = 1.28, 2.24
+        outline = [(x + w / 2, y) for x, y in rounded_top_outline(w, h, 0.39, 5)]
         mb.prism(outline, 0.08, IRON, m=trs((0, 0, -0.04)))
         mb.torus((w / 2, 1.1, 0.1), (0, 0, 1), 0.2, 0.022, RED, seg_major=18, seg_minor=5)
         mb.torus((w / 2, 1.1, -0.1), (0, 0, 1), 0.2, 0.022, BRASS, seg_major=18, seg_minor=5)
@@ -864,7 +883,8 @@ def build_inner_doors(parent):
             mb.cylinder((w / 2, 1.1, zz), (w / 2, 1.1, zz * 2.5), 0.04, BRASS, segments=8)
         for y in (0.3, 1.7):
             mb.cylinder((0.0, y, 0), (0.0, y + 0.25, 0), 0.045, BRASS, segments=8)
-    mesh_at("Door_Engine", trs((-0.6, FLOOR + 0.01, B4 + 0.12)), engine_door, parent=parent)
+    # Hinge on the frame line, leaf proud of the brass frame (bulkhead face B4 + 0.07, frame +0.075).
+    mesh_at("Door_Engine", trs((-0.64, FLOOR - 0.03, B4 + 0.19)), engine_door, parent=parent)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -902,7 +922,7 @@ def build_collision(parent):
         mb.box(((r + x_center + w / 2) / 2, 0.75, z), (r - (x_center + w / 2), 3.2, t), IRON)
         mb.box((x_center, (FLOOR + h + 2.4) / 2, z), (w, 2.4 - (FLOOR + h), t), IRON)
     zone_mb = {mb.name: mb for mb in objs}
-    bulk_boxes(zone_mb["Col_Crew_COL"], B1, 0.0, 1.3, 2.25)
+    bulk_boxes(zone_mb["Col_Crew_COL"], B1, 0.0, B1_DOOR[0], B1_DOOR[1])
     bulk_boxes(zone_mb["Col_Mid_COL"], B2, 0.8, 1.3, 2.25)
     bulk_boxes(zone_mb["Col_Mid_COL"], B3, 0.8, 1.3, 2.25)
     bulk_boxes(zone_mb["Col_Engine_COL"], B4, 0.0, 1.2, 2.2)
@@ -930,7 +950,7 @@ def build_anchors(root):
         "Light_Spot": trs((0, r_out_at(7.9) + 0.57, 8.1), (12, 0, 0)),
         "Light_Cockpit": trs((0, 1.7, 8.05), (90, 0, 0)),
         "Light_Crew_A": trs((0.05, 1.9, 3.9), (90, 0, 0)),
-        "Light_Crew_B": trs((0.05, 1.9, 6.2), (90, 0, 0)),
+        "Light_Crew_B": trs((0.05, 1.9, 5.9), (90, 0, 0)),
         "Light_Mid": trs((0.8, 1.88, 1.4), (90, 0, 0)),
         "Light_Airlock": trs((-1.2, AIR_TOP - 0.25, 0.3), (90, 0, 0)),
         "Light_Cargo_A": trs((0.0, 1.93, ZONES["Cargo"][0] + 1.4), (90, 0, 0)),
@@ -941,6 +961,7 @@ def build_anchors(root):
         "Light_Instruments": trs((0, FLOOR + 1.35, 8.75), (35, 0, 0)),
         "Seat_Pilot": trs((0, FLOOR + 0.57, 8.1)),
         "Seat_PilotEye": trs((0, FLOOR + 1.18, 8.2)),
+        "Anchor_HelmStand": trs((0.0, FLOOR, 7.15)),
         "Anchor_CargoHold": trs((0, FLOOR + 0.15, (ZONES["Cargo"][0] + ZONES["Cargo"][1]) / 2)),
         "Anchor_HatchOutside": trs((-3.0, FLOOR, 0.3), (0, 90, 0)),
         "Anchor_HatchInside": trs((-1.5, FLOOR, 0.3), (0, -90, 0)),
