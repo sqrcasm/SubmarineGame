@@ -44,7 +44,7 @@ Dependency: the cockpit layout change (A1) is done in the Blender generator, so 
   - Starting fuel 140 L.
   - Undock warns when below the round-trip estimate.
   - An emergency tow beacon at sea (paid on return, recovers the sub to the cradle).
-- [~] **A6 (S) Economy exploit and saves** (PT-007, CR-08, CR-16, CR-17). *Partial: FixLog 6, `debb2b7` (CR-16 save hardening open).*
+- [x] **A6 (S) Economy exploit and saves** (PT-007, CR-08, CR-16, CR-17). *Done: FixLog 6, `debb2b7`; CR-16 save hardening in FixLog 43.*
   - Persist collected dock-scrap IDs.
   - Back up the save before overwriting a newer or corrupt file; catch IOExceptions.
   - Clear `expeditionStarted` on redock.
@@ -63,14 +63,14 @@ Dependency: the cockpit layout change (A1) is done in the Blender generator, so 
 - [x] **B3 (M) Floating mesh parts at the source** (LV-002, LV-003, LV-006, LV-007, LV-008): crate handle brackets, floodlight mounts on the legs, a gas wheel hub, shelf stock placement, the hull cap. Fixed in generators, re-exported, validator clean. *Done: FixLog 14, `cb0c80b`.*
 - [x] **B4 (M) Doors fit their frames** (LV-010, LV-011, LV-012, CR-30): build leaf and frame from one opening definition, hinge on the frame line, 3 cm overlap, a recessed track for the sliding door, a doorway interlock (won't close on a player). Add `DoorFitTests` (EditMode) using `SceneValidator.CheckDoorFit`. *Done: FixLog 14, `cb0c80b`.*
 - [x] **B5 (S) Station doors and colliders** (LV-013, LV-014): two sealed bulkhead doors in the hangar walls (fixing the dead branch), colliders on pillars, legs and large props. *Done: FixLog 13, `cb0c80b`.*
-- [~] **B6 (S) Ruin markers** (LV-004): snap to terrain; extend a far seabed under the markers. *Partial: FixLog 13 (the far seabed comes with D3).*
-- [ ] **B7 (S) Validation suite in CI:** `SceneValidatorTests` (EditMode) fail on any MAJOR floating object or island, door fit, walkway block or pink material.
+- [x] **B6 (S) Ruin markers** (LV-004): snap to terrain; extend a far seabed under the markers. *Done: FixLog 13 (snapped to the terrain), 35 (far seabed under every marker).*
+- [x] **B7 (S) Validation suite in CI:** `SceneValidatorTests` (EditMode) fail on any MAJOR floating object or island, door fit, walkway block or pink material. *Done: `Assets/Tests/EditMode/ValidationTests.cs` runs the scene scan (fails on any BLOCKER or MAJOR) and the animation gates (fails on any failing clip); the playtest scenarios are PlayMode tests (`InputDrivenPlaytests`).*
 
 ## Pass B2: player animation, AAA workstream (after D2's player upgrade, or re-run its checks after D2)
 
 - [x] **B2.1 (M) Research and bar** (`AnimationResearch.md`, done by the research agent) and the quantitative gates (`AnimationValidator`, baseline done). *Done.*
 - [x] **B2.2 (L) Source set:** evaluate the free CC0 or commercial-use library (Quaternius Universal Animation Library if it can be downloaded without a login), retarget it onto the diver Humanoid, and fill gaps with hand-keyed clips in Blender (lead-boot gait at the game speeds, seated, levers, carry). *Done: Quaternius UAL 1+2 (CC0) plus generated clips (D-16, D-20), FixLog 16.*
-- [~] **B2.3 (L) Animator rebuild:** *Partial: 8-way locomotion, turns, upper-body and finger-grip layers, Humanoid foot/hand/look IK (`DiverIK`, built-in IK instead of the Animation Rigging package). Start/stop/pivot clips and the additive layer open.*
+- [~] **B2.3 (L) Animator rebuild:** *Partial: 8-way locomotion, turns, upper-body and finger-grip layers, Humanoid foot/hand/look IK (`DiverIK`); additive breathing with exertion and fear (FixLog 42); carry (42); idle variations (54). Start, stop and pivot clips and the seated sub-sway additive are not built (AN-009, D-62).*
   - base locomotion with directional blend and start/stop/pivot;
   - turn-in-place;
   - upper-body mask layer (interact, carry);
@@ -91,8 +91,8 @@ Dependency: the cockpit layout change (A1) is done in the Blender generator, so 
 
 ## Pass D: graphics and atmosphere (realistic AAA target)
 
-- [~] **D0 (M) Style guide rewrite** (`StyleGuide.md`: realistic, physically based, oppressive), `WaterTechDecision.md`, CC0 material sourcing (Poly Haven, ambientCG) and `Credits.md`. *Partial: CC0 material library and credits done (FixLog 15, `11a0693`); style guide and water decision open.*
-- [ ] **D1 (L) Water:**
+- [x] **D0 (M) Style guide rewrite** (`StyleGuide.md`: realistic, physically based, oppressive), `WaterTechDecision.md`, CC0 material sourcing (Poly Haven, ambientCG) and `Credits.md`. *Done: CC0 material library and credits (FixLog 15), the Hadal Industrial `StyleGuide.md` (FixLog 33, exterior lights added in pass E), `WaterTechDecision.md` (pass D1).*
+- [x] **D1 (L) Water:** *Done: FixLog 30–32. Raymarched volumetric lamps on High were not added: improved cones carry the look on every tier (`WaterTechDecision.md`).*
   - Gerstner moon pool and sea-surface clipmap;
   - refraction (Medium and up), reflections, foam, SSS;
   - underwater per-channel absorption pass;
@@ -101,24 +101,24 @@ Dependency: the cockpit layout change (A1) is done in the Blender generator, so 
   - caustics depth fade;
   - beam-lit marine snow;
   - lamp volumetrics (High raymarch; Low and Medium improved cones).
-- [ ] **D2 (L) Submarine and player assets** (the 3D ASSET REFINEMENT steps):
+- [x] **D2 (L) Submarine and player assets** (the 3D ASSET REFINEMENT steps): *Done: FixLog 16 (HD diver, originals in `Assets/Legacy`), 33 (exterior), 59, 60, 62 (interior, placards, gauges).*
   - hull rebuild (plating, seams, rivets, hatch rings, thrusters, ballast tanks, masts, lamp housings, rails, growth and corrosion) with LODs and PBR;
   - interior and cockpit detail;
   - upgraded diver (HD helmet, suit materials, details) with originals kept in `Assets/Legacy`.
-- [ ] **D3 (L) Station and props:** kit rebuild (bevels, panels, pipes, beams, grating), PBR plus decals, hero props (pump, salvage counter, workbench, terminal, board, crane), clutter rebuild, marine growth outside, LODs.
-- [ ] **D4 (M) Lighting and post:** per-zone colour temperatures, cookies, reflection probes, ACES with grading, SSAO per tier, bloom threshold, dithering and grain, exposure per space.
-- [ ] **D5 (S) Per-tier perf validation** after each sub-pass (`-perfcapture`), recorded in `PerfReport.md`.
+- [x] **D3 (L) Station and props:** kit rebuild (bevels, panels, pipes, beams, grating), PBR plus decals, hero props (pump, salvage counter, workbench, terminal, board, crane), clutter rebuild, marine growth outside, LODs. *Done: FixLog 34, 35, 40, 50, 51 (props, far seabed, rocks, kit, LODs), 56 (exterior lights). Marine growth on the station's outside was not added.*
+- [x] **D4 (M) Lighting and post:** per-zone colour temperatures, cookies, reflection probes, ACES with grading, SSAO per tier, bloom threshold, dithering and grain, exposure per space. *Done: FixLog 36 (per-band grade, ACES, SSAO on Medium and High, grain, dithering), 56 (exterior lamps and strobes), 57 (emissives restored).*
+- [x] **D5 (S) Per-tier perf validation** after each sub-pass (`-perfcapture`), recorded in `PerfReport.md`. *Done: editor hero stats after each sub-pass; player `-perfcapture` per tier at the end of pass E (`PerfReport.md`).*
 
 ## Pass E: polish, logic, cleanup, performance
 
-- [ ] **E1 (M) Audio:**
+- [x] **E1 (M) Audio:** *Done: FixLog 41 (CC0 recorded layers, reverb per space, breathing loops with exertion and fear, contact-driven footsteps per surface).*
   - CC0 recorded layers (footsteps per surface, impacts);
   - reverb snapshots per space;
   - breathing and gear;
   - contact-driven footsteps.
-- [ ] **E2 (S) Remaining code findings:** CR-13, CR-14, CR-22 to CR-28, CR-32, CR-36 (quarantine the legacy scripts and remove the legacy scenes from Build Settings).
-- [ ] **E3 (S) Onboarding:** launch-checklist clipboard and dashboard lamps (PT-008), contextual tags.
-- [ ] **E4 (S) Final perf pass,** LOD distances and GC check; update `PerfReport.md`.
+- [~] **E2 (S) Remaining code findings:** CR-13, CR-14, CR-22 to CR-28, CR-32, CR-36 (quarantine the legacy scripts and remove the legacy scenes from Build Settings). *Partial: FixLog 43–49 (CR-13, CR-14, CR-16, CR-22 to CR-26), CR-36 partly (D-50). CR-32 (tuning on components) left open as POLISH.*
+- [x] **E3 (S) Onboarding:** launch-checklist clipboard and dashboard lamps (PT-008), contextual tags. *Done: FixLog 38 (pre-dive checklist board), 47 (the way home), 24 (contextual tags).*
+- [x] **E4 (S) Final perf pass,** LOD distances and GC check; update `PerfReport.md`. *Done: FixLog 51 (kit LODs), 61 (per-frame allocations), `PerfReport.md` (playtest E4).*
 
 ## Phase C loops
 

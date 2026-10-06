@@ -18,6 +18,11 @@ Every asset replaced or refined in the playtest passes, with before and after nu
 | 6 | 2026-10-06 | Service props and dressing, 16 pieces (`build_props.py`) | 160-1,382 triangles: primitives, floating handles and stock (audit 2-3) | See [4](#4-station-props) | Generated | `previews/prop_*.png`, `after/station_*` |
 | 7 | 2026-10-06 | Rocks: five 2 m rocks and three 10 m boulders, 3 LODs each (`build_seabed.py`) | Five 320-triangle blobs, scaled up to 8x | See [6](#6-rocks) | Generated; scanned `dark_rock` and `lichen_rock` (CC0) | `previews/rock_*.png` |
 | 8 | 2026-10-06 | New: pre-dive checklist board (`build_notices.py`), the salvage scale's weighing dial (`build_gauges.py -- scale`), the diver's belt lamp (`build_props.py`) | — | 4,692 / — / 732 triangles | Generated; Barlow Condensed (OFL) lettering | `after/helm_00b_checklist_board.jpg`, `after/station_belt_lamp.jpg` |
+| 9 | 2026-10-06 | Submarine interior, five zones (`build_submarine.py`, `sub_parts.py`) | 21k triangles: bare hull plating, six inside-out ribs, brass arch door frames, a few plain pipes | See [7](#7-submarine-interior) | Generated | `graphics_before_after/04_*_e`, `05_*_e`; `previews/passE_interior_before_after_*.png` |
+| 10 | 2026-10-06 | Interior placards, 12 plates (`build_placards.py`) | Black bars standing in for lettering | Lettered enamel atlas, one material | Generated; Barlow Condensed (OFL) | `graphics_before_after/05_*_e`; `previews/placards.png` |
+| 11 | 2026-10-06 | Gauges, 16 in the sub (`build_submarine.py`) | 14-20 sided flat bezel washer, 7 %-wide bar needles | Turned bezel with a rounded lip, seat ring, domed glass, tapered needle with counterweight and boss; 28-40 segments | Generated | `graphics_before_after/04_cockpit_seated_e` |
+| 12 | 2026-10-06 | Station exterior lights: `SM_Kit_MarkerLamp` (748 / 342 triangles), `SM_Kit_StrobeBeacon` (464), porthole glow discs and the `T_FX_WindowGlow_E` glimpse, flood beams (`SM_FX_FloodCone`) | Red roof lamps that vanished past 10 m; floods lit only the seabed | See [8](#8-station-exterior-lights) | Generated | `review/ext_*`, `graphics_before_after/01_*_e` |
+| 13 | 2026-10-06 | Kit LODs for 15 instanced pieces (`build_station_kit.py`) | LOD0 only | LOD1: loose parts under 7 cm stripped, then Decimate 0.5 (see [5](#5-station-kit)) | Generated | Hero stats: hangar 1,046k → 890k triangles |
 
 ## 1. PBR material library
 
@@ -127,3 +132,29 @@ posts, three prop pairs spread. Static scan after: BLOCKER 0, MAJOR 0.
 | Shape | Smooth noise blobs | Noise displacement, 2-8 fracture planes, strata bands, flat base |
 | Material | Rock only, stretched 8x on big ones | Rock plus growth patches on up-facing faces; boulders built at size (scan at true scale) |
 | Runtime | Every mesh a collider | LOD1 is the collider (rocks over 1.5 m); LOD switch at 0.3 / 0.08 / 0.012 screen height |
+
+## 7. Submarine interior
+
+Built by the interior pass in `build_submarine.py` and `sub_parts.py`. Only the five `Int_*` meshes changed; the
+FBX keeps its 60 objects, names, colliders, doors, levers and needles.
+
+| Zone | Before (tris) | After (tris) | What it has now |
+|---|---|---|---|
+| Cockpit | 4,920 | 16,202 | Dash pipes into a brass manifold, gauge panel feeds and brackets, bolted dome ring, extinguisher, telephone, clipboard; rebuilt gauges |
+| Crew | 4,068 | 15,484 | Hatch trunk over the ladder (shut lid, handwheel, dogs), chart lamp, first-aid box, bunk lamps, curtain rail, lettered locker plates |
+| Mid and airlock | 3,906 | 22,418 | Two breaker boards, telephone, AIRLOCK sign; airlock rim, strapped air-bottle rack, gear locker, hook board with hoses, ceiling beams |
+| Cargo | 3,620 | 15,232 | Winch with end frames, motor, pendant and hook; ratchet straps on the crates; CARGO HOLD plate |
+| Engine | 4,642 | 20,660 | Pipes turning down to the hydrant, air outlet, bilge and engine; exhaust collector and riser; generator board, tool board, fuel valves, shaft seal, bolted manhole |
+| Every zone | — | — | T-section ring frames 0.5-0.95 m apart, stringers at ±60°, five pipe runs aligned through every bulkhead (flanges, clamps, valves, gauges), two cable trays, conduit and junction boxes, floor-edge gratings, steel door frames with dogs |
+
+Checks: walkways, doorways (plus 0.1 m), the airlock slide, the engine door's swing, the five lever sweeps, the dash
+face and 343 sight lines from the pilot's eye were sampled every 1.5 cm against the new geometry with no hits.
+
+## 8. Station exterior lights
+
+| Item | Before | After |
+|---|---|---|
+| Outline | None: the station read as a dark block within 30 m | 28 marker lamps along the roof edge and 26 along the deck line (`M_Emit_Marker`, emission 28); the roof row also bakes small pools of light onto the plating |
+| Portholes | Dark glass | Outward-facing glow discs behind the glass with a painted glimpse of the lamp-lit hangar (`M_Emit_WindowGlow`); culled from inside |
+| Floodlights | Lit the seabed only | Scattering beams (shaft shader, dimmed by the water between beam and eye) |
+| Roof beacons | Steady red lamps, invisible past 10 m (red is absorbed first) | White double-flash homing strobes every 2.5 s (`StationBeacon`, clear lens `M_Emit_StrobeLens`) |
