@@ -35,6 +35,7 @@ namespace SubGame.Playtest
         private readonly List<string> toasts = new List<string>();
         private readonly List<string> errors = new List<string>();
         private InputSettings originalSettings;
+        private bool asyncShaders = true;
         private string shotDir;
         private int failures;
 
@@ -76,6 +77,11 @@ namespace SubGame.Playtest
             InputSystem.settings = s;
             kb = InputSystem.AddDevice<Keyboard>("PlaytestKeyboard");
             mouse = InputSystem.AddDevice<Mouse>("PlaytestMouse");
+#if UNITY_EDITOR
+            // Captures must never show the editor's cyan placeholder for a shader variant that is still compiling.
+            asyncShaders = UnityEditor.ShaderUtil.allowAsyncCompilation;
+            UnityEditor.ShaderUtil.allowAsyncCompilation = false;
+#endif
 
             Log($"=== Playtest '{scenario}' {DateTime.Now:yyyy-MM-dd HH:mm:ss}, Unity {Application.unityVersion}, screen {Screen.width}x{Screen.height}");
             float timeout = Time.realtimeSinceStartup + 30f;
@@ -141,6 +147,9 @@ namespace SubGame.Playtest
             if (kb != null) InputSystem.RemoveDevice(kb);
             if (mouse != null) InputSystem.RemoveDevice(mouse);
             if (originalSettings != null) InputSystem.settings = originalSettings;
+#if UNITY_EDITOR
+            UnityEditor.ShaderUtil.allowAsyncCompilation = asyncShaders;
+#endif
             Status = $"done {scenario}: {failures} failed, {errors.Count} errors";
             Destroy(gameObject);
         }
