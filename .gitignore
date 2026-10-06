@@ -118,3 +118,6 @@ Art/BlenderSource/previews/
 
 # Player builds
 /Builds/
+
+# Raw CC0 texture downloads (provenance only; the processed maps live in Assets/Art/Textures/PBR)
+/Art/TextureSource/CC0/

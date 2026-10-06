@@ -33,7 +33,8 @@ Section 4.12 lists the gaps this research exposes.
 3. **Weight lives where the mass is.**
    - Each kg added to a foot cuts walking step frequency by 2.5–3%. Trunk mass lengthens stance and DS instead (+65%
      body mass gave +26% DS and +5% duty factor).
-   - A Mark V rig weighs about 86–90 kg: about 25 kg of helmet and breastplate, about 8 kg per boot and 38 kg of belt.
+   - A Mark V rig weighs about 86–93 kg (190–204 lb): about 25 kg of helmet and breastplate, about 8 kg per boot,
+     38 kg of belt and 14 kg of dress.
    - Diver target: 0.9–1.2 m/s, 80–95 spm, 25–30% DS, low foot clearance, a short "grounded" jog instead of a run.
 4. **Walks vault, runs compress.** In a walk the centre of mass is highest at mid-stance and lowest at DS, just after
    heel strike. In a run it is lowest at mid-stance. Hips, head and the first-person camera must share this phase.
@@ -72,12 +73,12 @@ Section 4.12 lists the gaps this research exposes.
 
 ### 2.1 Naughty Dog: The Last of Us Part I and II, Uncharted 4
 
-- **The Last of Us (2013).** The GDC 2014 melee talk covered animation syncing for paired kills, alongside the Ellie
-  buddy-AI talk. Animation was designed together with the systems
+- **The Last of Us (2013).** The GDC 2014 melee talk covered animation syncing and the hybrid gunplay-melee design,
+  alongside the Ellie buddy-AI talk. Animation was designed together with the systems
   ([Naughty Dog](https://www.naughtydog.com/blog/2014_naughty_dog_gdc_talks_and_the_last_of_us_accolades)).
-- **The Last of Us Part II (2020).** Motion matching ran locomotion, traversal, melee and cover for the player and for
-  NPCs (humans, infected, dogs, horses). The abstract describes "initial joy, later frustration and ultimate fear": the
-  data and tooling are expensive
+- **The Last of Us Part II (2020).** Naughty Dog switched to motion matching, used mainly for locomotion and also for
+  traversal, melee and cover. The abstract describes "initial joy, later frustration and ultimate fear": the data and
+  tooling are expensive
   ([GDC Vault](https://gdcvault.com/play/1027118/Motion-Matching-in-The-Last),
   [Naughty Dog](https://www.naughtydog.com/blog/naughty_dog_at_gdc_2021)).
 - **Uncharted 4 (2016).** A "more grounded" Drake; a reach mechanic for hand placement, with slower, shakier climbs on
@@ -148,7 +149,8 @@ Section 4.12 lists the gaps this research exposes.
   ([GamersDecide](https://gamersdecide.com/articles/why-metro-exodus-provides-immersive-experience),
   [Game Developer](https://www.gamedeveloper.com/design/user-interface-design-in-video-games)).
 - **Subnautica.**
-  - "Movement is slow. The world is largely blue... It's hard to gate the player's movement"
+  - Charlie Cleveland names the core underwater problems: slow movement, a largely blue world, slow projectiles, and
+    movement that is hard to gate
     ([Vice](https://www.vice.com/en/article/qkvy47/there-arent-many-underwater-games-but-subnautica-proves-thats-a-mistake)).
   - The design leverages player fears
     ([GDC Vault](https://www.gdcvault.com/play/1025745/The-Design-of-Subnautica)).
@@ -166,8 +168,8 @@ Section 4.12 lists the gaps this research exposes.
   [Game Developer](https://gamedeveloper.com/programming/most-inspiring-game-animation-tech-talks-of-2016)).
   - Picks the mocap frame matching current pose plus planned trajectory, then blends briefly. The capture follows a
     "dance card" of starts, stops, circles, 45–180° planted turns and strafes.
-  - The other numbers in section 1 come from here: the 15 cm clamp, the 1 m stop, the +10%/−20% time-scale limit,
-    toe lock, and hips pulled to the lowest foot.
+  - Also the source of the ≈ 15 cm root clamp (section 4.6), the ≈ 1 m stop, the +10%/−20% time-scale limit, toe
+    locking and hips pulled to the lowest foot.
 - **Paragon, UE5 and Lyra.** Paragon used "reverse root motion" to world markers for starts, stops and pivots, stride
   warping up to 60%, ground-normal foot IK and hip springs (same roundup). UE orientation warping defaults to 90°
   ([Epic](https://dev.epicgames.com/documentation/en-us/unreal-engine/pose-warping-in-unreal-engine)). Lyra
@@ -418,14 +420,15 @@ These come from reading the code, not from a playtest.
 2. **The start is too fast.** At 9 m/s² the diver reaches walk speed in 0.18 s; a human takes about 2 steps
    (≈ 1.2 s).
 3. **The bob drifts and has the wrong shape.**
-   - The bob uses a 0.72 m step, the footstep audio 0.68 m and the clip 0.66 m. The bob drifts about 1 step every
-     12 against the boots, and the audio about 1 every 33.
+   - The bob uses a fixed 0.72 m step and the footstep audio a 0.68–1.05 m step. The animated boots step 0.66 m at
+     1.2 m/s, or about 0.8 m (estimated from the weighted cycle length) in the default 1.6 m/s walk/run blend. So the bob drifts against the boots by about 1 step
+     every 8–12, and the audio by about 1 every 20–35.
    - `-|sin|` puts the velocity cusp at the top of the arc and the smooth trough mid-step: the inverse of walking.
 4. **The landing spring overshoots.** k = 140 and c = 14 give ζ ≈ 0.59: 10% overshoot, ≈ 0.57 s to settle, and up to
    ≈ 8.5 cm of dip. The comment says "critically damped", which needs c ≈ 23.7.
 5. **Shake translates up to 3.5 cm** in interiors 1–3 m wide.
 6. **There are no bob, shake or FOV settings.** `BaseFov` is never set.
-7. **Transitions cannot be interrupted:** every one uses `InterruptionSource.None`.
+7. **Transitions cannot be interrupted:** `AnimatorBuilder` sets `InterruptionSource.None` on every transition.
 8. **Footsteps come from a distance accumulator,** not from contact events.
 
 ---
