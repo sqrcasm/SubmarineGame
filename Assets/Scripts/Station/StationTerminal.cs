@@ -35,6 +35,24 @@ namespace SubGame
 
         public static StationTerminal Focused { get; private set; }
 
+        private static readonly System.Collections.Generic.List<StationTerminal> All = new System.Collections.Generic.List<StationTerminal>();
+
+        /// <summary>Server check for a client's transaction (CR-14): is there a terminal of this kind within reach of the
+        /// point? True when the scene has none of that kind (tests and tools run without the station).</summary>
+        public static bool AnyWithin(TerminalKind kind, Vector3 point, float reach)
+        {
+            bool any = false;
+            for (int i = 0; i < All.Count; i++)
+            {
+                StationTerminal t = All[i];
+                if (t == null || t.kind != kind) continue;
+                any = true;
+                if ((t.transform.position - point).sqrMagnitude <= reach * reach) return true;
+            }
+
+            return !any;
+        }
+
         private float lampBase;
         private int selected;
         private string status;
@@ -73,10 +91,15 @@ namespace SubGame
             if (statusLamp != null) lampBase = statusLamp.intensity;
         }
 
-        private void OnEnable() => GameSession.StateChanged += OnStateChanged;
+        private void OnEnable()
+        {
+            GameSession.StateChanged += OnStateChanged;
+            All.Add(this);
+        }
 
         private void OnDisable()
         {
+            All.Remove(this);
             GameSession.StateChanged -= OnStateChanged;
             if (Focused == this) End();
         }

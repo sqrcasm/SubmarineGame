@@ -241,9 +241,65 @@ namespace SubGame
             float range = Mathf.Max(10f, vessel.Stats.sonarRange);
             page.Add(Pad(" HDG " + D3(Heading()), L(range) + " M "));
             for (int i = 0; i < 6; i++) page.Blank();
-            page.Add(vessel.InRecoveryWindow ? " CRADLE: HOLD STILL" : string.Empty, CrtStyle.Warn);
-            page.Add(CourseRow(" CRS "));
+            string cradle = CradleRow();
+            page.Add(vessel.InRecoveryWindow ? " CRADLE: HOLD STILL" : cradle ?? string.Empty, vessel.InRecoveryWindow ? CrtStyle.Warn : CrtStyle.Normal);
+            page.Add(CourseRow(Homeward ? " HOME " : " CRS "));
         }
+
+        // ------------------------------------------------------------------ the way home (PT-015)
+
+        private const float ArrivedRadius = 80f;
+        private const float CradleGuideRadius = 60f;
+        private bool visitedRuin;
+
+        /// <summary>After the ruin has been reached on this dive, the course bug and the course row point home.</summary>
+        private bool Homeward
+        {
+            get
+            {
+                if (vessel.IsDocked) visitedRuin = false;
+                RuinMarker marker = RuinMarker.ForSelectedMap();
+                if (!visitedRuin && marker != null && !vessel.IsDocked)
+                {
+                    Vector3 d = marker.transform.position - vessel.transform.position;
+                    d.y = 0f;
+                    if (d.sqrMagnitude < ArrivedRadius * ArrivedRadius) visitedRuin = true;
+                }
+
+                return visitedRuin;
+            }
+        }
+
+        private Vector3? CourseTarget()
+        {
+            if (Homeward)
+            {
+                DockingPort port = DockingPort.FindNearest(vessel.transform.position, float.MaxValue);
+                return port != null ? port.DockedPosition : (Vector3?)null;
+            }
+
+            RuinMarker marker = RuinMarker.ForSelectedMap();
+            return marker != null ? marker.transform.position : (Vector3?)null;
+        }
+
+        /// <summary>Close to the cradle on the way back: bearing, distance and how far to rise or dive into the capture
+        /// window (3-14 m under the cradle), e.g. " CRADLE 012 018M RISE 04M".</summary>
+        private string CradleRow()
+        {
+            if (vessel.IsDocked || vessel.IsDocking || !vessel.RecoveryArmed) return null;
+            DockingPort port = DockingPort.FindNearest(vessel.transform.position, CradleGuideRadius + vessel.RecoveryMaxDepth);
+            if (port == null) return null;
+            Vector3 d = port.DockedPosition - vessel.transform.position;
+            float horizontal = new Vector2(d.x, d.z).magnitude;
+            if (horizontal > CradleGuideRadius) return null;
+            float below = d.y;
+            string vertical = below < vessel.RecoveryMinDepth ? "DIVE " + L2(vessel.RecoveryMinDepth - below) + "M"
+                : below > vessel.RecoveryMaxDepth ? "RISE " + L2(below - vessel.RecoveryMaxDepth) + "M"
+                : horizontal > vessel.RecoveryRadius ? "DEPTH OK" : "OVERHEAD";
+            return " CRADLE " + D3(Bearing(new Vector3(d.x, 0f, d.z))) + " " + L(horizontal) + "M " + vertical;
+        }
+
+        private static string L2(float value) => Mathf.Clamp(Mathf.CeilToInt(value), 0, 99).ToString("00");
 
         private void CardPage()
         {
@@ -276,9 +332,9 @@ namespace SubGame
 
         private string CourseRow(string head)
         {
-            RuinMarker marker = RuinMarker.ForSelectedMap();
-            if (marker == null) return head + "---";
-            Vector3 d = marker.transform.position - vessel.transform.position;
+            Vector3? target = CourseTarget();
+            if (!target.HasValue) return head + "---";
+            Vector3 d = target.Value - vessel.transform.position;
             d.y = 0f;
             return Pad(head + D3(Bearing(d)), Mathf.RoundToInt(d.magnitude).ToString("0000") + " M ");
         }
@@ -364,10 +420,10 @@ namespace SubGame
             scope.Sweep = sweep;
             scope.Transmitting = true;
             scope.Ping = instruments != null ? Mathf.Clamp01(1f - instruments.SincePing / 0.4f) : 0f;
-            RuinMarker marker = RuinMarker.ForSelectedMap();
-            if (marker != null)
+            Vector3? target = CourseTarget();
+            if (target.HasValue)
             {
-                Vector3 d = marker.transform.position - vessel.transform.position;
+                Vector3 d = target.Value - vessel.transform.position;
                 d.y = 0f;
                 float bearing = Bearing(d);
                 scope.CourseBearing = bearing;

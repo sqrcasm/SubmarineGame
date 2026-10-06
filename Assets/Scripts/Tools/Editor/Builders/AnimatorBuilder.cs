@@ -23,6 +23,7 @@ namespace SubGame.EditorTools
         public const string MaskPath = DiverImportSetup.Folder + "/AM_DiverHD_UpperBody.mask";
         public const string GripMaskLPath = DiverImportSetup.Folder + "/AM_DiverHD_FingersL.mask";
         public const string GripMaskRPath = DiverImportSetup.Folder + "/AM_DiverHD_FingersR.mask";
+        public const string BreathClipPath = DiverImportSetup.Folder + "/AN_DiverHD_Breath.anim";
 
         public static AnimatorController Build()
         {
@@ -58,6 +59,7 @@ namespace SubGame.EditorTools
             ctrl.AddParameter("Seated", AnimatorControllerParameterType.Bool);
             ctrl.AddParameter("Dead", AnimatorControllerParameterType.Bool);
             ctrl.AddParameter("Carrying", AnimatorControllerParameterType.Bool);
+            ctrl.AddParameter("BreathPhase", AnimatorControllerParameterType.Float);
             foreach (string trig in new[] { "Jump", "Die", "Climb", "TurnLeft", "TurnRight", "Interact", "InteractHeavy", "PickUp", "Flinch" })
                 ctrl.AddParameter(trig, AnimatorControllerParameterType.Trigger);
 
@@ -252,10 +254,71 @@ namespace SubGame.EditorTools
                 gsm.defaultState = State(gsm, "Grip", clips.GetValueOrDefault("Grip"), 320, 0);
             }
 
+            // ---------------------------------------------------------------- breathing (additive, pass E / AN believability)
+            // One breath per clip second; DiverAnimator drives the clip's time from BreathPhase (synced to the helmet's
+            // breathing audio for the owner) and the layer weight from the breath depth. Hand and foot IK solve on top.
+            var breath = new AnimatorControllerLayer
+            {
+                name = "Breath",
+                defaultWeight = 0.6f,
+                blendingMode = AnimatorLayerBlendingMode.Additive,
+                iKPass = false,
+                stateMachine = new AnimatorStateMachine { name = "Breath", hideFlags = HideFlags.HideInHierarchy },
+            };
+            AssetDatabase.AddObjectToAsset(breath.stateMachine, ctrl);
+            ctrl.AddLayer(breath);
+            AnimatorStateMachine bsm = ctrl.layers[ctrl.layers.Length - 1].stateMachine;
+            AnimatorState breathe = State(bsm, "Breathe", BuildBreathClip(), 320, 0);
+            breathe.timeParameterActive = true;
+            breathe.timeParameter = "BreathPhase";
+            bsm.defaultState = breathe;
+
             EditorUtility.SetDirty(ctrl);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"animator: {ctrl.layers.Length} layers, {ctrl.parameters.Length} params, base states {sm.states.Length}, loco children {loco.children.Length}");
             return ctrl;
+        }
+
+        /// <summary>
+        /// A one-second breath as humanoid muscle curves, rest pose at both ends (the additive reference is frame 0):
+        /// inhale over 38 % (the chest lifts and opens, the shoulders rise), a short hold, exhale to 90 %, rest. Small
+        /// amplitudes: a lead-booted diver in a corselet breathes with the shoulders more than the chest.
+        /// </summary>
+        private static AnimationClip BuildBreathClip()
+        {
+            var clip = AssetDatabase.LoadAssetAtPath<AnimationClip>(BreathClipPath);
+            if (clip == null)
+            {
+                clip = new AnimationClip { name = "AN_DiverHD_Breath" };
+                AssetDatabase.CreateAsset(clip, BreathClipPath);
+            }
+
+            clip.ClearCurves();
+            (float t, float v)[] shape = { (0f, 0f), (0.19f, 0.5f), (0.38f, 1f), (0.42f, 1f), (0.66f, 0.45f), (0.9f, 0f), (1f, 0f) };
+            (string muscle, float amplitude)[] muscles =
+            {
+                ("Spine Front-Back", -0.012f),
+                ("Chest Front-Back", -0.035f),
+                ("UpperChest Front-Back", -0.03f),
+                ("Left Shoulder Down-Up", 0.07f),
+                ("Right Shoulder Down-Up", 0.07f),
+                ("Neck Nod Down-Up", 0.02f),
+            };
+            foreach ((string muscle, float amplitude) in muscles)
+            {
+                var keys = new Keyframe[shape.Length];
+                for (int i = 0; i < shape.Length; i++) keys[i] = new Keyframe(shape[i].t, shape[i].v * amplitude);
+                var curve = new AnimationCurve(keys);
+                for (int i = 0; i < keys.Length; i++) AnimationUtility.SetKeyLeftTangentMode(curve, i, AnimationUtility.TangentMode.ClampedAuto);
+                for (int i = 0; i < keys.Length; i++) AnimationUtility.SetKeyRightTangentMode(curve, i, AnimationUtility.TangentMode.ClampedAuto);
+                AnimationUtility.SetEditorCurve(clip, EditorCurveBinding.FloatCurve(string.Empty, typeof(Animator), muscle), curve);
+            }
+
+            AnimationClipSettings settings = AnimationUtility.GetAnimationClipSettings(clip);
+            settings.loopTime = true;
+            AnimationUtility.SetAnimationClipSettings(clip, settings);
+            EditorUtility.SetDirty(clip);
+            return clip;
         }
 
         private static void AddAction(AnimatorStateMachine sm, AnimatorState empty, AnimatorState carry, string name, AnimationClip clip, float speed, Vector3 pos)

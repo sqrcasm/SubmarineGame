@@ -85,7 +85,10 @@ namespace SubGame.EditorTools
             // DiverController first: DiverInteractor [RequireComponent]s it and would otherwise auto-add a duplicate.
             var diver = root.AddComponent<DiverController>();
             root.AddComponent<PlayerInventory>();
+            root.AddComponent<CarryVisual>();   // carried scrap in the hands (AN-007)
             var anim = root.AddComponent<DiverAnimator>();
+            // Helmet breathing (playtest AU-004): DiverController enables it for the owner only.
+            AudioAssets.WireBreathing(root.AddComponent<BreathingAudio>());
             var interactor = root.AddComponent<DiverInteractor>();
             interactor.enabled = false;
             Debug.Assert(root.GetComponents<DiverController>().Length == 1, "duplicate DiverController");
@@ -119,6 +122,8 @@ namespace SubGame.EditorTools
             }
 
             var ik = body.AddComponent<DiverIK>();
+            // Belt lamp on a lanyard (animation review: secondary motion), swung by DiverBeltLamp.
+            root.AddComponent<DiverBeltLamp>().Configure(AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Art/Props/SM_Diver_BeltLamp.fbx"));
             var lods = body.GetComponent<LODGroup>();
             if (lods != null)
             {

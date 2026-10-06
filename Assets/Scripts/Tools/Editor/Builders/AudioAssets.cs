@@ -173,6 +173,14 @@ namespace SubGame.EditorTools
             BuildUtil.Set(director, "uiGroup", Group(mixer, "UI"));
         }
 
+        /// <summary>The helmet breathing loops (make_audio.py). No mixer group: the helmet's air is never muffled by the
+        /// underwater snapshot.</summary>
+        public static void WireBreathing(BreathingAudio breathing)
+        {
+            AudioClip Load(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{LoopFolder}/{name}.wav");
+            breathing.Configure(Load("Loop_BreathCalm"), Load("Loop_BreathExert"), Load("Loop_BreathFear"), null);
+        }
+
         /// <summary>Assigns the synthesized loops and mixer groups to the sub prefab's loop sources.</summary>
         public static void WireSubmarineLoops(GameObject subPrefabRoot)
         {

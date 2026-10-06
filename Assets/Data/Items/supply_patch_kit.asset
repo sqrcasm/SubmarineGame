@@ -14,7 +14,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: SubGame.Core::SubGame.Core.ItemDefinition
   id: supply_patch_kit
   displayName: Hull Patch Kit
-  description: Rivets, sealant and a prayer. Stowed aboard for emergencies.
+  description: Rivets, sealant and a prayer. The crew patches the worst leak when
+    the hull drops below a third (+25 %).
   category: 1
   valueRange: {x: 0, y: 0}
   buyPrice: 80

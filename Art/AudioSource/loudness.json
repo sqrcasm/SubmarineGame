@@ -32,12 +32,12 @@
  "ClampsEngage_00": {
   "peak_db": -1.01,
   "seconds": 5.0,
-  "short_term_db": -7.45
+  "short_term_db": -7.42
  },
  "ClampsRelease_00": {
   "peak_db": -1.01,
   "seconds": 6.0,
-  "short_term_db": -10.16
+  "short_term_db": -10.09
  },
  "DistantKnock_00": {
   "peak_db": -3.1,
@@ -122,12 +122,12 @@
  "Drop_00": {
   "peak_db": -1.01,
   "seconds": 1.262,
-  "short_term_db": -13.43
+  "short_term_db": -13.33
  },
  "Drop_01": {
   "peak_db": -1.01,
   "seconds": 1.153,
-  "short_term_db": -13.86
+  "short_term_db": -13.83
  },
  "Drop_02": {
   "peak_db": -1.01,
@@ -147,62 +147,62 @@
  "FootstepGrate_00": {
   "peak_db": -1.01,
   "seconds": 0.886,
-  "short_term_db": -13.07
+  "short_term_db": -12.96
  },
  "FootstepGrate_01": {
   "peak_db": -1.01,
   "seconds": 0.901,
-  "short_term_db": -13.87
+  "short_term_db": -14.29
  },
  "FootstepGrate_02": {
   "peak_db": -1.01,
   "seconds": 0.872,
-  "short_term_db": -13.84
+  "short_term_db": -13.97
  },
  "FootstepGrate_03": {
   "peak_db": -1.01,
-  "seconds": 1.082,
-  "short_term_db": -14.89
+  "seconds": 1.083,
+  "short_term_db": -14.29
  },
  "FootstepGrate_04": {
   "peak_db": -1.01,
   "seconds": 1.054,
-  "short_term_db": -13.21
+  "short_term_db": -13.27
  },
  "FootstepGrate_05": {
   "peak_db": -1.01,
   "seconds": 0.855,
-  "short_term_db": -15.21
+  "short_term_db": -14.98
  },
  "FootstepMetal_00": {
   "peak_db": -1.01,
   "seconds": 0.956,
-  "short_term_db": -15.3
+  "short_term_db": -15.62
  },
  "FootstepMetal_01": {
   "peak_db": -1.01,
   "seconds": 0.844,
-  "short_term_db": -11.59
+  "short_term_db": -11.35
  },
  "FootstepMetal_02": {
   "peak_db": -1.01,
   "seconds": 0.854,
-  "short_term_db": -13.35
+  "short_term_db": -13.25
  },
  "FootstepMetal_03": {
   "peak_db": -1.01,
   "seconds": 0.937,
-  "short_term_db": -15.38
+  "short_term_db": -15.1
  },
  "FootstepMetal_04": {
   "peak_db": -1.01,
   "seconds": 0.988,
-  "short_term_db": -12.56
+  "short_term_db": -12.77
  },
  "FootstepMetal_05": {
   "peak_db": -1.01,
   "seconds": 1.077,
-  "short_term_db": -12.79
+  "short_term_db": -13.34
  },
  "FuelPump_00": {
   "peak_db": -1.01,
@@ -212,57 +212,57 @@
  "HatchClose_00": {
   "peak_db": -1.01,
   "seconds": 4.0,
-  "short_term_db": -11.76
+  "short_term_db": -11.83
  },
  "HatchClose_01": {
   "peak_db": -1.01,
   "seconds": 4.0,
-  "short_term_db": -9.59
+  "short_term_db": -9.56
  },
  "HatchOpen_00": {
   "peak_db": -1.01,
   "seconds": 4.0,
-  "short_term_db": -8.53
+  "short_term_db": -8.56
  },
  "HatchOpen_01": {
   "peak_db": -1.01,
   "seconds": 4.0,
-  "short_term_db": -9.11
+  "short_term_db": -9.15
  },
  "HullImpactHeavy_00": {
   "peak_db": -1.01,
   "seconds": 7.0,
-  "short_term_db": -9.75
+  "short_term_db": -9.74
  },
  "HullImpactHeavy_01": {
   "peak_db": -1.01,
   "seconds": 7.0,
-  "short_term_db": -7.23
+  "short_term_db": -7.21
  },
  "HullImpactHeavy_02": {
   "peak_db": -1.01,
   "seconds": 7.0,
-  "short_term_db": -9.14
+  "short_term_db": -9.16
  },
  "HullImpactLight_00": {
   "peak_db": -1.01,
   "seconds": 3.5,
-  "short_term_db": -10.44
+  "short_term_db": -10.35
  },
  "HullImpactLight_01": {
   "peak_db": -1.01,
   "seconds": 3.5,
-  "short_term_db": -10.54
+  "short_term_db": -10.62
  },
  "HullImpactLight_02": {
   "peak_db": -1.01,
   "seconds": 3.5,
-  "short_term_db": -10.72
+  "short_term_db": -10.68
  },
  "HullImpactLight_03": {
   "peak_db": -1.01,
   "seconds": 3.5,
-  "short_term_db": -10.76
+  "short_term_db": -10.86
  },
  "Jump_00": {
   "peak_db": -1.01,
@@ -282,32 +282,47 @@
  "LandHeavy_00": {
   "peak_db": -1.01,
   "seconds": 1.8,
-  "short_term_db": -12.27
+  "short_term_db": -12.67
  },
  "LandHeavy_01": {
   "peak_db": -1.01,
   "seconds": 1.8,
-  "short_term_db": -11.26
+  "short_term_db": -11.37
  },
  "LandHeavy_02": {
   "peak_db": -1.01,
   "seconds": 1.8,
-  "short_term_db": -12.92
+  "short_term_db": -12.96
  },
  "LeverClunk_00": {
   "peak_db": -1.01,
-  "seconds": 1.159,
-  "short_term_db": -15.2
+  "seconds": 1.165,
+  "short_term_db": -14.67
  },
  "LeverClunk_01": {
   "peak_db": -1.01,
-  "seconds": 0.908,
-  "short_term_db": -14.01
+  "seconds": 0.91,
+  "short_term_db": -13.56
  },
  "LeverClunk_02": {
   "peak_db": -1.01,
   "seconds": 1.025,
-  "short_term_db": -13.78
+  "short_term_db": -13.72
+ },
+ "Loop_BreathCalm": {
+  "peak_db": -3.1,
+  "seconds": 17.143,
+  "short_term_db": -15.16
+ },
+ "Loop_BreathExert": {
+  "peak_db": -3.1,
+  "seconds": 13.846,
+  "short_term_db": -15.77
+ },
+ "Loop_BreathFear": {
+  "peak_db": -3.1,
+  "seconds": 15.0,
+  "short_term_db": -18.41
  },
  "Loop_Engine": {
   "peak_db": -1.94,
@@ -382,22 +397,22 @@
  "PickUp_00": {
   "peak_db": -1.01,
   "seconds": 0.35,
-  "short_term_db": -16.81
+  "short_term_db": -16.56
  },
  "PickUp_01": {
   "peak_db": -1.01,
   "seconds": 0.373,
-  "short_term_db": -19.05
+  "short_term_db": -19.13
  },
  "PickUp_02": {
   "peak_db": -1.01,
-  "seconds": 0.361,
-  "short_term_db": -16.9
+  "seconds": 0.358,
+  "short_term_db": -17.0
  },
  "PickUp_03": {
   "peak_db": -1.01,
-  "seconds": 0.278,
-  "short_term_db": -18.4
+  "seconds": 0.263,
+  "short_term_db": -18.92
  },
  "Register_00": {
   "peak_db": -1.01,

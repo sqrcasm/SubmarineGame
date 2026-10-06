@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using SubGame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.LowLevel;
@@ -902,7 +903,8 @@ namespace SubGame.Playtest
                 yield return HoldFor(seconds, k);
                 Vector3 b = d.CurrentInterior != null ? d.LocalPositionInSubmarine : d.Position;
                 float m = Vector3.Distance(a, b);
-                if (m > 0.25f) moving++;
+                // Stuck reads as 0-5 cm; free movement in a short probe is 0.15 m and up at the lead-boot 3.6 m/s2 start.
+                if (m > 0.12f) moving++;
                 report.Append($"{k}:{m:0.00}m ");
             }
 
@@ -985,6 +987,43 @@ namespace SubGame.Playtest
                 yield return Wait(0.8f);
                 Check(d.Inventory.Count == count0 + 1, $"E picks up scrap (hands {count0} -> {d.Inventory.Count})");
                 yield return Shot("station_scrap_carried");
+                // AN-007: the piece shows in the hands in the Carry pose, hands on its sides.
+                CarryVisual carry = d.GetComponent<CarryVisual>();
+                yield return Wait(1.0f);
+                Animator body = d.Animation != null ? d.GetComponentInChildren<Animator>() : null;
+                float handGap = -1f;
+                if (body != null && carry != null && carry.Carrying)
+                {
+                    Transform lh = body.GetBoneTransform(HumanBodyBones.LeftHand), rh = body.GetBoneTransform(HumanBodyBones.RightHand);
+                    handGap = Mathf.Max(Vector3.Distance(lh.position, carry.LeftGrip), Vector3.Distance(rh.position, carry.RightGrip));
+                }
+
+                Log($"carry: shown={carry != null && carry.Carrying} wrist-to-grip max {handGap:0.00} m");
+                Check(carry != null && carry.Carrying && handGap >= 0f && handGap < 0.2f, $"carried scrap shows in both hands (wrist to grip {handGap:0.00} m)");
+                yield return ThirdPersonShot("station_scrap_carry_thirdperson", d.transform, new Vector3(0.9f, 1.6f, 1.6f), new Vector3(0f, 1.1f, 0.3f));
+                // Secondary motion (animation review): the belt lamp swings while walking and settles when standing.
+                Transform lamp = d.transform.Find("BeltLamp");
+                float maxSwing = 0f, settled = 0f;
+                IEnumerator SampleSwing(float seconds)
+                {
+                    float t = 0f;
+                    while (t < seconds)
+                    {
+                        if (lamp != null) maxSwing = Mathf.Max(maxSwing, Vector3.Angle(-lamp.up, Vector3.down));
+                        t += Time.deltaTime;
+                        yield return null;
+                    }
+                }
+
+                Vector3 away = d.Position + d.transform.forward * -2.5f;
+                StartCoroutine(SampleSwing(2.5f));
+                yield return WalkTo(away, 0.45f, 8f);
+                yield return ThirdPersonShot("station_scrap_carry_walking", d.transform, new Vector3(-1.2f, 1.5f, 1.8f), new Vector3(0f, 1.0f, 0.3f));
+                yield return Wait(2.5f);
+                if (lamp != null) settled = Vector3.Angle(-lamp.up, Vector3.down);
+                Log($"belt lamp: present={lamp != null} max swing while walking {maxSwing:0.0} deg, settled {settled:0.0} deg");
+                Check(lamp != null && maxSwing > 3f && maxSwing < 65f && settled < 8f, $"the belt lamp swings with the walk ({maxSwing:0.0} deg) and settles ({settled:0.0} deg)");
+                yield return ThirdPersonShot("station_belt_lamp", d.transform, new Vector3(-1.3f, 1.05f, 0.5f), new Vector3(0f, 0.85f, 0f));
             }
             else
             {
@@ -1078,8 +1117,21 @@ namespace SubGame.Playtest
             yield return HoldFor(4f, Key.S);
             DockingPort port = DockingPort.FindNearest(sub.transform.position, float.MaxValue);
             Log($"away: {SubState()} distance to cradle {Vector3.Distance(sub.transform.position, port.DockedPosition):0.0} m");
-            // Come back under the pool slowly (placed directly in the window: steering home is the pilot's job).
             Rigidbody rb = sub.GetComponent<Rigidbody>();
+            // PT-015: on the approach the dash gives the cradle's bearing, range and the depth to come to, and the guide
+            // lamp under the cradle burns amber.
+            rb.position = port.DockedPosition + new Vector3(18f, -17f, 24f);
+            rb.rotation = port.DockedRotation;
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+            yield return Wait(1.0f);
+            HelmDisplay guideDash = sub.GetComponent<HelmDisplay>();
+            string approach = guideDash != null ? guideDash.PageText : string.Empty;
+            Light guide = port.GetComponentInChildren<Light>();
+            Log("approach dash:\n" + approach + $"\nguide lamp {(guide != null && guide.enabled ? guide.color + " x" + guide.intensity.ToString("0.0") : "off")}");
+            Check(approach.Contains("CRADLE") && approach.Contains("RISE"), "approaching the station the dash gives the cradle's bearing, range and the depth to rise");
+            Check(guide != null && guide.enabled && guide.color.r > guide.color.g, "the cradle's guide lamp burns amber on the approach");
+            // Come back under the pool slowly (placed directly in the window: steering home is the pilot's job).
             rb.position = port.DockedPosition + new Vector3(0.8f, -8f, 1.2f);
             rb.rotation = port.DockedRotation * Quaternion.Euler(0f, 12f, 0f);
             rb.linearVelocity = Vector3.zero;
@@ -1127,6 +1179,34 @@ namespace SubGame.Playtest
             Log($"after tow ({t:0.0} s): {SubState()} money {money0} -> {session.Money}");
             Check(sub.IsDocked, "the tow beacon brings the sub back to the cradle");
             Check(session.Money < money0, "the tow costs money");
+
+            // PT-017: at 0 % hull at sea the hold floods and the station tows what is left back in.
+            session.State.subFuel = sub.FuelCapacity;
+            yield return Wait(0.6f);
+            yield return HoldFor(0.9f, Key.C);
+            if (sub.IsDocked && !sub.IsReleasePending)
+            {
+                yield return Wait(0.3f);
+                yield return HoldFor(0.9f, Key.C);
+            }
+
+            yield return WaitLaunched(sub);
+            yield return HoldFor(3f, Key.W);
+            session.State.cargoHold.Add(new ScrapRecord("scrap_brass_gear", 40));
+            int money1 = session.Money;
+            sub.DebugBreach();
+            yield return null;
+            Check(sub.Breached, "0 % hull at sea breaches the hull (alarm, then the tow)");
+            t = 0f;
+            while (t < 25f && !sub.IsDocked)
+            {
+                yield return null;
+                t += Time.deltaTime;
+            }
+
+            Log($"after breach tow ({t:0.0} s): {SubState()} hold {session.State.cargoHold.Count} money {money1} -> {session.Money}");
+            Check(sub.IsDocked && session.State.cargoHold.Count == 0 && sub.Hull01 >= 0.099f && session.Money < money1,
+                "a breach floods the hold, the station tows the sub in for the fee, hull patched to 10 %");
             sub.Impacted -= OnImpact;
         }
 
@@ -1533,6 +1613,50 @@ namespace SubGame.Playtest
             yield return Wait(0.5f);
             yield return Frames("idle", 3, 0.6f);
 
+            // 1b. Responsiveness (animation review): from the W key to the first capsule motion, the first visible pose change
+            // (a foot or the chest moves 2 mm against the body) and the walk blend passing half.
+            {
+                Transform root = a.transform;
+                Transform lf = a.GetBoneTransform(HumanBodyBones.LeftFoot), rf = a.GetBoneTransform(HumanBodyBones.RightFoot);
+                Transform chest = a.GetBoneTransform(HumanBodyBones.Chest);
+                Vector3 lf0 = root.InverseTransformPoint(lf.position), rf0 = root.InverseTransformPoint(rf.position), ch0 = root.InverseTransformPoint(chest.position);
+                Vector3 cap0 = d.transform.position;
+                int frames = 0, capF = -1, poseF = -1, halfF = -1;
+                float tStart = Time.time, capT = -1f, poseT = -1f, halfT = -1f;
+                Hold(Key.W);
+                while (frames < 120 && (capF < 0 || poseF < 0 || halfF < 0))
+                {
+                    yield return null;
+                    frames++;
+                    float el = Time.time - tStart;
+                    if (capF < 0 && (d.transform.position - cap0).magnitude > 0.0001f)
+                    {
+                        capF = frames;
+                        capT = el;
+                    }
+
+                    float pose = Mathf.Max((root.InverseTransformPoint(lf.position) - lf0).magnitude,
+                        Mathf.Max((root.InverseTransformPoint(rf.position) - rf0).magnitude, (root.InverseTransformPoint(chest.position) - ch0).magnitude));
+                    if (poseF < 0 && pose > 0.002f)
+                    {
+                        poseF = frames;
+                        poseT = el;
+                    }
+
+                    if (halfF < 0 && a.GetFloat("MoveZ") > 0.54f)
+                    {
+                        halfF = frames;
+                        halfT = el;
+                    }
+                }
+
+                Release(Key.W);
+                Log($"responsiveness: capsule moves on frame {capF} ({capT * 1000f:0} ms), pose changes on frame {poseF} ({poseT * 1000f:0} ms), " +
+                    $"walk blend past half on frame {halfF} ({halfT * 1000f:0} ms); fps {1f / Time.smoothDeltaTime:0}");
+                Check(capF >= 0 && capF <= 2 && poseT >= 0f && poseT <= 0.05f, "the diver answers W at once: the capsule on the next frame, a visible pose change within 50 ms");
+                yield return Wait(1.5f);
+            }
+
             // 2. Walk forward: start, steady (measured), stop.
             offset = SideOffset;
             var walk = new SlideStats();
@@ -1607,7 +1731,9 @@ namespace SubGame.Playtest
             offset = SideOffset;
             var diag = new SlideStats();
             Hold(Key.W, Key.A);
-            yield return Wait(0.8f);
+            // Settle first: the lead-boot start (3.6 m/s2) plus the blend damping take about a second; starts are not
+            // what this gate measures.
+            yield return Wait(1.2f);
             StartCoroutine(MeasureSlide(a, 2.4f, diag));
             yield return Frames("diagonal", 6, 0.2f);
             yield return Wait(1.3f);
@@ -1616,7 +1742,7 @@ namespace SubGame.Playtest
             Log(Stat("diagonal", diag));
             var diagBack = new SlideStats();
             Hold(Key.S, Key.D);
-            yield return Wait(0.8f);
+            yield return Wait(1.2f);
             StartCoroutine(MeasureSlide(a, 2.4f, diagBack));
             yield return Frames("diagonal_back", 6, 0.2f);
             yield return Wait(1.3f);
@@ -1628,10 +1754,12 @@ namespace SubGame.Playtest
             yield return LookAtPoint(new Vector3(-6.5f, 1.7f, -16f), 2f);
             var trot = new SlideStats();
             Hold(Key.W, Key.LeftShift);
-            yield return Wait(1.0f);
-            StartCoroutine(MeasureSlide(a, 1.8f, trot));
+            yield return Wait(1.4f);
+            // A 1.2 s window (about three contacts), ending before the release; the run stays within 0.2 m of its old
+            // length, so the turn test below stays on the same floor.
+            StartCoroutine(MeasureSlide(a, 1.2f, trot));
             yield return Frames("trot", 6, 0.12f);
-            yield return Wait(0.9f);
+            yield return Wait(0.58f);
             Release(Key.W, Key.LeftShift);
             yield return Wait(1.2f);
             Log(Stat("trot", trot));
