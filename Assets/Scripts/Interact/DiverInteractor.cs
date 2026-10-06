@@ -54,6 +54,16 @@ namespace SubGame
             DiverInput input = diver.Controls;
             if (target != null && prompt != null && input.InteractPressed)
             {
+                // The hand reaches for the nearest point of what was used (the clip's IK reach, playtest pass B2).
+                if (diver.Animation != null && targetComponent != null)
+                {
+                    Collider col = targetComponent.GetComponentInChildren<Collider>();
+                    Vector3 point = col != null && col.enabled && !(col is MeshCollider mc && !mc.convex)
+                        ? col.ClosestPoint(diver.CameraTransform.position)
+                        : targetComponent.transform.position;
+                    diver.Animation.SetReachTarget(point);
+                }
+
                 target.Interact(diver);
             }
             else if (input.DropPressed && !diver.IsSeated && !diver.IsSwimming && diver.Inventory != null && diver.Inventory.Count > 0)

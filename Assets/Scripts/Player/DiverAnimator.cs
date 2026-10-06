@@ -1,5 +1,6 @@
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.Rendering;
 
 namespace SubGame
 {
@@ -9,82 +10,192 @@ namespace SubGame
         Interact = 2,
         PickUp = 3,
         Flinch = 4,
+        InteractHeavy = 5,
+        Climb = 6,
     }
 
     /// <summary>
-    /// Drives the diver's Animator for every peer from the controller's replicated state. Locomotion blend positions are
-    /// matched to the clips' authored stride speeds so the boots stay planted (MotionSpeed scales playback beyond them).
-    /// One-shot actions are replicated with a small RPC. The local owner's head is collapsed so the first-person camera
-    /// never sees the inside of the helmet. Also plays footsteps.
+    /// Drives the HD diver's Animator (AC_DiverHD) for every peer from the controller's replicated state (playtest pass
+    /// B2). Locomotion blend positions are the clips' measured ground speeds in m/s, so feeding the deck-relative
+    /// velocity keeps the boots planted; MotionSpeed only stretches playback beyond the blend ring. The visual body lags
+    /// the camera yaw while standing and catches up with a stepping turn clip (body yaw lives on the Model child; the
+    /// capsule still turns with the camera). Footsteps and the camera bob come from the clips' FootL/FootR stance curves.
+    /// For the owner the body renders shadow-only and the first-person arms mesh is shown. One-shot actions replicate
+    /// through a small RPC; DiverIK (on the Model) does the feet, look-at and hand IK.
     /// </summary>
     public class DiverAnimator : NetworkBehaviour
     {
         private static readonly int MoveXId = Animator.StringToHash("MoveX");
-        private static readonly int MoveYId = Animator.StringToHash("MoveY");
+        private static readonly int MoveZId = Animator.StringToHash("MoveZ");
         private static readonly int MotionSpeedId = Animator.StringToHash("MotionSpeed");
+        private static readonly int GateId = Animator.StringToHash("MotionSpeedGate");
         private static readonly int SwimSpeedId = Animator.StringToHash("SwimSpeed");
         private static readonly int GroundedId = Animator.StringToHash("Grounded");
         private static readonly int SwimmingId = Animator.StringToHash("Swimming");
         private static readonly int SeatedId = Animator.StringToHash("Seated");
         private static readonly int DeadId = Animator.StringToHash("Dead");
+        private static readonly int DieId = Animator.StringToHash("Die");
+        private static readonly int CarryingId = Animator.StringToHash("Carrying");
+        private static readonly int FootLId = Animator.StringToHash("FootL");
+        private static readonly int FootRId = Animator.StringToHash("FootR");
         private static readonly int JumpId = Animator.StringToHash("Jump");
+        private static readonly int ClimbId = Animator.StringToHash("Climb");
+        private static readonly int TurnLeftId = Animator.StringToHash("TurnLeft");
+        private static readonly int TurnRightId = Animator.StringToHash("TurnRight");
         private static readonly int InteractId = Animator.StringToHash("Interact");
+        private static readonly int InteractHeavyId = Animator.StringToHash("InteractHeavy");
         private static readonly int PickUpId = Animator.StringToHash("PickUp");
         private static readonly int FlinchId = Animator.StringToHash("Flinch");
+        private static readonly int EmptyStateId = Animator.StringToHash("Empty");
+        private static readonly int TurnLeftStateId = Animator.StringToHash("TurnLeft");
+        private static readonly int TurnRightStateId = Animator.StringToHash("TurnRight");
 
         [SerializeField] private Animator animator;
         [SerializeField] private DiverController controller;
-        [Tooltip("Authored root speeds of the clips (m/s), from SK_Diver_clips.json.")]
-        [SerializeField] private float walkStride = 1.2f;
-        [SerializeField] private float sideStride = 0.84f;
-        [SerializeField] private float runStride = 2.917f;
-        [SerializeField] private float swimStride = 1.5f;
-        [SerializeField] private float blendDamp = 0.12f;
-        [SerializeField] private bool hideHeadForOwner = true;
+        [SerializeField] private DiverIK ik;
+        [SerializeField] private Renderer[] bodyRenderers;
+        [SerializeField] private Renderer armsRenderer;
 
-        [Header("Footsteps")]
-        [SerializeField] private float walkStepLength = 0.68f;
-        [SerializeField] private float runStepLength = 1.05f;
+        [Header("Clip speeds (m/s, from SK_DiverHD_clips.json)")]
+        [SerializeField] private float walkForward = 1.083f;
+        [SerializeField] private float walkBack = 0.929f;
+        [SerializeField] private float walkSide = 0.45f;
+        [SerializeField] private float trot = 2.0f;
+        [SerializeField] private float blendDamp = 0.1f;
 
-        private Transform head;
-        private Vector3 headScale = Vector3.one;
-        private bool headHidden;
-        private float stepAccumulator;
+        [Header("Body yaw")]
+        [SerializeField] private float turnThreshold = 65f;
+        [SerializeField] private float catchUpHalfLife = 0.12f;
+
         private float airborneTime;
+        private bool wasDead;
+        private float bodyYaw;                 // offset of the Model from the capsule's yaw (degrees)
+        private float lastRootYaw;
+        private bool turning;
+        private float turnScale = 1f;
+        private float yawRate;                 // smoothed camera yaw rate (deg/s)
+        private float settled;                 // seconds the camera has been still while standing
+        private float actionWeight;
+        private float actionHold;
+        private float prevFootL, prevFootR;
+        private float lastStrike = -10f;
+        private float stepPeriod = 0.6f;
+        private int lastFoot;
+        private bool ownerView;
+
+        /// <summary>Phase within the current step (0 at heel strike, 1 at the next) and the foot that struck last
+        /// (-1 left, +1 right). Valid while walking; the camera bob follows it.</summary>
+        public float StepPhase { get; private set; }
+
+        public int StepFoot => lastFoot;
+        public bool GaitValid { get; private set; }
+        public float BodyYawOffset => bodyYaw;
+        public Animator Animator => animator;
+        public DiverController Controller => controller;
+        public bool IsTurning => turning;
+
+        /// <summary>This frame's state flags (the owner's own, the replicated ones on other peers).</summary>
+        public byte Flags { get; private set; }
 
         private void Awake()
         {
             if (animator == null) animator = GetComponentInChildren<Animator>();
             if (controller == null) controller = GetComponent<DiverController>();
-            if (animator != null && animator.isHuman) head = animator.GetBoneTransform(HumanBodyBones.Head);
-            if (head != null) headScale = head.localScale;
+            if (ik == null && animator != null) ik = animator.GetComponent<DiverIK>();
         }
 
         public override void OnNetworkSpawn()
         {
-            SetHeadHidden(IsOwner && hideHeadForOwner);
+            lastRootYaw = transform.eulerAngles.y;
+            SetOwnerView(IsOwner);
         }
 
         public override void OnNetworkDespawn()
         {
-            SetHeadHidden(false);
+            SetOwnerView(false);
         }
 
-        private void SetHeadHidden(bool hidden)
+        /// <summary>The owner sees only the first-person arms; the full body still casts its shadow.</summary>
+        private void SetOwnerView(bool owner)
         {
-            headHidden = hidden;
-            if (head != null) head.localScale = hidden ? headScale * 0.001f : headScale;
+            ownerView = owner;
+            // The owner's body is never "visible" (shadows and arms only): keep it animating regardless of culling.
+            if (animator != null) animator.cullingMode = owner ? AnimatorCullingMode.AlwaysAnimate : AnimatorCullingMode.CullUpdateTransforms;
+            if (bodyRenderers != null)
+            {
+                foreach (Renderer r in bodyRenderers)
+                {
+                    if (r != null) r.shadowCastingMode = owner ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
+                }
+            }
+
+            if (armsRenderer != null)
+            {
+                armsRenderer.enabled = owner;
+                armsRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            }
         }
+
+        private Vector3 pendingReach;
+        private bool hasPendingReach;
+
+        /// <summary>The next interact / pick-up reaches for this point (set by DiverInteractor just before it fires).</summary>
+        public void SetReachTarget(Vector3 worldPoint)
+        {
+            pendingReach = worldPoint;
+            hasPendingReach = true;
+        }
+
+        /// <summary>Review tooling (PlaytestBot "diver"): render the owner's full body as other players see it.</summary>
+        public void DebugThirdPerson(bool on) => SetOwnerView(IsOwner && !on);
 
         /// <summary>Local trigger plus replication to everyone else. Call on the owner.</summary>
         public void PlayAction(DiverAction action)
         {
+            bool reach = hasPendingReach && (action == DiverAction.Interact || action == DiverAction.InteractHeavy || action == DiverAction.PickUp);
+            if (reach && ik != null) ik.Reach(pendingReach);
             Trigger(action);
-            if (IsSpawned && IsOwner) ActionRpc(action);
+            if (IsSpawned && IsOwner) ActionRpc(action, reach, pendingReach);
+            hasPendingReach = false;
         }
 
         [Rpc(SendTo.NotOwner)]
-        private void ActionRpc(DiverAction action) => Trigger(action);
+        private void ActionRpc(DiverAction action, bool reach, Vector3 point)
+        {
+            if (reach && ik != null) ik.Reach(point);
+            Trigger(action);
+        }
+
+        /// <summary>Piloting: hands go to the ballast (left) and throttle (right) lever knobs. Called on every peer.</summary>
+        public void OnSeatChanged(PilotSeat seat)
+        {
+            if (ik == null) return;
+            if (seat == null || seat.Vessel == null)
+            {
+                ik.SetHelm(null, Vector3.zero, null, Vector3.zero);
+                return;
+            }
+
+            SubLever ballast = null, throttle = null;
+            foreach (SubLever lever in seat.Vessel.GetComponentsInChildren<SubLever>(true))
+            {
+                if (lever.LeverKind == SubLever.Kind.Ballast) ballast = lever;
+                else if (lever.LeverKind == SubLever.Kind.Throttle) throttle = lever;
+            }
+
+            ik.SetHelm(ballast != null ? ballast.transform : null, KnobLocal(ballast), throttle != null ? throttle.transform : null, KnobLocal(throttle));
+        }
+
+        /// <summary>The top of a lever's mesh in its own space: where a hand closes on it.</summary>
+        private static Vector3 KnobLocal(SubLever lever)
+        {
+            if (lever == null) return Vector3.zero;
+            MeshFilter mf = lever.GetComponentInChildren<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) return Vector3.up * 0.2f;
+            Bounds b = mf.sharedMesh.bounds;
+            Vector3 top = b.center + Vector3.up * (b.extents.y * 0.8f);
+            return lever.transform.InverseTransformPoint(mf.transform.TransformPoint(top));
+        }
 
         private void Trigger(DiverAction action)
         {
@@ -92,15 +203,22 @@ namespace SubGame
             switch (action)
             {
                 case DiverAction.Jump:
-                    // The ledge climb fires Jump while swimming, where no transition consumes it; a stale trigger then
-                    // played a phantom jump on landing (CR-29).
+                    // The ledge climb used to fire Jump while swimming (CR-29); it has its own action now.
                     if (controller != null && controller.IsSwimming) break;
                     animator.SetTrigger(JumpId);
                     break;
-                case DiverAction.Interact: animator.SetTrigger(InteractId); break;
-                case DiverAction.PickUp: animator.SetTrigger(PickUpId); break;
-                case DiverAction.Flinch: animator.SetTrigger(FlinchId); break;
+                case DiverAction.Climb: animator.SetTrigger(ClimbId); break;
+                case DiverAction.Interact: Action(InteractId); break;
+                case DiverAction.InteractHeavy: Action(InteractHeavyId); break;
+                case DiverAction.PickUp: Action(PickUpId); break;
+                case DiverAction.Flinch: Action(FlinchId); break;
             }
+        }
+
+        private void Action(int trigger)
+        {
+            animator.SetTrigger(trigger);
+            actionHold = 0.25f;                    // raise the layer before the state machine has switched
         }
 
         private void Update()
@@ -110,6 +228,7 @@ namespace SubGame
 
             bool owner = IsOwner;
             byte flags = owner ? LocalFlags() : controller.NetFlags;
+            Flags = flags;
             Vector2 v = owner ? controller.LocalPlanarVelocity : controller.NetMove;
             bool grounded = (flags & DiverController.FlagGrounded) != 0;
             bool swimming = (flags & DiverController.FlagSwimming) != 0;
@@ -122,38 +241,132 @@ namespace SubGame
             animator.SetBool(SwimmingId, swimming);
             animator.SetBool(SeatedId, seated);
             animator.SetBool(DeadId, dead);
+            if (dead && !wasDead) animator.SetTrigger(DieId);
+            wasDead = dead;
+            animator.SetBool(CarryingId, false);   // no held-item system yet: the carry pose stays unused
 
-            float speed = v.magnitude;
-            float x = 0f, y = 0f, motionSpeed = 1f;
-            if (speed > 0.05f && !seated)
+            UpdateBodyYaw(v, seated || swimming || dead, dt);
+
+            // Velocity in the body's frame (the Model may lag the capsule's yaw).
+            Vector2 body = Rotate(v, -bodyYaw);
+            float speed = body.magnitude;
+            float ring = RingSpeed(body, controller.IsSprinting || (flags & DiverController.FlagSprinting) != 0);
+            float motionSpeed = speed > ring && ring > 0.01f ? Mathf.Clamp(speed / ring, 1f, 1.35f) : 1f;
+            Vector2 blend = speed > ring && ring > 0.01f ? body * (ring / speed) : body;
+            animator.SetFloat(MoveXId, blend.x, blendDamp, dt);
+            animator.SetFloat(MoveZId, blend.y, blendDamp, dt);
+            animator.SetFloat(MotionSpeedId, motionSpeed, blendDamp, dt);
+            animator.SetFloat(GateId, speed);
+            animator.SetFloat(SwimSpeedId, speed, 0.25f, dt);
+
+            UpdateActionLayer(dt);
+            UpdateGait(grounded && !swimming && !seated && !dead, speed);
+        }
+
+        /// <summary>Natural speed on the blend ring in this direction, through the measured clip speeds: forward (or
+        /// trot), the 45-degree diagonals (hips-turned walks at the walk's own speed), the side steps and back,
+        /// piecewise-linear in angle between them. DiverController.GaitSpeed moves the capsule on the same ring.</summary>
+        private float RingSpeed(Vector2 dir, bool sprint)
+        {
+            if (dir.sqrMagnitude < 1e-6f) return walkForward;
+            Vector2 d = dir.normalized;
+            float ang = Mathf.Atan2(Mathf.Abs(d.x), d.y) * Mathf.Rad2Deg;   // 0 forward .. 180 back
+            float fwd = sprint ? trot : walkForward;
+            if (ang <= 45f) return Mathf.Lerp(fwd, walkForward, ang / 45f);
+            if (ang <= 90f) return Mathf.Lerp(walkForward, walkSide, (ang - 45f) / 45f);
+            if (ang <= 135f) return Mathf.Lerp(walkSide, walkBack, (ang - 90f) / 45f);
+            return walkBack;
+        }
+
+        private static Vector2 Rotate(Vector2 v, float degrees)
+        {
+            float r = degrees * Mathf.Deg2Rad;
+            float c = Mathf.Cos(r), s = Mathf.Sin(r);
+            return new Vector2(v.x * c + v.y * s, -v.x * s + v.y * c);
+        }
+
+        /// <summary>The Model keeps its world facing while the capsule turns under it; past the threshold a 90-degree
+        /// stepping turn plays (its yaw arrives through DiverIK.OnAnimatorMove). Moving off, sitting, swimming or dying
+        /// catches the body up smoothly.</summary>
+        private void UpdateBodyYaw(Vector2 v, bool locked, float dt)
+        {
+            float rootYaw = transform.eulerAngles.y;
+            float delta = Mathf.DeltaAngle(lastRootYaw, rootYaw);
+            lastRootYaw = rootYaw;
+            bodyYaw = Mathf.Clamp(bodyYaw - delta, -170f, 170f);
+            if (dt > 0f) yawRate = Mathf.Lerp(yawRate, Mathf.Abs(delta) / dt, 1f - Mathf.Exp(-dt / 0.1f));
+
+            AnimatorStateInfo st = animator.GetCurrentAnimatorStateInfo(0);
+            turning = st.shortNameHash == TurnLeftStateId || st.shortNameHash == TurnRightStateId || animator.IsInTransition(0) && (animator.GetNextAnimatorStateInfo(0).shortNameHash == TurnLeftStateId || animator.GetNextAnimatorStateInfo(0).shortNameHash == TurnRightStateId);
+            bool moving = v.sqrMagnitude > 0.15f * 0.15f;
+            settled = moving || locked || yawRate > 50f ? 0f : settled + dt;
+            if (locked || moving)
             {
-                Vector2 dir = v / speed;
-                // Natural speed on the walk ring in this direction (ellipse between forward and side strides).
-                float natural = Mathf.Lerp(sideStride, walkStride, Mathf.Abs(dir.y));
-                float radius;
-                if (dir.y > 0.7f && speed > walkStride * 1.05f)
-                {
-                    float t = Mathf.Clamp01((speed - walkStride) / (runStride - walkStride));
-                    radius = 1f + t;
-                    motionSpeed = speed / Mathf.Lerp(walkStride, runStride, t);
-                }
-                else
-                {
-                    radius = Mathf.Min(1f, speed / natural);
-                    motionSpeed = Mathf.Max(1f, speed / natural);
-                }
-
-                x = dir.x * radius;
-                y = dir.y * radius;
+                bodyYaw *= Mathf.Pow(0.5f, dt / catchUpHalfLife);
+            }
+            else if (!turning && yawRate < 50f && (Mathf.Abs(bodyYaw) > turnThreshold || (Mathf.Abs(bodyYaw) > 25f && settled > 0.75f)))
+            {
+                // Research row 19: step round once the camera has (nearly) stopped: at once past the threshold, or as a
+                // small corrective step after 0.75 s still. Positive offset = body yawed clockwise of the camera, so
+                // the body steps round to the left. The clip turns 90 degrees; its yaw is scaled to the gap.
+                turnScale = Mathf.Clamp(Mathf.Abs(bodyYaw) / 90f, 0.25f, 1.2f);
+                settled = 0f;
+                animator.SetTrigger(bodyYaw > 0f ? TurnLeftId : TurnRightId);
             }
 
-            animator.SetFloat(MoveXId, x, blendDamp, dt);
-            animator.SetFloat(MoveYId, y, blendDamp, dt);
-            animator.SetFloat(MotionSpeedId, Mathf.Clamp(motionSpeed, 0.5f, 1.8f), blendDamp, dt);
-            animator.SetFloat(SwimSpeedId, Mathf.Clamp01(speed / swimStride), 0.25f, dt);
+            if (Mathf.Abs(bodyYaw) < 0.01f) bodyYaw = 0f;
+            animator.transform.localRotation = Quaternion.Euler(0f, bodyYaw, 0f);
+        }
 
-            if (grounded && !swimming && !seated && !dead) Footsteps(speed, dt);
-            else stepAccumulator = 0f;
+        /// <summary>Called by DiverIK with the yaw a turn clip produced this frame.</summary>
+        public void ApplyBodyRotation(float yawDegrees)
+        {
+            bodyYaw = Mathf.Clamp(bodyYaw + yawDegrees * turnScale, -170f, 170f);
+            animator.transform.localRotation = Quaternion.Euler(0f, bodyYaw, 0f);
+        }
+
+        private void UpdateActionLayer(float dt)
+        {
+            if (animator.layerCount < 2) return;
+            actionHold = Mathf.Max(0f, actionHold - dt);
+            AnimatorStateInfo st = animator.GetCurrentAnimatorStateInfo(1);
+            bool busy = actionHold > 0f || st.shortNameHash != EmptyStateId || animator.IsInTransition(1);
+            actionWeight = Mathf.MoveTowards(actionWeight, busy ? 1f : 0f, dt / 0.15f);
+            animator.SetLayerWeight(1, actionWeight);
+        }
+
+        /// <summary>Footsteps and the gait phase from the stance curves (heel strike = the curve crossing 0.6).</summary>
+        private void UpdateGait(bool walking, float speed)
+        {
+            float fl = animator.GetFloat(FootLId), fr = animator.GetFloat(FootRId);
+            bool active = walking && (speed > 0.15f || turning);
+            if (active)
+            {
+                if (fl >= 0.6f && prevFootL < 0.6f) Strike(-1, speed);
+                if (fr >= 0.6f && prevFootR < 0.6f) Strike(+1, speed);
+            }
+
+            prevFootL = fl;
+            prevFootR = fr;
+            float since = Time.time - lastStrike;
+            GaitValid = active && since < stepPeriod * 1.6f;
+            StepPhase = GaitValid ? Mathf.Clamp01(since / Mathf.Max(0.2f, stepPeriod)) : 0f;
+            if (IsOwner && CameraRig.Local != null) CameraRig.Local.SetGait(StepPhase, GaitValid, lastFoot);
+        }
+
+        private void Strike(int foot, float speed)
+        {
+            float now = Time.time;
+            float gap = now - lastStrike;
+            if (gap > 0.2f && gap < 1.5f) stepPeriod = Mathf.Lerp(stepPeriod, gap, 0.5f);
+            lastStrike = now;
+            lastFoot = foot;
+            Transform t = animator.GetBoneTransform(foot < 0 ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
+            Vector3 at = t != null ? t.position : transform.position;
+            float volume = Mathf.Lerp(0.45f, 1f, Mathf.InverseLerp(0.3f, trot, speed)) * (IsOwner ? 0.7f : 1f);
+            SfxId id = controller.CurrentInterior != null || transform.parent != null ? SfxId.FootstepMetal : SfxId.FootstepGrate;
+            AudioDirector.PlayOneShot(id, at, volume, transform);
+            if (IsOwner && CameraRig.Local != null) CameraRig.Local.Footfall(Mathf.InverseLerp(0.3f, trot, speed));
         }
 
         private byte LocalFlags()
@@ -163,30 +376,8 @@ namespace SubGame
             if (controller.IsSwimming) f |= DiverController.FlagSwimming;
             if (controller.IsSeated) f |= DiverController.FlagSeated;
             if (controller.IsDead) f |= DiverController.FlagDead;
+            if (controller.IsSprinting) f |= DiverController.FlagSprinting;
             return f;
-        }
-
-        private void Footsteps(float speed, float dt)
-        {
-            if (speed < 0.3f)
-            {
-                stepAccumulator = Mathf.Min(stepAccumulator, walkStepLength * 0.5f);
-                return;
-            }
-
-            float stepLength = Mathf.Lerp(walkStepLength, runStepLength, Mathf.InverseLerp(walkStride, runStride, speed));
-            stepAccumulator += speed * dt;
-            if (stepAccumulator < stepLength) return;
-            stepAccumulator -= stepLength;
-            float volume = Mathf.Lerp(0.45f, 1f, Mathf.InverseLerp(0.5f, runStride, speed)) * (IsOwner ? 0.7f : 1f);
-            SfxId id = controller.CurrentInterior != null || transform.parent != null ? SfxId.FootstepMetal : SfxId.FootstepGrate;
-            AudioDirector.PlayOneShot(id, transform.position + Vector3.up * 0.05f, volume, transform);
-        }
-
-        private void LateUpdate()
-        {
-            // Animation never drives scale on a humanoid, but re-assert in case the rig was rebound.
-            if (headHidden && head != null && head.localScale.x > 0.01f) head.localScale = headScale * 0.001f;
         }
     }
 }
