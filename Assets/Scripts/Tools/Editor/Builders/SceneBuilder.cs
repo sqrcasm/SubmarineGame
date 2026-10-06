@@ -63,6 +63,8 @@ namespace SubGame.EditorTools
             BuildOpenWater(world);
             BuildSystems(systems);
             ConfigureLightingSettings();
+            KitLods(station);
+            KitLods(world);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
             AddToBuildSettings();
@@ -157,7 +159,31 @@ namespace SubGame.EditorTools
             if (go == null) return;
             foreach (MeshFilter mf in go.GetComponentsInChildren<MeshFilter>())
             {
+                if (mf.name.EndsWith("_LOD1") || mf.name.EndsWith("_LOD2")) continue;   // collide with the full mesh only
                 if (mf.GetComponent<Collider>() == null && mf.sharedMesh != null) mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+            }
+        }
+
+        /// <summary>Kit pieces with a detail LOD (build_station_kit.py, pass E4): the full mesh while a piece is more than
+        /// about a fifth of the screen tall (a 4 m wall up to about 17 m away), then the stripped one; structure is never
+        /// culled. Rocks keep their own switch points (RockLods).</summary>
+        private static void KitLods(Transform root)
+        {
+            foreach (LODGroup group in root.GetComponentsInChildren<LODGroup>(true))
+            {
+                if (!group.name.StartsWith("SM_Kit_") && !group.name.StartsWith("Gangway") && group.GetComponentInParent<RuinMarker>() == null)
+                {
+                    bool kit = false;
+                    foreach (Renderer r in group.GetComponentsInChildren<Renderer>(true)) kit |= r.name.StartsWith("SM_Kit_");
+                    if (!kit) continue;
+                }
+
+                LOD[] lods = group.GetLODs();
+                if (lods.Length < 2) continue;
+                lods[0].screenRelativeTransitionHeight = 0.18f;
+                lods[1].screenRelativeTransitionHeight = 0f;
+                group.SetLODs(lods);
+                group.fadeMode = LODFadeMode.None;
             }
         }
 

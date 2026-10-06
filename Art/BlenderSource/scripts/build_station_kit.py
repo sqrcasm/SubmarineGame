@@ -1178,6 +1178,75 @@ def SM_Kit_HullPanel_8x4():
 
 # ----------------------------------------------------------------------------------------------------------------------
 
+# Pieces instanced many times get a second LOD (pass E4: the rebuilt kit tripled the hangar's triangles): the same mesh
+# without its small loose parts (rivets, bolts, nuts, clips under 7 cm), so the silhouette and every panel stay put.
+# Unity makes the LODGroup from the _LOD0/_LOD1 names; SceneBuilder sets the switch point.
+KIT_LODS = {"SM_Kit_Wall_4x4", "SM_Kit_WallPorthole_4x4", "SM_Kit_WallDoor_4x4", "SM_Kit_Ceiling_4x4", "SM_Kit_Pillar",
+            "SM_Kit_Beam_4", "SM_Kit_PipeBundle_4", "SM_Kit_Lamp_Cage", "SM_Kit_Lamp_Dome", "SM_Kit_ExteriorLeg",
+            "SM_Kit_FloorGrate_4x4", "SM_Kit_PoolEdge_4", "SM_Kit_PoolEdge_4_GapStart", "SM_Kit_PoolEdge_4_GapEnd",
+            "SM_Kit_Floodlight"}
+SMALL_PART = 0.07
+
+
+def strip_small_parts(obj, min_size):
+    """Delete every connected piece of obj's mesh whose bounding box diagonal is under min_size (metres)."""
+    import bmesh
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.verts.ensure_lookup_table()
+    seen = set()
+    doomed = []
+    for v in bm.verts:
+        if v.index in seen:
+            continue
+        stack, comp = [v], []
+        seen.add(v.index)
+        while stack:
+            cur = stack.pop()
+            comp.append(cur)
+            for e in cur.link_edges:
+                o = e.other_vert(cur)
+                if o.index not in seen:
+                    seen.add(o.index)
+                    stack.append(o)
+        xs = [c.co.x for c in comp]
+        ys = [c.co.y for c in comp]
+        zs = [c.co.z for c in comp]
+        diag = ((max(xs) - min(xs)) ** 2 + (max(ys) - min(ys)) ** 2 + (max(zs) - min(zs)) ** 2) ** 0.5
+        if diag < min_size:
+            doomed.extend(comp)
+    bmesh.ops.delete(bm, geom=doomed, context="VERTS")
+    bm.to_mesh(me)
+    bm.free()
+    me.update()
+
+
+def with_lods(name, objs):
+    """objs from an asset builder -> [name_LOD0, name_LOD1, colliders...] (one render object per asset)."""
+    import bpy
+    render = [o for o in objs if not o.name.endswith("_COL")]
+    if name not in KIT_LODS or len(render) != 1:
+        return objs
+    lod0 = render[0]
+    lod1 = lod0.copy()
+    lod1.data = lod0.data.copy()
+    bpy.context.scene.collection.objects.link(lod1)
+    lod0.name = name + "_LOD0"
+    lod1.name = name + "_LOD1"
+    strip_small_parts(lod1, SMALL_PART)
+    # Then halve what is left (seen past about 17 m in a dim hall): decimate before the weighted normals.
+    for mod in list(lod1.modifiers):
+        lod1.modifiers.remove(mod)
+    dec = lod1.modifiers.new("Decimate", "DECIMATE")
+    dec.ratio = 0.5
+    dec.use_collapse_triangulate = True
+    wn = lod1.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
+    wn.keep_sharp = True
+    wn.weight = 50
+    return [lod0, lod1] + [o for o in objs if o.name.endswith("_COL")]
+
+
 def main():
     blib.reset_scene()
     wanted = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
@@ -1187,9 +1256,12 @@ def main():
     for name, fn in BUILT.items():
         if wanted and name not in wanted:
             continue
-        objs = fn()
-        render_objs = [o for o in objs if not o.name.endswith("_COL")]
+        objs = with_lods(name, fn())
+        render_objs = [o for o in objs if not o.name.endswith("_COL") and not o.name.endswith("_LOD1")]
         tris = blib.tri_count(render_objs)
+        lod1 = [o for o in objs if o.name.endswith("_LOD1")]
+        if lod1:
+            print(f"LOD {name} LOD0={tris} LOD1={blib.tri_count(lod1)}")
         blib.export_fbx(os.path.join(OUT, name + ".fbx"), objs)
         report.append((name, tris))
         # lay out for the .blend overview / preview

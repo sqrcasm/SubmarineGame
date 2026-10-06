@@ -757,6 +757,50 @@
    ],
    "stepsL": [],
    "stepsR": []
+  },
+  {
+   "name": "Idle_Look",
+   "duration": 4.5,
+   "loop": false,
+   "firstFrame": 0,
+   "lastFrame": 270,
+   "speedX": 0.0,
+   "speedZ": 0.0,
+   "turn": 0.0,
+   "swim": false,
+   "layer": "upper",
+   "stanceL": [
+    0.0,
+    1.0
+   ],
+   "stanceR": [
+    0.0,
+    1.0
+   ],
+   "stepsL": [],
+   "stepsR": []
+  },
+  {
+   "name": "Idle_Gauge",
+   "duration": 4.0,
+   "loop": false,
+   "firstFrame": 0,
+   "lastFrame": 240,
+   "speedX": 0.0,
+   "speedZ": 0.0,
+   "turn": 0.0,
+   "swim": false,
+   "layer": "upper",
+   "stanceL": [
+    0.0,
+    1.0
+   ],
+   "stanceR": [
+    0.0,
+    1.0
+   ],
+   "stepsL": [],
+   "stepsR": []
   }
  ]
 }

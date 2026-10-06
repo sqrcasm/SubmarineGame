@@ -1338,6 +1338,10 @@ def build_clips(arm):
     # Finger-only overlay: hands closed round a control (the Grip layers mask everything but the fingers).
     grip = da.grip_pose(rig, idle[0])
     add("Grip", [grip] * (da.frame_count(0.5) + 1), True, layer="fingers")
+    # Idle variations: upper-body one-shots (the Actions layer plays them over the base Idle). Each starts and ends on
+    # the Idle's first-frame upper body, so the layer blends in and out cleanly; the hips and legs follow the Idle.
+    add("Idle_Look", da.gen_idle_look(rig, idle), False, layer="upper")
+    add("Idle_Gauge", da.gen_idle_gauge(rig, idle), False, layer="upper")
 
     # Measured speeds, contacts (gate statistics) and stance windows (runtime foot-lock curves and footsteps).
     meta = []

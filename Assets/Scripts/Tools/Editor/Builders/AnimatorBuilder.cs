@@ -35,7 +35,7 @@ namespace SubGame.EditorTools
             Dictionary<string, DiverImportSetup.ClipMeta> meta = DiverImportSetup.LoadMeta().ToDictionary(m => m.name);
             string[] needed = { "Idle", "Walk_F", "Walk_B", "Walk_L", "Walk_R", "Walk_FL", "Walk_FR", "Walk_BL", "Walk_BR", "Trot_F", "Turn_L90", "Turn_R90", "Jump_Start", "Fall", "Land",
                                 "Interact", "Interact_Heavy", "PickUp", "Carry", "Flinch", "Death", "Downed", "Revive", "Sit_Enter", "Sit_Idle",
-                                "Sit_Exit", "Swim_Idle", "Swim_F", "Climb", "Grip" };
+                                "Sit_Exit", "Swim_Idle", "Swim_F", "Climb", "Grip", "Idle_Look", "Idle_Gauge" };
             foreach (string n in needed)
             {
                 if (!clips.ContainsKey(n)) Debug.LogError("[AGENT] diver clip missing: " + n);
@@ -60,7 +60,7 @@ namespace SubGame.EditorTools
             ctrl.AddParameter("Dead", AnimatorControllerParameterType.Bool);
             ctrl.AddParameter("Carrying", AnimatorControllerParameterType.Bool);
             ctrl.AddParameter("BreathPhase", AnimatorControllerParameterType.Float);
-            foreach (string trig in new[] { "Jump", "Die", "Climb", "TurnLeft", "TurnRight", "Interact", "InteractHeavy", "PickUp", "Flinch" })
+            foreach (string trig in new[] { "Jump", "Die", "Climb", "TurnLeft", "TurnRight", "Interact", "InteractHeavy", "PickUp", "Flinch", "IdleLook", "IdleGauge" })
                 ctrl.AddParameter(trig, AnimatorControllerParameterType.Trigger);
 
             // ---------------------------------------------------------------- base layer
@@ -231,6 +231,11 @@ namespace SubGame.EditorTools
             AddAction(asm, empty, carry, "InteractHeavy", clips.GetValueOrDefault("Interact_Heavy"), 1.1f, new Vector3(640, -60, 0));
             AddAction(asm, empty, carry, "PickUp", clips.GetValueOrDefault("PickUp"), 1.1f, new Vector3(640, 40, 0));
             AddAction(asm, empty, carry, "Flinch", clips.GetValueOrDefault("Flinch"), 1f, new Vector3(640, 140, 0));
+            // Idle variations (animation review, believability): upper-body one-shots DiverAnimator plays after the diver
+            // has stood still for a while; moving off fades them out.
+            // They end on the Idle's own upper body, so they run to 96 % before handing back (the settle is in the clip).
+            AddAction(asm, empty, carry, "IdleLook", clips.GetValueOrDefault("Idle_Look"), 1f, new Vector3(640, 240, 0), 0.96f);
+            AddAction(asm, empty, carry, "IdleGauge", clips.GetValueOrDefault("Idle_Gauge"), 1f, new Vector3(640, 340, 0), 0.96f);
 
             // ---------------------------------------------------------------- finger grip, one layer per hand
             foreach ((string layerName, string maskPath, AvatarMaskBodyPart part) in new[]
@@ -321,7 +326,7 @@ namespace SubGame.EditorTools
             return clip;
         }
 
-        private static void AddAction(AnimatorStateMachine sm, AnimatorState empty, AnimatorState carry, string name, AnimationClip clip, float speed, Vector3 pos)
+        private static void AddAction(AnimatorStateMachine sm, AnimatorState empty, AnimatorState carry, string name, AnimationClip clip, float speed, Vector3 pos, float exitAt = 0.85f)
         {
             AnimatorState s = sm.AddState(name, pos);
             s.motion = clip;
@@ -331,7 +336,7 @@ namespace SubGame.EditorTools
             enter.canTransitionToSelf = false;
             enter.AddCondition(AnimatorConditionMode.If, 0, name);
             AnimatorStateTransition exit = s.AddTransition(empty);
-            Setup(exit, 0.25f, 0.85f);
+            Setup(exit, 0.25f, exitAt);
             AnimatorStateTransition toCarry = s.AddTransition(carry);
             Setup(toCarry, 0.25f, 0.8f);
             toCarry.AddCondition(AnimatorConditionMode.If, 0, "Carrying");
