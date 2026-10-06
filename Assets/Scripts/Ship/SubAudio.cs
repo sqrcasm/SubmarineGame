@@ -97,7 +97,7 @@ namespace SubGame
             if (source == null || source.clip == null) return;
             source.volume = volume;
             source.pitch = pitch;
-            if (volume > 0.001f && !source.isPlaying) source.Play();
+            if (volume > 0.001f && !source.isPlaying && source.isActiveAndEnabled) source.Play();
             else if (volume <= 0.001f && source.isPlaying) source.Stop();
         }
     }

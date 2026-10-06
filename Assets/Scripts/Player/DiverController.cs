@@ -80,7 +80,12 @@ namespace SubGame
         private SubmarineInterior interior;
         private CharacterController proxyCC;
         private Vector3 interiorLocal;
+        private Vector3 lastInteriorLocal;
         private PilotSeat seat;
+        private int seatChangedFrame = -1;
+        private Vector3 preSitLocal;
+        private float preSitYaw;
+        private bool hasPreSit;
         private bool seatBlendPending;
         private Vector3 seatBlendPosition;
         private Quaternion seatBlendRotation;
@@ -95,6 +100,9 @@ namespace SubGame
         public PlayerInventory Inventory { get; private set; }
         public bool IsSeated => seat != null;
         public PilotSeat Seat => seat;
+
+        /// <summary>Frame on which the diver sat down or stood up. Interaction skips that frame so one key press can't do both.</summary>
+        public int SeatChangedFrame => seatChangedFrame;
         public bool IsSwimming => swimming;
         public bool IsGrounded => grounded;
         public bool IsDead => dead;
@@ -468,8 +476,18 @@ namespace SubGame
             }
             else if (interior.ShouldExit(interiorLocal + Vector3.up * 0.9f))
             {
-                ExitInterior();
+                // Only through an open entry (the hatch). Anything else means the capsule was pushed through the hull
+                // (a closing door, a bad teleport): put it back instead of dropping the diver into the sea (CR-12).
+                if (interior.InActiveEntry(lastInteriorLocal + Vector3.up * 0.9f)) ExitInterior();
+                else
+                {
+                    interiorLocal = interior.IsStandable(lastInteriorLocal) ? lastInteriorLocal : interior.InteriorSpawnLocal;
+                    interior.Teleport(proxyCC, interiorLocal);
+                    velocity = Vector3.zero;
+                }
             }
+
+            if (interior != null) lastInteriorLocal = interiorLocal;
         }
 
         private void EnterInterior(SubmarineInterior sub, Vector3 local)
@@ -484,6 +502,7 @@ namespace SubGame
             worldCC.enabled = false;
             proxyCC = sub.AcquireProxy(this, local);
             interiorLocal = local;
+            lastInteriorLocal = local;
             SetParent(sub.NetworkObject);
             ApplyAnchoredPose();
         }
@@ -558,6 +577,7 @@ namespace SubGame
         public void ApplySeat(PilotSeat newSeat)
         {
             if (seat == newSeat) return;
+            seatChangedFrame = Time.frameCount;
             if (IsOwner && cameraRig != null)
             {
                 // Sitting down or standing up moves the body about a metre in one step; LateUpdate blends the view.
@@ -568,6 +588,10 @@ namespace SubGame
 
             if (newSeat != null)
             {
+                // Remember where the pilot stood, so standing up puts them back there (when it is still free).
+                hasPreSit = IsOwner && interior != null && interior == newSeat.Interior;
+                preSitLocal = interiorLocal;
+                preSitYaw = yaw;
                 seat = newSeat;
                 seatedYaw = 0f;
                 pitch = 0f;
@@ -581,10 +605,17 @@ namespace SubGame
                 PilotSeat old = seat;
                 seat = null;
                 if (!IsOwner || interior == null) return;
-                interiorLocal = old.StandLocalPosition;
+                // Stand-up target: where the pilot came from if it is still free, else the exported stand anchor in the
+                // walkway, else the nearest free spot around it. Never a pose that overlaps the interior collision
+                // (playtest PT-001: the old hand-typed pose sat in a sealed pocket beside the seat).
+                Vector3 preferred = hasPreSit ? preSitLocal : old.StandLocalPosition;
+                bool found = interior.FindStandable(preferred, old.StandLocalPosition, out Vector3 target);
+                if (!found) Debug.LogWarning("[DiverController] no free stand-up spot near the helm; using the anchor");
+                interiorLocal = target;
                 interior.Teleport(proxyCC, interiorLocal);
-                yaw = old.StandLocalYaw;
+                yaw = hasPreSit && target == preSitLocal ? preSitYaw : old.StandLocalYaw;
                 pitch = 0f;
+                velocity = Vector3.zero;
                 ApplyAnchoredPose();
             }
         }

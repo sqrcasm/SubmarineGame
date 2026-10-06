@@ -31,7 +31,9 @@ namespace SubGame
         {
             int vram = SystemInfo.graphicsMemorySize;
             string name = SystemInfo.graphicsDeviceName ?? string.Empty;
-            bool integrated = name.Contains("Intel") || name.Contains("UHD") || name.Contains("Iris") || name.Contains("Radeon(TM) Graphics") || vram < 2500;
+            // Intel Arc is discrete (8-16 GB), not integrated (CR-33).
+            bool arc = name.Contains("Arc");
+            bool integrated = (!arc && (name.Contains("Intel") || name.Contains("UHD") || name.Contains("Iris"))) || name.Contains("Radeon(TM) Graphics") || vram < 2500;
             if (integrated) return 0;
             return vram < 6000 ? 1 : 2;
         }

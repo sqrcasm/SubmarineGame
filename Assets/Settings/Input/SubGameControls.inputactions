@@ -215,7 +215,7 @@
                     "id": "5de40519-ad48-5e28-b407-0162039b706d",
                     "path": "<Gamepad>/rightStick",
                     "interactions": "",
-                    "processors": "ScaleVector2(x=12,y=12)",
+                    "processors": "StickDeadzone(min=0.12,max=0.95)",
                     "groups": "Gamepad",
                     "action": "Look",
                     "isComposite": false,
@@ -300,8 +300,8 @@
                 },
                 {
                     "name": "",
-                    "id": "7ef0924d-76b1-5d2c-9d5e-b8cd2c913368",
-                    "path": "<Gamepad>/buttonEast",
+                    "id": "b920e5d6-4852-5367-b315-0bd9eff7577a",
+                    "path": "<Gamepad>/dpad/down",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -450,6 +450,15 @@
                     "name": "Sonar",
                     "type": "Button",
                     "id": "53feab51-162a-5b2c-806b-04afbd858089",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
+                    "name": "ReleaseClamps",
+                    "type": "Button",
+                    "id": "64aa2e72-08cf-551e-886e-e702708b7a7e",
                     "expectedControlType": "Button",
                     "processors": "",
                     "interactions": "",
@@ -740,6 +749,28 @@
                     "processors": "",
                     "groups": "Gamepad",
                     "action": "Sonar",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "3a867e94-b341-5d34-8207-9d11dbc8761e",
+                    "path": "<Keyboard>/c",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Keyboard&Mouse",
+                    "action": "ReleaseClamps",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "95062c8f-fa77-51e4-8836-d41a819a27e5",
+                    "path": "<Gamepad>/leftShoulder",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Gamepad",
+                    "action": "ReleaseClamps",
                     "isComposite": false,
                     "isPartOfComposite": false
                 }

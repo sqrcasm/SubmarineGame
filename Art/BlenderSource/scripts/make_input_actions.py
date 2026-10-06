@@ -54,11 +54,13 @@ player = {
                 action(P, "Sprint", "Button"), action(P, "Interact", "Button"), action(P, "Drop", "Button"),
                 action(P, "Ascend", "Button"), action(P, "Descend", "Button"), action(P, "Pause", "Button")],
     "bindings": wasd(P, "Move", "<Gamepad>/leftStick")
-    + [bind(P, "Look", "<Pointer>/delta"), bind(P, "Look", "<Gamepad>/rightStick", groups="Gamepad", processors="ScaleVector2(x=12,y=12)")]
+    # Gamepad look is scaled once, in DiverController (deg/s); the old x12 processor on top of it made the stick ~12x too fast.
+    + [bind(P, "Look", "<Pointer>/delta"), bind(P, "Look", "<Gamepad>/rightStick", groups="Gamepad", processors="StickDeadzone(min=0.12,max=0.95)")]
     + [bind(P, "Jump", "<Keyboard>/space"), bind(P, "Jump", "<Gamepad>/buttonSouth", groups="Gamepad")]
     + [bind(P, "Sprint", "<Keyboard>/leftShift"), bind(P, "Sprint", "<Gamepad>/leftStickPress", groups="Gamepad")]
     + [bind(P, "Interact", "<Keyboard>/e"), bind(P, "Interact", "<Gamepad>/buttonWest", groups="Gamepad")]
-    + [bind(P, "Drop", "<Keyboard>/g"), bind(P, "Drop", "<Gamepad>/buttonEast", groups="Gamepad")]
+    # Gamepad Drop is on the d-pad: B is also "descend" while swimming and used to drop the carried scrap.
+    + [bind(P, "Drop", "<Keyboard>/g"), bind(P, "Drop", "<Gamepad>/dpad/down", groups="Gamepad")]
     + [bind(P, "Ascend", "<Keyboard>/space"), bind(P, "Ascend", "<Gamepad>/buttonSouth", groups="Gamepad")]
     + [bind(P, "Descend", "<Keyboard>/leftCtrl"), bind(P, "Descend", "<Keyboard>/c"), bind(P, "Descend", "<Gamepad>/buttonEast", groups="Gamepad")]
     + [bind(P, "Pause", "<Keyboard>/escape"), bind(P, "Pause", "<Gamepad>/start", groups="Gamepad")],
@@ -69,14 +71,16 @@ sub = {
     "name": S, "id": gid(S),
     "actions": [action(S, "Throttle", "Value", "Axis"), action(S, "Yaw", "Value", "Axis"), action(S, "Pitch", "Value", "Axis"),
                 action(S, "Vertical", "Value", "Axis"), action(S, "Lights", "Button"), action(S, "Exit", "Button"),
-                action(S, "Sonar", "Button")],
+                action(S, "Sonar", "Button"), action(S, "ReleaseClamps", "Button")],
     "bindings": axis(S, "Throttle", "<Keyboard>/s", "<Keyboard>/w", gp_axis="<Gamepad>/leftStick/y")
     + axis(S, "Yaw", "<Keyboard>/a", "<Keyboard>/d", gp_axis="<Gamepad>/leftStick/x")
     + axis(S, "Pitch", "<Keyboard>/f", "<Keyboard>/r", gp_neg="<Gamepad>/dpad/down", gp_pos="<Gamepad>/dpad/up")
     + axis(S, "Vertical", "<Keyboard>/leftCtrl", "<Keyboard>/space", gp_neg="<Gamepad>/leftTrigger", gp_pos="<Gamepad>/rightTrigger")
     + [bind(S, "Lights", "<Keyboard>/l"), bind(S, "Lights", "<Gamepad>/buttonNorth", groups="Gamepad")]
     + [bind(S, "Exit", "<Keyboard>/e"), bind(S, "Exit", "<Gamepad>/buttonWest", groups="Gamepad")]
-    + [bind(S, "Sonar", "<Keyboard>/q"), bind(S, "Sonar", "<Gamepad>/rightShoulder", groups="Gamepad")],
+    + [bind(S, "Sonar", "<Keyboard>/q"), bind(S, "Sonar", "<Gamepad>/rightShoulder", groups="Gamepad")]
+    # Held at the helm (0.6 s) to release the docking clamps (playtest PT-002: the only way was a lever out of reach).
+    + [bind(S, "ReleaseClamps", "<Keyboard>/c"), bind(S, "ReleaseClamps", "<Gamepad>/leftShoulder", groups="Gamepad")],
 }
 
 asset = {

@@ -13,9 +13,15 @@ namespace SubGame
 
         [Tooltip("Offset from this anchor (seat cushion) to the seated character's root, in sub-local space.")]
         [SerializeField] private Vector3 sitOffset = new Vector3(0f, -0.57f, -0.02f);
-        [SerializeField] private Vector3 standLocalPosition = new Vector3(1.05f, -0.8f, 7.95f);
-        [SerializeField] private float standLocalYaw = -35f;
+        [Tooltip("Where a pilot who stands up is placed (exported from Blender as Anchor_HelmStand, in the walkway behind "
+                 + "the seat). The diver first tries to return to where they stood before sitting down.")]
+        [SerializeField] private Transform standAnchor;
+        [SerializeField] private Vector3 standLocalPosition = new Vector3(0f, -0.8f, 7.15f);
+        [SerializeField] private float standLocalYaw;
         [SerializeField] private float inputSendInterval = 0.05f;
+        [Tooltip("Seconds the release-clamps control must be held at the helm.")]
+        [SerializeField] private float releaseHoldTime = 0.6f;
+        [SerializeField] private float clampedNagInterval = 3f;
 
         private readonly NetworkVariable<ulong> occupant = new NetworkVariable<ulong>(NoOccupant);
         private SubmarineVessel vessel;
@@ -24,6 +30,16 @@ namespace SubGame
         private Quaternion sitLocalRotation = Quaternion.identity;
         private PilotInput lastSent;
         private float sendTimer;
+        private float releaseHold;
+        private bool releaseFired;
+        private float nextClampNag;
+        private bool lowFuelAcknowledged;
+
+        /// <summary>0..1 progress of the held release-clamps control (for the dashboard ring).</summary>
+        public float ReleaseProgress => releaseHoldTime > 0f ? Mathf.Clamp01(releaseHold / releaseHoldTime) : 0f;
+
+        /// <summary>Raised on the pilot's machine when they try to drive while clamped (dashboard lamp, buzzer).</summary>
+        public static event System.Action<string> HelmWarning;
 
         public SubmarineInterior Interior => interior;
         public Vector3 SitLocalPosition => sitLocalPosition;
@@ -43,6 +59,12 @@ namespace SubGame
             Vector3 fwd = root.InverseTransformDirection(transform.forward);
             fwd.y = 0f;
             sitLocalRotation = fwd.sqrMagnitude > 0.001f ? Quaternion.LookRotation(fwd.normalized, Vector3.up) : Quaternion.identity;
+            if (standAnchor != null)
+            {
+                standLocalPosition = root.InverseTransformPoint(standAnchor.position);
+                Vector3 f = root.InverseTransformDirection(standAnchor.forward);
+                standLocalYaw = Mathf.Atan2(f.x, f.z) * Mathf.Rad2Deg;
+            }
         }
 
         public override void OnNetworkSpawn()
@@ -122,6 +144,11 @@ namespace SubGame
             {
                 if (controls.LightsPressed) vessel.RequestToggleLights();
                 if (controls.SonarPressed) vessel.RequestToggleSonar();
+                TickClamps(controls, command);
+            }
+            else
+            {
+                releaseHold = 0f;
             }
 
             if (IsServer)
@@ -137,6 +164,88 @@ namespace SubGame
             sendTimer = inputSendInterval * (changed ? 1f : 5f);
             lastSent = command;
             InputRpc(Pack(command.Throttle), Pack(command.Yaw), Pack(command.Pitch), Pack(command.Vertical));
+        }
+
+        /// <summary>
+        /// Docked: holding the release control undocks (after the reasons in <see cref="SubmarineVessel.CanUndock"/>), and
+        /// trying to drive warns the pilot instead of silently doing nothing (playtest PT-002).
+        /// </summary>
+        private void TickClamps(DiverInput controls, PilotInput command)
+        {
+            // At sea with an empty tank the same held control fires the tow beacon (CR-05 soft-lock).
+            if (vessel.CanCallTow)
+            {
+                if (Time.time >= nextClampNag)
+                    Warn("Tank dry. Hold C to fire the tow beacon (the station charges for the haul).");
+                if (controls.ReleaseClampsHeld)
+                {
+                    releaseHold += Time.deltaTime;
+                    if (!releaseFired && releaseHold >= releaseHoldTime * 3f)
+                    {
+                        releaseFired = true;
+                        vessel.RequestEmergencyTow();
+                    }
+                }
+                else
+                {
+                    releaseHold = 0f;
+                    releaseFired = false;
+                }
+
+                return;
+            }
+
+            if (!vessel.IsDocked || vessel.IsLaunching)
+            {
+                releaseHold = 0f;
+                releaseFired = false;
+                return;
+            }
+
+            if (controls.ReleaseClampsHeld)
+            {
+                releaseHold += Time.deltaTime;
+                if (!releaseFired && releaseHold >= releaseHoldTime)
+                {
+                    releaseFired = true;
+                    if (!vessel.CanUndock(out string reason))
+                    {
+                        Warn(reason);
+                    }
+                    else if (vessel.LowFuelForTrip && !lowFuelAcknowledged)
+                    {
+                        // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
+                        lowFuelAcknowledged = true;
+                        Warn($"Fuel {vessel.Fuel:0} L, round trip about {vessel.RoundTripFuel:0} L. Hold C again to launch anyway.");
+                    }
+                    else
+                    {
+                        vessel.RequestUndock();
+                        AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
+                    }
+                }
+            }
+            else
+            {
+                releaseHold = 0f;
+                releaseFired = false;
+            }
+
+            bool tryingToDrive = Mathf.Abs(command.Throttle) > 0.3f || Mathf.Abs(command.Yaw) > 0.3f || Mathf.Abs(command.Pitch) > 0.3f
+                                 || Mathf.Abs(command.Vertical) > 0.3f;
+            if (tryingToDrive && Time.time >= nextClampNag)
+            {
+                vessel.CanUndock(out string reason);
+                Warn(reason ?? "CLAMPED. Hold C (or pull the red lever on your left) to release.");
+            }
+        }
+
+        private void Warn(string message)
+        {
+            nextClampNag = Time.time + clampedNagInterval;
+            AudioDirector.PlayUI(SfxId.UiDeny);
+            HelmWarning?.Invoke(message);
+            Toast.Show(message, 3.5f);
         }
 
         [Rpc(SendTo.Server, Delivery = RpcDelivery.Unreliable)]

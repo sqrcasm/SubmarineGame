@@ -30,6 +30,9 @@ namespace SubGame.EditorTools
 
         public static void BuildAll()
         {
+            // The FX statics (beam/sonar materials, cone meshes) only exist after FxBuilder.Build() in this domain; run on
+            // its own, this builder used to save null cone materials into the sub prefab (HeadlightCones then threw).
+            if (FxBuilder.Beam == null || FxBuilder.HeadCone == null) FxBuilder.Build();
             Dictionary<string, GameObject> scrap = BuildScrap();
             DataAssetBuilder.LinkPrefabs(scrap);
             GameObject player = BuildPlayer();
@@ -265,7 +268,7 @@ namespace SubGame.EditorTools
             Transform airlockT = BuildUtil.Require(root, "Door_AirlockInner");
             BoxCollider airlockBox = BuildUtil.FitBox(airlockT.gameObject);
             var airlock = airlockT.gameObject.AddComponent<SubDoor>();
-            ConfigureDoor(airlock, SubDoor.Motion.Slide, Vector3.forward, 1.5f, 1.1f, "Open the airlock door", "Close the airlock door", false, true, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
+            ConfigureDoor(airlock, SubDoor.Motion.Slide, Vector3.forward, 1.62f, 1.1f, "Open the airlock door", "Close the airlock door", false, true, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
 
             Transform engineT = BuildUtil.Require(root, "Door_Engine");
             BoxCollider engineBox = BuildUtil.FitBox(engineT.gameObject);
@@ -277,6 +280,7 @@ namespace SubGame.EditorTools
             AddLever(root, "Lever_Ballast", SubLever.Kind.Ballast, -28f, 28f, false);
             BoxCollider clampsBox = AddLever(root, "Lever_Clamps", SubLever.Kind.Clamps, -35f, 25f, true);
             BoxCollider lightsBox = AddLever(root, "Switch_Lights", SubLever.Kind.Lights, -30f, 30f, true);
+            BoxCollider hatchLeverBox = AddLever(root, "Lever_Hatch", SubLever.Kind.Hatch, -30f, 30f, true);
 
             // Seat and cargo hold
             Transform seatT = BuildUtil.Require(root, "Seat_Pilot");
@@ -285,7 +289,8 @@ namespace SubGame.EditorTools
             seatBox.isTrigger = true;
             seatBox.center = new Vector3(0f, 0.05f, -0.05f);
             seatBox.size = new Vector3(0.66f, 0.75f, 0.66f);
-            seatT.gameObject.AddComponent<PilotSeat>();
+            var pilotSeat = seatT.gameObject.AddComponent<PilotSeat>();
+            BuildUtil.Set(pilotSeat, "standAnchor", BuildUtil.Require(root, "Anchor_HelmStand"));
 
             Transform holdT = BuildUtil.Require(root, "Anchor_CargoHold");
             var holdBox = holdT.gameObject.AddComponent<BoxCollider>();
@@ -296,7 +301,7 @@ namespace SubGame.EditorTools
 
             interior.Configure(collision,
                 new List<Collider> { hatchBox, airlockBox, engineBox },
-                new List<Collider> { hatchBox, airlockBox, engineBox, clampsBox, lightsBox, seatBox, holdBox },
+                new List<Collider> { hatchBox, airlockBox, engineBox, clampsBox, lightsBox, hatchLeverBox, seatBox, holdBox },
                 new List<EntryZone> { new EntryZone { door = hatch } },
                 new Vector3(0.8f, -0.8f, 1.6f));
             BuildUtil.Set(vessel, "outerHatch", hatch);

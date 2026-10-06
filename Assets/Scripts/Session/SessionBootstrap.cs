@@ -37,11 +37,17 @@ namespace SubGame
                     string port = ArgValue(args, "-port");
                     ushort p = transport.ConnectionData.Port;
                     if (port != null) ushort.TryParse(port, out p);
-                    transport.SetConnectionData(ip ?? transport.ConnectionData.Address, p, client ? null : "0.0.0.0");
+                    // Solo play listens on loopback only (no firewall prompt, no exposed port); co-op hosting is opt-in.
+                    string listen = HasArg(args, "-host") ? "0.0.0.0" : "127.0.0.1";
+                    transport.SetConnectionData(ip ?? transport.ConnectionData.Address, p, client ? null : listen);
                 }
 
                 bool ok = client ? nm.StartClient() : nm.StartHost();
-                if (!ok) Debug.LogError("[SessionBootstrap] Failed to start " + (client ? "client" : "host") + ".");
+                if (!ok)
+                {
+                    Debug.LogError("[SessionBootstrap] Failed to start " + (client ? "client" : "host") + ".");
+                    Toast.Show("Could not open the session (the port may be in use by another copy of the game).", 30f);
+                }
             }
 
             if (nm.IsServer && GameSession.Instance == null && sessionPrefab != null)

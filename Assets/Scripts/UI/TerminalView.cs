@@ -293,16 +293,13 @@ namespace SubGame
             MapDefinition target = session.SelectedMap;
             if (target != null && session.Stats.maxSpeed > 0f && config.SubmarineStats != null)
             {
-                float cruise = session.Stats.maxSpeed * 0.75f;
-                float seconds = target.DistanceMeters * 2f / Mathf.Max(0.5f, cruise);
-                float burn = FuelModel.BurnRate(config.SubmarineStats, session.Stats, 0.75f, 0.2f);
-                float need = burn * seconds;
+                float need = FuelModel.RoundTrip(config.SubmarineStats, session.Stats, target.DistanceMeters);
                 bool enough = s.subFuel >= need;
                 UiBuild.Text(body, $"Round trip at cruise: about {need:0} L of fuel (tank holds {s.subFuel:0} L).",
                     enough ? "readout readout--small mt-m" : "readout readout--small readout--warn mt-m");
             }
 
-            UiBuild.Text(body, "To launch: board through the airlock, take the helm and pull the clamp lever on the left of the console.", "hint mt-s");
+            UiBuild.Text(body, "To launch: board through the airlock, take the helm and hold C (or pull the red clamp lever on the left of the console).", "hint mt-s");
         }
 
         // ------------------------------------------------------------------ shared
