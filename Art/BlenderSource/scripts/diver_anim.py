@@ -1027,3 +1027,265 @@ def turn_gait(rig, frames, yaw_deg, spine=(0.45, 0.35, 0.2)):
             edit_bone(rig, b, bone, lambda m, p, bone=bone, share=share: rotate_about(m, p[bone].translation.copy(), "Z", -yaw_deg * share))
         out.append(b)
     return out
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Idle variations (one-shots on the upper-body layer)
+# ----------------------------------------------------------------------------------------------------------------------
+# The Actions layer masks the spine, chest, neck, head, arms and fingers; the pelvis and legs come from the base
+# layer's Idle. Each variation starts and ends on the Idle clip's first-frame upper body (every upper-body local
+# rotation equal), so the layer blends in and out without a pop. The helmet is bolted to the corselet (rigid on
+# spine_03), so a head turn would not show: every look is carried by the spine and chest.
+
+SPINE = ("spine_01", "spine_02", "spine_03")
+ARM_FLEX = Vector((1.0, 0.0, 0.0))     # elbow flexion axis in both arm bones' local frames (palms-down T-pose rest)
+
+
+def upper_body(rig):
+    """spine_01 and every bone below it: what the upper-body layer plays."""
+    out, todo = set(), ["spine_01"]
+    while todo:
+        n = todo.pop()
+        out.add(n)
+        todo.extend(rig.children[n])
+    return out
+
+
+def overlay_base(rig, idle, duration):
+    """Bases for an upper-body overlay of the Idle loop: the pelvis and legs play the Idle loop from its first frame
+    (masked out at runtime; they keep previews standing), the upper body holds the Idle's first frame."""
+    up = upper_body(rig)
+    m = len(idle) - 1                  # the loop's last frame repeats the first
+    return [{b: (idle[0][b] if b in up else idle[i % m][b]).copy() for b in rig.order} for i in range(frame_count(duration) + 1)]
+
+
+def key_track(keys, t):
+    """A track of (time, value) keys, minimum-jerk eased between consecutive keys (zero velocity and acceleration at
+    every key, so overshoots and settles read as weight), held outside the keys."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, v0), (t1, v1) in zip(keys, keys[1:]):
+        if t <= t1:
+            return v0 + (v1 - v0) * smooth01((t - t0) / (t1 - t0))
+    return keys[-1][1]
+
+
+def end_window(t, duration, fade=0.3):
+    """1 until `fade` seconds before the end, then eased to exactly 0 at the end."""
+    return smooth01((duration - t) / fade)
+
+
+def pendulum(drive, dt, freq, zeta, substeps=8):
+    """Swing angle (rad) of a damped pendulum, at rest at the first sample, whose support accelerates: drive =
+    tangential support acceleration over the pendulum length (rad/s^2) per sample, zero-order hold."""
+    w = 2.0 * math.pi * freq
+    h = dt / substeps
+    phi, vel, out = 0.0, 0.0, []
+    for a_drive in drive:
+        out.append(phi)
+        for _ in range(substeps):
+            vel += (a_drive - w * w * phi - 2.0 * zeta * w * vel) * h
+            phi += vel * h
+    return out
+
+
+def bone_axis(rig, pose, name, rest_dir):
+    """An armature-space direction of the rest pose (FWD, LEFT, UP), carried by a bone into its current pose."""
+    return (pose[name].to_3x3() @ (rig.rest[name].to_3x3().inverted() @ rest_dir)).normalized()
+
+
+def horizontal(v):
+    return Vector((v.x, v.y, 0.0)).normalized()
+
+
+def turn_spine(rig, basis, yaw=(0.0, 0.0, 0.0), lean=(0.0, 0.0, 0.0), pitch=(0.0, 0.0, 0.0)):
+    """Per spine bone (spine_01..03, degrees): yaw about the vertical (+ = toward the character's left), then pitch
+    about the bone's own horizontal left axis (+ = top forward) and lean about its horizontal forward axis (+ = top
+    toward the character's left). Each bone turns at its head; the bones above follow."""
+    for k, bone in enumerate(SPINE):
+        if not (yaw[k] or lean[k] or pitch[k]):
+            continue
+
+        def fn(m, p, bone=bone, k=k):
+            ry = Matrix.Rotation(math.radians(yaw[k]), 3, UP)
+            fwd = ry @ horizontal(bone_axis(rig, p, bone, FWD))
+            lat = ry @ horizontal(bone_axis(rig, p, bone, LEFT))
+            r = Matrix.Rotation(math.radians(-lean[k]), 3, fwd) @ Matrix.Rotation(math.radians(pitch[k]), 3, lat) @ ry
+            pivot = p[bone].translation.copy()
+            return Matrix.Translation(pivot) @ r.to_4x4() @ Matrix.Translation(-pivot) @ m
+        edit_bone(rig, basis, bone, fn)
+
+
+def helmet_frame(rig, pose):
+    """Centre of the helmet (about where the diver's eyes are) and its front-port axis, armature space. The helmet is
+    rigidly bound to spine_03; the centre is laid out from the neck and head bones as build_helmet does."""
+    neck, head = rig.rest["neck_01"].translation, rig.rest["Head"].translation
+    centre = Vector((0.0, (neck.y + head.y) / 2.0 - 0.005, neck.z + 0.035 + 0.15))
+    m = pose["spine_03"] @ rig.rest["spine_03"].inverted()
+    return m @ centre, (m.to_3x3() @ FWD).normalized()
+
+
+def arm_ik(rig, basis, side, wrist, pole, dorsal_to=None, face=1.0, roll=0.0):
+    """Two-bone arm IK: the wrist (hand head) at `wrist`, the elbow on the `pole` side of the shoulder-wrist line. The
+    upper arm turns so its hinge (local X, the elbow's flexion axis in the palms-down T-pose) is normal to the arm's
+    plane and the forearm flexes about that hinge only. Then the forearm rolls about its own axis (pronation /
+    supination) by `face` of the way to turning the back of the wrist toward the point `dorsal_to`, plus `roll`
+    degrees. The hand keeps its local rotation. Returns the forearm roll (degrees) from the hinge-aligned forearm."""
+    ua, la, ha = f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}"
+    l1, l2 = rig.length(ua, la), rig.length(la, ha)
+    pose = rig.fk(basis)
+    s = pose[ua].translation.copy()
+    to = wrist - s
+    d = min(to.length, (l1 + l2) * 0.999)
+    dirv = to.normalized()
+    a = (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
+    h = math.sqrt(max(0.0, l1 * l1 - a * a))
+    p = (pole - dirv * pole.dot(dirv)).normalized()
+    e = s + dirv * a + p * h
+    w = s + dirv * d
+    hinge = (e - s).cross(w - e).normalized()
+    r_ua = twist_to(swing_to(rig.neutral(ua, pose), e - s), ARM_FLEX, hinge)
+    basis[ua] = rig.basis_of(ua, Matrix.Translation(s) @ r_ua.to_4x4(), pose)
+    pose = rig.fk(basis)
+    r0 = twist_to(swing_to(rig.neutral(la, pose), w - e), ARM_FLEX, hinge)
+    y = (r0 @ Vector((0.0, 1.0, 0.0))).normalized()
+    if dorsal_to is not None:
+        dorsal = Vector((-1.0, 0.0, 0.0)) if side == "l" else Vector((1.0, 0.0, 0.0))
+        full = twist_to(r0, dorsal, dorsal_to - w)
+        x0, x1 = r0 @ ARM_FLEX, full @ ARM_FLEX
+        roll += face * math.degrees(math.atan2(y.dot(x0.cross(x1)), x0.dot(x1)))
+    r_la = Matrix.Rotation(math.radians(roll), 3, y) @ r0
+    basis[la] = rig.basis_of(la, Matrix.Translation(pose[la].translation) @ r_la.to_4x4(), pose)
+    return roll
+
+
+def blend_local(a, b, w):
+    """Local basis between a (w = 0) and b (w = 1) along the shortest rotation, extrapolated a little past either end
+    for overshoots (mathutils' slerp refuses factors outside 0..1); translation lerp."""
+    la, ra, _ = a.decompose()
+    lb, rb, _ = b.decompose()
+    d = ra.rotation_difference(rb)                 # ra @ d == rb
+    if d.w < 0.0:
+        d = -d
+    q = ra @ Quaternion(d.axis, d.angle * w) if d.angle > 1e-9 else ra
+    return Matrix.Translation(la.lerp(lb, w)) @ q.to_matrix().to_4x4()
+
+
+# Chest yaw keys (s, degrees; + = the character's left): a small wind-up, ~35 degrees left with a settle and a moving
+# hold, a slow sweep to ~30 degrees right, a hold, back to centre. Heavy and slow: a man in a 90 kg suit.
+LOOK_KEYS = ((0.0, 0.0), (0.20, -1.2), (1.20, 36.0), (1.48, 34.5), (1.75, 35.3), (3.05, -30.8), (3.30, -29.4),
+             (3.52, -29.9), (4.35, 0.0))
+
+
+def gen_idle_look(rig, idle, duration=4.5, keys=LOOK_KEYS, shares=(0.35, 0.35, 0.30), lags=(0.0, 0.05, 0.10),
+                  lean=0.09, lean_lag=0.12, swing=1.2, swing_freq=0.8, swing_zeta=0.45, elbow=0.6, elbow_lag=0.1,
+                  shoulder=0.19, clear=(10.0, 8.0, 8.0), clear_lead=3.0, clear_ref=30.0):
+    """Idle_Look: the diver looks round. The turn runs up the spine (spine_01 leads, spine_03 trails: overlapping
+    action) with a slight lean toward the side looked at; the hanging arms are carried round with the chest and trail
+    it as damped pendulums driven by the shoulders' acceleration (follow-through), the forearms a beat behind.
+    The arm whose shoulder turns back would swing into the hip, the belt weights and the bottom of the backpack (the
+    hips don't turn): it rides out over them, eased in with the turn: clear = (abduction, forward swing, elbow flexion)
+    in degrees at clear_ref degrees of chest yaw; the arm coming forward opens clear_lead degrees past the front
+    weights and the knife."""
+    frames = overlay_base(rig, idle, duration)
+    n = len(frames) - 1
+    dt = 1.0 / FPS
+
+    def yaw(k, t):
+        return shares[k] * key_track(keys, t - lags[k])
+
+    chest = [math.radians(sum(yaw(k, i * dt) for k in range(3))) for i in range(n + 1)]
+    acc = [(chest[min(i + 1, n)] - 2.0 * chest[i] + chest[max(i - 1, 0)]) / (dt * dt) for i in range(n + 1)]
+    g_over_l = (2.0 * math.pi * swing_freq) ** 2 / 9.81        # 1 / pendulum length (w^2 = g / l)
+    drive = [swing * shoulder * a * g_over_l for a in acc]
+    # A left turn (+yaw) swings the left shoulder back and the right one forward: each hand trails its shoulder.
+    phi = {"l": pendulum(drive, dt, swing_freq, swing_zeta), "r": pendulum([-x for x in drive], dt, swing_freq, swing_zeta)}
+    lag = int(round(elbow_lag * FPS))
+    for i, b in enumerate(frames):
+        t = i * dt
+        win = end_window(t, duration)
+        tilt = lean * key_track(keys, t - lean_lag)
+        turn_spine(rig, b, yaw=[yaw(k, t) for k in range(3)], lean=[tilt * s for s in shares])
+        pose = rig.fk(b)
+        lat = horizontal(bone_axis(rig, pose, "spine_03", LEFT))
+        fwd = horizontal(bone_axis(rig, pose, "spine_03", FWD))
+        cy = math.degrees(chest[i])
+        for side, sgn in (("l", 1.0), ("r", -1.0)):
+            trail = smooth01(sgn * cy / clear_ref)          # this side's shoulder has turned back
+            lead = smooth01(-sgn * cy / clear_ref)
+            sw = math.degrees(phi[side][i]) * win + clear[1] * trail                # + = hand forward
+            ab = sgn * (clear[0] * trail + clear_lead * lead)                       # + = hand toward the left
+
+            def arm_fn(m, p, s=side, sw=sw, ab=ab):
+                pivot = p[f"upperarm_{s}"].translation.copy()
+                r = Matrix.Rotation(math.radians(ab), 4, fwd) @ Matrix.Rotation(math.radians(-sw), 4, lat)
+                return Matrix.Translation(pivot) @ r @ Matrix.Translation(-pivot) @ m
+            if abs(sw) > 1e-9 or abs(ab) > 1e-9:
+                edit_bone(rig, b, f"upperarm_{side}", arm_fn)
+            # + = elbow flexes: the forearm trails the upper arm's swing; the clearing arm bends a little more.
+            fo = elbow * math.degrees(phi[side][max(0, i - lag)] - phi[side][i]) * win + clear[2] * trail
+            if abs(fo) > 1e-9:
+                edit_bone(rig, b, f"lowerarm_{side}", lambda m, p, s=side, a=fo: rotate_about(
+                    m, p[f"lowerarm_{s}"].translation.copy(), (p[f"lowerarm_{s}"].to_3x3() @ ARM_FLEX).normalized(), a))
+    return frames
+
+
+# Left-arm weights (0 = idle, 1 = gauge pose) per bone, in joint space: going up the elbow folds first and the upper
+# arm follows (the hand rises close to the body instead of reaching out), with a slight overshoot; going down the upper
+# arm leads and the forearm drops last, swinging a little past the hang before it settles.
+GAUGE_ARM = {
+    "lowerarm_l": ((0.15, 0.0), (1.05, 1.02), (1.32, 1.0), (2.62, 1.0), (3.48, -0.05), (3.76, 0.012), (3.96, 0.0)),
+    "upperarm_l": ((0.27, 0.0), (1.17, 1.03), (1.42, 1.0), (2.48, 1.0), (3.34, -0.05), (3.66, 0.012), (3.93, 0.0)),
+}
+GAUGE_PITCH = ((0.40, 0.0), (1.30, 1.0), (2.45, 1.08), (3.55, 0.0))      # fraction of `pitch`: leans in while reading
+GAUGE_READ = ((1.40, 0.0), (2.30, 1.0), (2.95, 0.0))     # moving hold: the wrist turns the gauge a little more to the eyes
+
+
+def gauge_pose(rig, i0, wrist=(-0.09, 0.33, -0.02), pole=(1.0, -0.3, 0.0), face=0.6):
+    """The left arm checking the wrist gauge, on the Idle's first-frame body: the wrist (hand head) at `wrist` =
+    (lateral, forward, up) metres from the left shoulder in the chest's level frame (lateral + = out to the left), the
+    elbow on the pole = (out, up, forward) side, the back of the wrist rolled `face` of the way toward the helmet
+    centre (the faceplate). Returns the bases and the forearm roll (degrees)."""
+    pose0 = rig.fk(i0)
+    lat = horizontal(bone_axis(rig, pose0, "spine_03", LEFT))
+    fwd = horizontal(bone_axis(rig, pose0, "spine_03", FWD))
+    centre, _ = helmet_frame(rig, pose0)
+    target = pose0["upperarm_l"].translation + lat * wrist[0] + fwd * wrist[1] + UP * wrist[2]
+    out = {k: v.copy() for k, v in i0.items()}
+    roll = arm_ik(rig, out, "l", target, (lat * pole[0] + UP * pole[1] + fwd * pole[2]).normalized(), dorsal_to=centre, face=face)
+    return out, roll
+
+
+def gen_idle_gauge(rig, idle, duration=4.0, wrist=(-0.09, 0.33, -0.02), pole=(1.0, -0.3, 0.0), face=0.6, read=0.12,
+                   pitch=10.0, shares=(0.30, 0.35, 0.35), plumb=0.8, arm_keys=GAUGE_ARM, pitch_keys=GAUGE_PITCH,
+                   read_keys=GAUGE_READ):
+    """Idle_Gauge: the diver checks the depth gauge on his left wrist. The forearm comes up across the chest, elbow out
+    (joint-space blend toward an IK pose: natural arcs), the back of the wrist rolled toward the faceplate; the torso
+    tips forward to read it (spine pitch: the helmet can't nod) and leans in a little while the wrist turns the gauge
+    `read` further to the eyes, then the arm lowers back. A hanging arm stays `plumb` of the way vertical while the
+    torso tips, so relative to the chest it swings forward. See gauge_pose for the arm parameters; the corselet keeps
+    the forearm at least ~0.31 m in front of the shoulder.
+    (A knock on the glass with the right hand was tried and dropped: the idle carries the right shoulder ~12 cm back,
+    and in front of the chest the corselet leaves no room, so the right forearm crossed the corselet and the left fist.)"""
+    frames = overlay_base(rig, idle, duration)
+    i0 = idle[0]
+    tgt, roll = gauge_pose(rig, {k: v.copy() for k, v in i0.items()}, wrist, pole, face)
+    reading, roll_read = gauge_pose(rig, {k: v.copy() for k, v in i0.items()}, wrist, pole, face + read)
+    log("idle gauge: forearm roll %.1f deg (%.1f reading)" % (roll, roll_read))
+    for i, b in enumerate(frames):
+        t = i / FPS
+        p = pitch * key_track(pitch_keys, t)
+        if abs(p) > 1e-9:
+            turn_spine(rig, b, pitch=[p * s for s in shares])
+        r = key_track(read_keys, t)
+        w = {bone: key_track(keys, t) for bone, keys in arm_keys.items()}
+        for bone, wb in w.items():
+            if abs(wb) > 1e-9:
+                b[bone] = blend_local(i0[bone], blend_local(tgt[bone], reading[bone], r), wb)
+        if plumb and abs(p) > 1e-9:
+            lat = horizontal(bone_axis(rig, rig.fk(b), "spine_03", LEFT))
+            for side, hang in (("r", 1.0), ("l", 1.0 - smooth01(w["upperarm_l"]))):    # the raised arm is held
+                a = -plumb * p * hang
+                if abs(a) > 1e-9:
+                    edit_bone(rig, b, f"upperarm_{side}", lambda m, q, s=side, a=a: rotate_about(m, q[f"upperarm_{s}"].translation.copy(), lat, a))
+    return frames

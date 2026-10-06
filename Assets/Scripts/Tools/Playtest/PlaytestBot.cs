@@ -1400,7 +1400,12 @@ namespace SubGame.Playtest
             yield return new WaitForEndOfFrame();
             Texture2D tex = ScreenCapture.CaptureScreenshotAsTexture();
             File.WriteAllBytes(path, tex.EncodeToJPG(90));
-            Log($"  hero {Path.GetFileName(path)} {tex.width}x{tex.height}");
+            string stats = string.Empty;
+#if UNITY_EDITOR
+            // Render counters of this view (editor build; the player build's PerfCapture is the measurement of record).
+            stats = $" | tris {UnityEditor.UnityStats.triangles:N0}, draws {UnityEditor.UnityStats.drawCalls}, setpass {UnityEditor.UnityStats.setPassCalls}";
+#endif
+            Log($"  hero {Path.GetFileName(path)} {tex.width}x{tex.height}{stats}");
             Destroy(tex);
         }
 
@@ -1794,6 +1799,38 @@ namespace SubGame.Playtest
             yield return Tap(Key.Space);
             yield return Frames("jump", 8, 0.07f);
             yield return Wait(1.0f);
+
+            // 9. Idle variations: standing still brings the look-around, then the wrist-gauge check; each hands back to
+            // the idle, and walking off fades one out (last, because it moves the diver).
+            offset = FrontOffset;
+            {
+                IEnumerator Until(string state, float timeout)
+                {
+                    for (float t = 0f; t < timeout && !a.GetCurrentAnimatorStateInfo(1).IsName(state); t += Time.deltaTime) yield return null;
+                }
+
+                anim.DebugIdleSoon(0.4f);
+                yield return Until("IdleLook", 2f);
+                bool look = a.GetCurrentAnimatorStateInfo(1).IsName("IdleLook");
+                yield return Wait(1.0f);
+                yield return ShotTo(Path.Combine(dir, "idle_look_00.jpg"));
+                yield return Wait(1.7f);
+                yield return ShotTo(Path.Combine(dir, "idle_look_01.jpg"));
+                yield return Wait(2.3f);
+                bool lookDone = a.GetCurrentAnimatorStateInfo(1).IsName("Empty") && a.GetLayerWeight(1) < 0.05f;
+                anim.DebugIdleSoon(0.4f);
+                yield return Until("IdleGauge", 2f);
+                bool gauge = a.GetCurrentAnimatorStateInfo(1).IsName("IdleGauge");
+                yield return Wait(1.6f);
+                yield return ShotTo(Path.Combine(dir, "idle_gauge_00.jpg"));
+                Hold(Key.W);
+                yield return Wait(0.7f);
+                float weight = a.GetLayerWeight(1);
+                Release(Key.W);
+                Log($"idle variations: look {look}, back to idle after it {lookDone}, gauge {gauge}, action layer {weight:0.00} 0.7 s after walking off");
+                Check(look && lookDone && gauge && weight < 0.05f, "standing still plays the idle variations; they hand back to the idle and walking off fades them out");
+                yield return Wait(1.0f);
+            }
 
             follow = false;
             anim.DebugThirdPerson(false);

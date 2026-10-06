@@ -1150,10 +1150,11 @@ def SM_Prop_ExpeditionBoard():
     for (wx, wz) in ((-0.58, -0.3), (0.06, -0.31)):
         mb.lathe([(0, 0.0), (0.03, 0.0), (0.03, 0.018), (0.012, 0.03), (0.012, 0.045), (0, 0.05)], BRASS, segments=10, m=top @ trs((wx, ts, wz)))
     mb.cylinder((-0.3, 0.029, 0.37), (0.05, 0.029, 0.37), 0.004, OCHRE, segments=6, m=top)
-    # One box from leg to leg and from the wall to the table's front (LV-015: separate boxes left pockets that snagged
-    # the player), plus the panel above it.
+    # One box from leg to leg and from the wall (0.4 m behind the legs where the scene stands it) to the table's front:
+    # separate boxes left pockets that snagged the player (LV-015), and a 0.35 m slot behind the legs let the capsule be
+    # squeezed through the wall. Plus the panel above it.
     col = MB("SM_Prop_ExpeditionBoard_COL")
-    col.box((0, 0.6, 0.55), (2.4, 1.2, 1.2), IRON)
+    col.box((0, 0.6, 0.375), (2.4, 1.2, 1.55), IRON)
     col.box((0, 1.84, 0.0), (2.36, 1.7, 0.1), IRON)
     return [mb.build(), col.build(weighted=False)]
 
