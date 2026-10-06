@@ -29,7 +29,8 @@ SWEEP = 135.0
 
 # key: (title, subtitle, majors [(value, label)], minor step, red zones [(v0, v1)])
 DIALS = [
-    ("Depth", "DEPTH", "METRES", [(0.0, "0"), (0.25, "50"), (0.5, "100"), (0.75, "150"), (1.0, "200")], 0.05, [(0.8, 1.0)]),
+    # 0-300 m: the Drowned Foundry lies at 260 m, which pegged the old 200 m dial. Red from 250 m.
+    ("Depth", "DEPTH", "METRES", [(0.0, "0"), (1 / 3, "100"), (2 / 3, "200"), (1.0, "300")], 1 / 15, [(250 / 300, 1.0)]),
     ("Fuel", "FUEL", "TANK", [(0.0, "E"), (0.25, "1/4"), (0.5, "1/2"), (0.75, "3/4"), (1.0, "F")], 0.125, [(0.0, 0.15)]),
     ("Hull", "HULL", "INTEGRITY  %", [(0.0, "0"), (0.25, "25"), (0.5, "50"), (0.75, "75"), (1.0, "100")], 0.05, [(0.0, 0.25)]),
     # SubInstruments maps |speed| / (max speed * 1.25), so full ahead sits at 0.8 and the red band is overspeed.

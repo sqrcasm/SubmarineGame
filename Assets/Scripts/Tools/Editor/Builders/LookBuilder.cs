@@ -31,7 +31,7 @@ namespace SubGame.EditorTools
             Interior = Profile("VP_Interior", p =>
             {
                 Color(p, 0.85f, 10f, -12f, new Color(1f, 0.985f, 0.965f));
-                Bloom(p, 1.0f, 0.5f, 0.7f, new Color(1f, 0.9f, 0.78f));
+                Bloom(p, 1.3f, 0.35f, 0.62f, new Color(1f, 0.9f, 0.78f));
                 Vignette(p, 0.26f, new Color(0.02f, 0.02f, 0.02f));
                 Balance(p, -4f, 0f);
                 Lgg(p, new Vector4(0.97f, 0.99f, 1.03f, 0.005f), new Vector4(1f, 1f, 1f, 0.02f), new Vector4(1f, 0.985f, 0.96f, 0f));
@@ -136,7 +136,10 @@ namespace SubGame.EditorTools
             b.scatter.value = scatter;
             b.tint.value = tint;
             b.highQualityFiltering.value = false;
-            b.clamp.value = 30f;
+            // Low clamp: emissive bulbs (about 6x) still glow, but a hot specular highlight on polished brass no longer
+            // blooms into a sun. Clamp 30 turned the cockpit lamp's highlight on the console into a glare that hid
+            // the view out of the window, and made the pool water sparkle.
+            b.clamp.value = 8f;
         }
 
         private static void Vignette(VolumeProfile p, float intensity, Color color)

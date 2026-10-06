@@ -14,6 +14,8 @@ namespace SubGame
     public class UnderwaterEnvironment : MonoBehaviour, IEnvironmentProbe
     {
         public static bool CameraUnderwater { get; private set; }
+        /// <summary>The camera the look was evaluated for this frame (the player's, or a capture/override camera).</summary>
+        public static Camera ViewCamera { get; private set; }
         public static float CameraDepth { get; private set; }
         public static float InteriorWeight { get; private set; }
         public static float WaterLevelAtCamera { get; private set; }
@@ -77,6 +79,7 @@ namespace SubGame
             float depth = Mathf.Max(0f, water.DepthAt(p));
 
             CameraUnderwater = underwater;
+            ViewCamera = cam;
             CameraDepth = depth;
             WaterLevelAtCamera = level;
             Shader.SetGlobalFloat(WaterLevelId, level);

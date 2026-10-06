@@ -94,6 +94,24 @@ namespace SubGame.EditorTools
             // Editor-only grouping for the Audio Mixer window; harmless if the internal view API changes.
             try
             {
+                // A mixer created from script has no view at all, so AddGroupToCurrentView indexed an empty array and the
+                // Audio Mixer window showed no groups. Give it one view first.
+                PropertyInfo viewsProp = ctrlT.GetProperty("views", Any);
+                if (viewsProp != null && (!(viewsProp.GetValue(controller) is Array views) || views.Length == 0))
+                {
+                    Type viewT = ctrlT.Assembly.GetType("UnityEditor.Audio.MixerGroupView");
+                    if (viewT != null)
+                    {
+                        object view = Activator.CreateInstance(viewT);
+                        viewT.GetField("name", Any)?.SetValue(view, "View");
+                        viewT.GetField("guids", Any)?.SetValue(view, Array.CreateInstance(typeof(GUID), 0));
+                        Array one = Array.CreateInstance(viewT, 1);
+                        one.SetValue(view, 0);
+                        viewsProp.SetValue(controller, one);
+                        ctrlT.GetProperty("currentViewIndex", Any)?.SetValue(controller, 0);
+                    }
+                }
+
                 ctrlT.GetMethod("SanitizeGroupViews", Any)?.Invoke(controller, null);
                 foreach (object g in new[] { sfx, ui, amb, ext }) ctrlT.GetMethod("AddGroupToCurrentView", Any)?.Invoke(controller, new[] { g });
             }

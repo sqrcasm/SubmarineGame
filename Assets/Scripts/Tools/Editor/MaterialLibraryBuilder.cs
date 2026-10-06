@@ -26,7 +26,8 @@ namespace SubGame.EditorTools
             public float Smoothness;
         }
 
-        private static LitSpec Lit(string name, string set, float normalScale = 1f, Color? tint = null, string bc = null, string n = null, string mask = null)
+        private static LitSpec Lit(string name, string set, float normalScale = 1f, Color? tint = null, string bc = null, string n = null, string mask = null,
+                                   float smoothness = 1f)
         {
             return new LitSpec
             {
@@ -36,14 +37,16 @@ namespace SubGame.EditorTools
                 MaskMap = mask ?? set + "_MAS",
                 Tint = tint ?? Color.white,
                 NormalScale = normalScale,
-                Smoothness = 1f
+                Smoothness = smoothness   // multiplies the mask's smoothness (URP Lit)
             };
         }
 
         private static IEnumerable<LitSpec> LitMaterials()
         {
             yield return Lit("M_Kit_IronPlate", "Kit/T_Kit_IronPlate");
-            yield return Lit("M_Kit_Brass", "Kit/T_Kit_Brass");
+            // Aged rather than polished: at 0.70 smoothness on a fully metallic map every bevel caught the lamps as a
+            // hot spot (the cockpit console glare).
+            yield return Lit("M_Kit_Brass", "Kit/T_Kit_Brass", smoothness: 0.8f);
             yield return Lit("M_Kit_Verdigris", "Kit/T_Kit_Verdigris");
             yield return Lit("M_Kit_Grate", "Kit/T_Kit_Grate");
             yield return Lit("M_Kit_TreadPlate", "Kit/T_Kit_TreadPlate");
@@ -56,6 +59,7 @@ namespace SubGame.EditorTools
             yield return Lit("M_Env_Rock", "Environment/T_Env_Rock", 1.2f);
             yield return Lit("M_Env_Silt", "Environment/T_Env_Silt", 0.8f);
             yield return Lit("M_Prop_Signs", "Props/T_Prop_Signs");
+            yield return Lit("M_Prop_Notices", "Props/T_Prop_Notices");
         }
 
         public static string BuildAll()
@@ -132,12 +136,12 @@ namespace SubGame.EditorTools
             Material face = GetOrCreate("M_Gauge_Face", lit);
             Texture2D dials = LoadTex("Props/T_Gauge_Dials_BC");
             face.SetTexture("_BaseMap", dials);
-            face.SetColor("_BaseColor", new Color(0.95f, 0.93f, 0.9f));
-            face.SetFloat("_Smoothness", 0.62f);
+            face.SetColor("_BaseColor", new Color(0.8f, 0.78f, 0.75f));   // the cream dial still read as white under the cockpit lamp
+            face.SetFloat("_Smoothness", 0.55f);
             face.SetFloat("_Metallic", 0f);
             SetKeyword(face, "_EMISSION", true);
             face.SetTexture("_EmissionMap", dials);
-            face.SetColor("_EmissionColor", new Color(0.2f, 0.14f, 0.07f));
+            face.SetColor("_EmissionColor", new Color(0.11f, 0.08f, 0.04f));
             face.globalIlluminationFlags = MaterialGlobalIlluminationFlags.None;
             face.enableInstancing = true;
 

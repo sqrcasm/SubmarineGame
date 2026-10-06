@@ -24,7 +24,9 @@ namespace SubGame
 
         private void LateUpdate()
         {
-            Camera cam = DiverController.Local != null ? DiverController.Local.PlayerCamera : Camera.main;
+            // Follow whichever camera the environment is evaluated for, so a capture or spectator camera gets its own snow.
+            Camera cam = UnderwaterEnvironment.ViewCamera != null ? UnderwaterEnvironment.ViewCamera
+                : DiverController.Local != null ? DiverController.Local.PlayerCamera : Camera.main;
             WaterWorld water = WaterWorld.Instance;
             if (cam == null || water == null || water.Profile == null) return;
 

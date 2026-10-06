@@ -404,6 +404,15 @@ namespace SubGame.EditorTools
             Sign(services, "Hazard", new Vector3(7.95f, 1.5f, -6f), -90f);
             Sign(services, "Hazard", new Vector3(7.95f, 1.5f, 6f), -90f);
 
+            // Storytelling notices at eye height, in the clear wall spans (pillars at z = 0 and 8, the shelf at z = 2.2):
+            // a memorial by the dock, the harbourmaster's warning and a missing-sub poster, Marta's rates by her
+            // counter, and the expedition chalkboard beside the board.
+            Notice(services, "Memorial", new Vector3(-11.95f, 1.3f, 1.0f), 90f);
+            Notice(services, "Crews", new Vector3(-11.95f, 1.25f, 3.15f), 90f);
+            Notice(services, "Missing", new Vector3(-11.95f, 1.22f, 3.6f), 90f);
+            Notice(services, "Rates", new Vector3(-11.95f, 1.3f, 4.35f), 90f);
+            Notice(services, "Chalkboard", new Vector3(-9.6f, 1.15f, 15.95f), 180f);
+
             Terminal(services, Props + "SM_Prop_FuelPump.fbx", new Vector3(-4.75f, 0f, -4.2f), -90f, TerminalKind.FuelPump, "Fuel Pump No. 2",
                 "Diesel-electric blend, metered by the litre. Payment up front.", "Use the fuel pump", new Color(1f, 0.6f, 0.25f), new Vector3(0f, 1.0f, 0.1f));
             Terminal(services, Props + "SM_Prop_SalvageCounter.fbx", new Vector3(-9.6f, 0f, 6f), 90f, TerminalKind.Salvage, "Salvage Exchange",
@@ -414,6 +423,14 @@ namespace SubGame.EditorTools
                 "Refits, patches and questionable modifications. The submarine must be in the cradle.", "Use the workshop", new Color(1f, 0.7f, 0.35f), new Vector3(0f, 1.0f, 0.2f));
             Terminal(services, Props + "SM_Prop_ExpeditionBoard.fbx", new Vector3(-6.5f, 0f, 15.6f), 180f, TerminalKind.ExpeditionBoard, "Expedition Board",
                 "Charts of the shelf and the trench. Pick a ruin, mind the depth, plot the course.", "Study the expedition board", new Color(1f, 0.85f, 0.6f), new Vector3(0f, 1.1f, 0.75f));
+        }
+
+        private static GameObject Notice(Transform parent, string key, Vector3 pos, float yaw)
+        {
+            GameObject notice = Place(Props + "SM_Notice_" + key + ".fbx", parent, pos, yaw, PropFlags, null, "Notice_" + key);
+            if (notice == null) return null;
+            foreach (MeshRenderer r in notice.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
+            return notice;
         }
 
         private static GameObject Sign(Transform parent, string key, Vector3 pos, float yaw)

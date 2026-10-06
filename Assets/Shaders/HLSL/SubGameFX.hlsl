@@ -53,7 +53,8 @@ void Bioluminescence_float(float3 PositionWS, float4 UV, float Time, UnityTextur
     float phase = dot(PositionWS, float3(0.71, 1.37, 0.53)) * Params.w;
     float pulse = 0.5 + 0.5 * sin(Time * Params.y + phase);
     pulse = 1.0 - Params.z + Params.z * pulse * pulse;
-    float mask = SAMPLE_TEXTURE2D(GlowTex.tex, GlowTex.samplerstate, UV.xy).r;
+    // T_FX_Glow keeps the falloff in alpha (RGB is white): sampling .r drew every card as a solid square.
+    float mask = SAMPLE_TEXTURE2D(GlowTex.tex, GlowTex.samplerstate, UV.xy).a;
     Color = Tint.rgb * Params.x;
     Alpha = saturate(mask * pulse);
 }

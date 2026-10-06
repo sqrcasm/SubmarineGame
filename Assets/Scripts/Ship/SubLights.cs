@@ -71,6 +71,14 @@ namespace SubGame
                 searchlight.range = rangeScale * 1.25f;
             }
 
+            // The engine-room bulb only casts shadows when someone aboard can see them. From the hangar or open
+            // water its point shadow map cost 180-340 shadow casters every frame for a light hidden inside the hull.
+            if (flickerLight != null)
+            {
+                LightShadows wanted = vessel.IsLocalAboard() ? LightShadows.Hard : LightShadows.None;
+                if (flickerLight.shadows != wanted) flickerLight.shadows = wanted;
+            }
+
             bool lens = level > 0.5f;
             if (!lensInitialized || lens != lensState)
             {
