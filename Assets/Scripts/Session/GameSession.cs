@@ -156,13 +156,22 @@ namespace SubGame
             {
                 ScrapSpawnPoint p = points[i];
                 if (p == null || p.Item == null) continue;
+                if (state != null && state.collectedSpawns.Contains(p.SpawnId)) continue;
                 int index = config.IndexOfItem(p.Item);
                 int value = p.PresetValue > 0 ? p.PresetValue : p.Item.RollValue(Random);
-                ServerSpawnScrap(new CarriedItem(index, value), p.transform.position, p.transform.rotation);
+                ServerSpawnScrap(new CarriedItem(index, value), p.transform.position, p.transform.rotation, p.SpawnId);
             }
         }
 
-        public void ServerSpawnScrap(CarriedItem item, Vector3 position, Quaternion rotation)
+        /// <summary>Records that the scrap from a spawn point was taken, so it does not respawn on the next session.</summary>
+        public void ServerMarkCollected(string spawnId)
+        {
+            if (!IsServer || state == null || string.IsNullOrEmpty(spawnId) || state.collectedSpawns.Contains(spawnId)) return;
+            state.collectedSpawns.Add(spawnId);
+            ServerCommit();
+        }
+
+        public void ServerSpawnScrap(CarriedItem item, Vector3 position, Quaternion rotation, string spawnId = null)
         {
             if (!IsServer) return;
             ItemDefinition def = item.ItemIndex >= 0 && item.ItemIndex < config.Items.Count ? config.Items[item.ItemIndex] : null;
@@ -170,7 +179,11 @@ namespace SubGame
             if (prefab == null) return;
             GameObject go = Instantiate(prefab, position, rotation);
             var pickup = go.GetComponent<ScrapPickup>();
-            if (pickup != null) pickup.ServerInit(item.ItemIndex, item.Value);
+            if (pickup != null)
+            {
+                pickup.ServerInit(item.ItemIndex, item.Value);
+                pickup.ServerSpawnId = spawnId;
+            }
             go.GetComponent<NetworkObject>().Spawn(true);
         }
 
@@ -424,6 +437,16 @@ namespace SubGame
 
         // ------------------------------------------------------------------ expedition flow (server)
 
+        /// <summary>Emergency tow fee: a quarter of the funds, at least $60, never more than the crew has.</summary>
+        public int ServerChargeTow()
+        {
+            if (!IsServer || state == null) return 0;
+            int fee = Mathf.Min(state.money, Mathf.Max(60, state.money / 4));
+            state.money -= fee;
+            ServerCommit();
+            return fee;
+        }
+
         public void ServerBeginExpedition()
         {
             if (!IsServer) return;
@@ -434,6 +457,8 @@ namespace SubGame
         public void ServerEndExpedition()
         {
             if (!IsServer) return;
+            // Back in the cradle: the difficulty can be changed again before the next launch (CR-17).
+            state.expeditionStarted = false;
             ServerCommit();
         }
 

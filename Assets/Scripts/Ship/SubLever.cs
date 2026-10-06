@@ -14,6 +14,7 @@ namespace SubGame
             Ballast,
             Clamps,
             Lights,
+            Hatch,
         }
 
         [SerializeField] private Kind kind;
@@ -42,6 +43,8 @@ namespace SubGame
                     return vessel.CanUndock(out string reason) ? "Release docking clamps" : reason;
                 case Kind.Lights:
                     return vessel.LightsOn ? "Headlights off" : "Headlights on";
+                case Kind.Hatch:
+                    return vessel.OuterHatch != null ? vessel.OuterHatch.GetPrompt(diver) : null;
                 default:
                     return null;
             }
@@ -69,6 +72,14 @@ namespace SubGame
                     vessel.RequestToggleLights();
                     AudioDirector.PlayOneShot(SfxId.SwitchClick, transform.position, 1f, transform);
                     break;
+                case Kind.Hatch:
+                    if (vessel.OuterHatch != null)
+                    {
+                        vessel.OuterHatch.Interact(diver);
+                        AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
+                    }
+
+                    break;
             }
         }
 
@@ -81,6 +92,7 @@ namespace SubGame
                 case Kind.Throttle: target = Mathf.Lerp(minAngle, maxAngle, (vessel.ThrottleVisual + 1f) * 0.5f); break;
                 case Kind.Ballast: target = Mathf.Lerp(minAngle, maxAngle, (vessel.VerticalVisual + 1f) * 0.5f); break;
                 case Kind.Clamps: target = vessel.IsDocked ? minAngle : maxAngle; break;
+                case Kind.Hatch: target = vessel.OuterHatch != null && vessel.OuterHatch.TargetOpen ? maxAngle : minAngle; break;
                 default: target = vessel.LightsOn ? maxAngle : minAngle; break;
             }
 

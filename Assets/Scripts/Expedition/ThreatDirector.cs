@@ -43,7 +43,10 @@ namespace SubGame
             DifficultyDefinition difficulty = session != null ? session.Difficulty : null;
             MapDefinition map = session != null ? session.SelectedMap : null;
             float depth01 = Mathf.Clamp01(UnderwaterEnvironment.CameraDepth / 150f);
-            bool exposed = UnderwaterEnvironment.InteriorWeight < 0.5f || (DiverController.Local != null && DiverController.Local.CurrentInterior != null);
+            // Sitting in the docked sub inside the hangar is not "exposed" (CR-21); being aboard under way is.
+            bool aboardUnderway = DiverController.Local != null && DiverController.Local.CurrentInterior != null
+                                  && SubmarineVessel.Main != null && !SubmarineVessel.Main.IsDocked;
+            bool exposed = UnderwaterEnvironment.InteriorWeight < 0.5f || aboardUnderway;
             bool away = SubmarineVessel.Main != null && !SubmarineVessel.Main.IsDocked;
             Aggression = (difficulty != null ? difficulty.MonsterAggression : 1f) * (0.5f + 0.25f * (map != null ? map.ThreatLevel : 1)) * (0.4f + depth01) * (away || exposed ? 1f : 0.15f);
 

@@ -12,7 +12,7 @@ namespace SubGame
         [SerializeField] private InputActionAsset actions;
 
         private InputAction move, look, jump, sprint, interact, drop, ascend, descend, pause;
-        private InputAction throttle, yaw, pitch, vertical, lights, exitSeat, sonar;
+        private InputAction throttle, yaw, pitch, vertical, lights, exitSeat, sonar, releaseClamps;
 
         public Vector2? OverrideMove { get; set; }
 
@@ -33,6 +33,8 @@ namespace SubGame
         public bool LightsPressed => Pressed(lights);
         public bool ExitSeatPressed => Pressed(exitSeat);
         public bool SonarPressed => Pressed(sonar);
+        public bool ReleaseClampsHeld => Held(releaseClamps);
+        public bool ReleaseClampsPressed => Pressed(releaseClamps);
 
         public InputActionAsset Actions => actions;
 
@@ -60,6 +62,7 @@ namespace SubGame
             lights = actions.FindAction("Submarine/Lights", true);
             exitSeat = actions.FindAction("Submarine/Exit", true);
             sonar = actions.FindAction("Submarine/Sonar", true);
+            releaseClamps = actions.FindAction("Submarine/ReleaseClamps", true);
         }
 
         private void OnEnable()

@@ -18,6 +18,14 @@ namespace SubGame
     {
         public static readonly List<SubmarineInterior> All = new List<SubmarineInterior>();
         private static int nextSlot;
+        private static readonly RaycastHit[] HitBuffer = new RaycastHit[16];
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            All.Clear();
+            nextSlot = 0;
+        }
 
         [Tooltip("The imported Col_*_COL MeshColliders (static interior collision). Kept disabled on the sub itself.")]
         [SerializeField] private List<Collider> collisionSources = new List<Collider>();
@@ -103,6 +111,8 @@ namespace SubGame
             {
                 if (c == null) continue;
                 Collider m = Mirror(c, GameLayers.Interactable, true);
+                // Slightly larger than the solid copy of the same object so a coincident wall face never wins the ray.
+                Inflate(m, 0.03f);
                 var link = m.gameObject.AddComponent<ProxyLink>();
                 link.Target = c.GetComponentInParent<IInteractable>() as Component;
                 proxyLinks[m] = link;
@@ -110,6 +120,36 @@ namespace SubGame
                 // Interaction-only colliders are useless (and cost compound updates) on the moving hull itself.
                 if (!mirroredBlockers.Contains(c)) c.enabled = false;
             }
+        }
+
+        private static void Inflate(Collider c, float amount)
+        {
+            switch (c)
+            {
+                case BoxCollider b:
+                    Vector3 s = c.transform.lossyScale;
+                    b.size += new Vector3(amount * 2f / Mathf.Max(0.001f, Mathf.Abs(s.x)), amount * 2f / Mathf.Max(0.001f, Mathf.Abs(s.y)), amount * 2f / Mathf.Max(0.001f, Mathf.Abs(s.z)));
+                    break;
+                case SphereCollider sp:
+                    sp.radius += amount;
+                    break;
+                case CapsuleCollider cap:
+                    cap.radius += amount;
+                    cap.height += amount * 2f;
+                    break;
+            }
+        }
+
+        /// <summary>True when the sub-local point is inside an entry zone whose door is open (a legitimate way out).</summary>
+        public bool InActiveEntry(Vector3 local)
+        {
+            for (int i = 0; i < entryZones.Count; i++)
+            {
+                EntryZone z = entryZones[i];
+                if (z.IsActive && InBox(local, z.center, z.size, -exitMargin)) return true;
+            }
+
+            return false;
         }
 
         private Collider Mirror(Collider source, int layer, bool trigger)
@@ -244,6 +284,60 @@ namespace SubGame
             proxies.Remove(owner);
         }
 
+        /// <summary>
+        /// True when a character capsule standing at <paramref name="local"/> (feet, sub-local) overlaps no interior
+        /// collision and has deck under it. Used to validate stand-up and teleport targets so the capsule never starts
+        /// inside geometry.
+        /// </summary>
+        public bool IsStandable(Vector3 local, float margin = 0.02f)
+        {
+            if (proxyRoot == null) return false;
+            Vector3 feet = LocalToProxy(local);
+            float r = characterRadius + margin;
+            Vector3 bottom = feet + Vector3.up * (r + 0.06f);
+            Vector3 top = feet + Vector3.up * Mathf.Max(r + 0.07f, characterHeight - r);
+            if (Physics.CheckCapsule(bottom, top, r, 1 << GameLayers.InteriorProxy, QueryTriggerInteraction.Ignore)) return false;
+            return Physics.Raycast(feet + Vector3.up * 0.3f, Vector3.down, 0.6f, 1 << GameLayers.InteriorProxy, QueryTriggerInteraction.Ignore)
+                   && ContainsLocal(local + Vector3.up * 0.9f, 0.05f);
+        }
+
+        /// <summary>
+        /// The first standable spot among <paramref name="preferred"/>, the fallback <paramref name="anchor"/> and rings of
+        /// candidates around the anchor. Returns false (and the anchor) only if nothing nearby is free.
+        /// </summary>
+        public bool FindStandable(Vector3 preferred, Vector3 anchor, out Vector3 result)
+        {
+            if (IsStandable(preferred))
+            {
+                result = preferred;
+                return true;
+            }
+
+            if (IsStandable(anchor))
+            {
+                result = anchor;
+                return true;
+            }
+
+            for (int ring = 1; ring <= 4; ring++)
+            {
+                float radius = ring * 0.25f;
+                for (int k = 0; k < 12; k++)
+                {
+                    float a = k * Mathf.PI / 6f;
+                    Vector3 c = anchor + new Vector3(Mathf.Sin(a) * radius, 0f, -Mathf.Cos(a) * radius);
+                    if (IsStandable(c))
+                    {
+                        result = c;
+                        return true;
+                    }
+                }
+            }
+
+            result = anchor;
+            return false;
+        }
+
         public void Teleport(CharacterController cc, Vector3 local)
         {
             cc.enabled = false;
@@ -257,12 +351,32 @@ namespace SubGame
             targetComponent = null;
             Vector3 origin = LocalToProxy(WorldToLocal(worldOrigin));
             Vector3 direction = transform.InverseTransformDirection(worldDirection);
-            if (!Physics.Raycast(origin, direction, out RaycastHit hit, maxDistance, GameLayers.ProxyInteractMask, QueryTriggerInteraction.Collide))
-                return false;
-            // The ray also hits plain wall copies, which have no link.
-            if (!proxyLinks.TryGetValue(hit.collider, out ProxyLink link) || link == null || link.Target == null) return false;
-            targetComponent = link.Target;
-            target = link.Target as IInteractable;
+            int n = Physics.RaycastNonAlloc(origin, direction, HitBuffer, maxDistance, GameLayers.ProxyInteractMask, QueryTriggerInteraction.Collide);
+            // Nearest linked hit wins, unless a plain wall copy is clearly in front of it (more than 6 cm). The old single
+            // raycast returned the wall copy whenever it coincided with an interactable's own solid copy (CR-07).
+            float wall = float.PositiveInfinity;
+            float best = float.PositiveInfinity;
+            ProxyLink bestLink = null;
+            for (int i = 0; i < n; i++)
+            {
+                RaycastHit h = HitBuffer[i];
+                if (proxyLinks.TryGetValue(h.collider, out ProxyLink link) && link != null && link.Target != null)
+                {
+                    if (h.distance < best)
+                    {
+                        best = h.distance;
+                        bestLink = link;
+                    }
+                }
+                else if (!h.collider.isTrigger && h.distance < wall)
+                {
+                    wall = h.distance;
+                }
+            }
+
+            if (bestLink == null || best > wall + 0.06f) return false;
+            targetComponent = bestLink.Target;
+            target = bestLink.Target as IInteractable;
             return target != null;
         }
 

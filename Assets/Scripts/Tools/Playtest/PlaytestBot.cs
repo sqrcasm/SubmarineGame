@@ -56,7 +56,8 @@ namespace SubGame.Playtest
         private void Awake()
         {
             string root = Path.GetDirectoryName(Application.dataPath) ?? ".";
-            shotDir = Path.Combine(root, "Docs", "Playtest", "Screenshots", "before");
+            // Phase A captured into "before"; every later run defaults to "after" so the baseline evidence is never overwritten.
+            shotDir = Path.Combine(root, "Docs", "Playtest", "Screenshots", PlayerPrefs.GetString("subgame.shottag", "after"));
             Directory.CreateDirectory(shotDir);
             Directory.CreateDirectory(Path.Combine(root, "Docs", "Playtest", "Logs"));
         }
@@ -98,6 +99,7 @@ namespace SubGame.Playtest
                 "doors" => DoorsScenario(),
                 "hero" => HeroScenario(),
                 "ui" => UiScenario(),
+                "recovery" => RecoveryScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -482,8 +484,11 @@ namespace SubGame.Playtest
             arrived = d.IsSeated;
         }
 
+        private int impacts;
+
         private void OnImpact(float intensity, Vector3 point)
         {
+            impacts++;
             SubmarineVessel sub = SubmarineVessel.Main;
             Collider[] near = Physics.OverlapSphere(point, 0.6f, ~0, QueryTriggerInteraction.Ignore)
                 .Where(c => sub == null || !c.transform.IsChildOf(sub.transform)).ToArray();
@@ -551,14 +556,27 @@ namespace SubGame.Playtest
             yield return Wait(0.6f);
             yield return Shot("helm_05_seated_docked");
 
-            // 3. Try to drive while docked (what a new player does first).
+            // 3. Try to drive while docked (what a new player does first): it must not silently do nothing.
+            int toasts0 = toasts.Count;
             Vector3 p0 = sub.transform.position;
-            yield return HoldFor(2.5f, Key.W);
-            Log("after W x2.5s while docked: " + SubState());
-            Check(Vector3.Distance(p0, sub.transform.position) > 0.5f, "W at the helm moves the sub (while docked at start)");
-            Log("toasts so far: " + string.Join(" | ", toasts));
+            Hold(Key.W);
+            float maxThrVis = 0f;
+            for (float tt0 = 0f; tt0 < 2.5f; tt0 += Time.deltaTime)
+            {
+                maxThrVis = Mathf.Max(maxThrVis, sub.ThrottleVisual);
+                yield return null;
+            }
 
-            // 4. Find the clamp lever like a player would: look around from the seat for a prompt.
+            Release(Key.W);
+            yield return null;
+            Log("after W x2.5s while docked: " + SubState());
+            bool told = toasts.Skip(toasts0).Any(t => t.IndexOf("CLAMP", StringComparison.OrdinalIgnoreCase) >= 0);
+            Check(told, "W while clamped tells the pilot how to release (toasts: " + string.Join(" | ", toasts.Skip(toasts0)) + ")");
+            Check(maxThrVis > 0.5f, $"the throttle lever follows W even while clamped (max {maxThrVis:0.00})");
+            Check(Vector3.Distance(p0, sub.transform.position) < 0.05f, "a clamped sub does not move");
+            yield return Shot("helm_05b_clamped_feedback");
+
+            // 4. The clamp lever must be usable from the seat (prompt), and on foot from the walkway.
             SubLever clamps = Lever(SubLever.Kind.Clamps);
             SubLever lightsSwitch = Lever(SubLever.Kind.Lights);
             Log($"clamp lever at local {Fmt(sub.transform.InverseTransformPoint(InteractPoint(clamps)))}, lights switch at local {Fmt(sub.transform.InverseTransformPoint(InteractPoint(lightsSwitch)))}");
@@ -567,62 +585,51 @@ namespace SubGame.Playtest
             yield return LookAtPoint(InteractPoint(clamps));
             Log("looking at clamp lever while seated: " + DiverState());
             yield return Shot("helm_06_seated_look_clamps");
-            bool clampFromSeat = it.HasTarget && it.TargetComponent == clamps;
-            Check(clampFromSeat, "clamp lever reachable from the pilot seat");
-            if (clampFromSeat)
+            Check(it.HasTarget && it.TargetComponent == clamps, "clamp lever reachable from the pilot seat");
+
+            // KNOWN PROBLEM 3: stand up from the helm and walk away (no navigation help).
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 5f);
+            yield return Tap(Key.E);
+            yield return Wait(1.0f);
+            Log("after E (stand up): " + DiverState());
+            Check(!d.IsSeated, "E at the helm (looking ahead) stands the diver up");
+            yield return Shot("helm_06b_after_standing_up");
+            navAssist = false;
+            yield return MobilityProbe("right after standing up from the helm (docked)", 1.0f);
+            yield return WalkTo(sub.transform.TransformPoint(new Vector3(0f, -0.8f, 5.6f)), 0.4f, 6f);
+            Check(arrived, "after standing up, the diver can walk back out of the cockpit (aft through the bulkhead door)");
+            Log("after leaving the cockpit: " + DiverState());
+            // The lever on foot: around the seat on the port side.
+            yield return WalkTo(sub.transform.TransformPoint(new Vector3(-0.9f, -0.8f, 7.2f)), 0.35f, 6f);
+            yield return WalkTo(sub.transform.TransformPoint(new Vector3(-1.05f, -0.8f, 8.25f)), 0.3f, 6f);
+            Check(arrived, "the clamp lever can be reached on foot");
+            navAssist = true;
+            yield return LookAtPoint(InteractPoint(clamps));
+            Log("standing at clamp lever: " + DiverState());
+            Check(it.HasTarget && it.TargetComponent == clamps, "clamp lever shows its prompt on foot");
+            yield return Shot("helm_07_clamp_lever_prompt");
+            // Back to the seat; release with the held helm control (the primary path).
+            yield return WalkTo(sub.transform.TransformPoint(new Vector3(-0.9f, -0.8f, 7.2f)), 0.35f, 6f);
+            yield return TrySit("sit again for the release");
+            Check(d.IsSeated, "can sit back down at the helm");
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+            yield return HoldFor(0.9f, Key.C);
+            float t1 = 0f;
+            bool sawPending = false, sawLaunch = false;
+            int impacts0 = impacts;
+            while (t1 < 15f && (sub.IsDocked || sub.IsLaunching || sub.IsReleasePending))
             {
-                yield return Tap(Key.E);
-                yield return Wait(1.0f);
+                sawPending |= sub.IsReleasePending;
+                sawLaunch |= sub.IsLaunching;
+                yield return null;
+                t1 += Time.deltaTime;
             }
 
-            if (sub.IsDocked)
-            {
-                // KNOWN PROBLEM 3: stand up from the helm and try to walk away (no navigation help).
-                yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 5f);
-                yield return Tap(Key.E);
-                yield return Wait(1.0f);
-                Log("after E (stand up): " + DiverState());
-                Check(!d.IsSeated, "E at the helm (looking ahead) stands the diver up");
-                yield return Shot("helm_06b_after_standing_up");
-                navAssist = false;
-                yield return MobilityProbe("right after standing up from the helm (docked)", 1.0f);
-                // Try to walk out aft through the bulkhead door, the way a player would leave the cockpit.
-                yield return WalkTo(sub.transform.TransformPoint(new Vector3(0f, -0.8f, 6.6f)), 0.4f, 6f);
-                Check(arrived, "after standing up, the diver can walk back out of the cockpit (aft through the bulkhead door)");
-                Log("after trying to leave the cockpit: " + DiverState());
-                // Try to reach the clamp lever on foot.
-                yield return WalkTo(InteractPoint(clamps) - sub.transform.forward * 0.7f, 0.5f, 6f);
-                Check(arrived, "the clamp lever can be reached on foot");
-                navAssist = true;
-                if (!arrived)
-                {
-                    Log("NAV ASSIST: placing the diver in front of the clamp lever (the cockpit pocket is sealed)");
-                    d.DebugTeleportIntoSubmarine(new Vector3(-1.05f, -0.8f, 8.3f));
-                    yield return Wait(0.5f);
-                }
-
-                yield return LookAtPoint(InteractPoint(clamps));
-                Log("standing at clamp lever: " + DiverState());
-                yield return Shot("helm_07_clamp_lever_prompt");
-                yield return Tap(Key.E);
-                yield return Wait(4.0f);
-                Check(!sub.IsDocked, "clamp lever releases the sub");
-                Log("after clamp release (4 s): " + SubState());
-                if (sub.IsDocked)
-                {
-                    Log("DEBUG UNDOCK so the driving controls can still be tested");
-                    sub.DebugUndock();
-                    yield return Wait(4.0f);
-                }
-
-                yield return MobilityProbe("standing at the clamp lever", 0.6f);
-                Log("NAV ASSIST: back to the walkway behind the seat");
-                d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
-                yield return Wait(0.5f);
-                yield return TrySit("sit again after the clamps");
-                Check(d.IsSeated, "can sit back down at the helm");
-            }
-
+            Log($"after hold-C release ({t1:0.0} s, sealed-hatch wait seen={sawPending}, lowering seen={sawLaunch}): " + SubState());
+            Check(!sub.IsDocked && !sub.IsLaunching, "holding C at the helm releases the clamps and the cradle lowers the sub out");
+            Check(impacts == impacts0, $"no impacts while leaving the cradle ({impacts - impacts0})");
+            Check(sub.transform.position.y < -7.5f, $"the sub ends the launch clear of the moon pool (y {sub.transform.position.y:0.0})");
+            yield return Shot("helm_07b_clear_of_pool");
             Log("after undock: " + SubState());
             yield return Wait(2.0f);
 
@@ -887,6 +894,98 @@ namespace SubGame.Playtest
             Log("after sprint loop: " + DiverState());
         }
 
+        // ------------------------------------------------------------------ scenario: launch, recovery from below, emergency tow
+
+        private IEnumerator WaitLaunched(SubmarineVessel sub, float timeout = 16f)
+        {
+            float t = 0f;
+            while (t < timeout && (sub.IsDocked || sub.IsLaunching || sub.IsReleasePending))
+            {
+                yield return null;
+                t += Time.deltaTime;
+            }
+        }
+
+        private IEnumerator RecoveryScenario()
+        {
+            DiverController d = DiverController.Local;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            GameSession session = GameSession.Instance;
+            sub.Impacted += OnImpact;
+            d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+            yield return Wait(0.5f);
+            yield return TrySit("recovery sit");
+            Check(d.IsSeated, "seated for the recovery test");
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+            Log($"fuel {sub.Fuel:0} L, round trip {sub.RoundTripFuel:0} L, low for trip: {sub.LowFuelForTrip}");
+            yield return HoldFor(0.9f, Key.C);
+            if (sub.IsDocked && !sub.IsReleasePending)
+            {
+                Log("first hold was the low-fuel warning; holding again");
+                yield return Wait(0.3f);
+                yield return HoldFor(0.9f, Key.C);
+            }
+
+            yield return WaitLaunched(sub);
+            Check(!sub.IsDocked && !sub.IsLaunching, "launched");
+            // Drive away far enough to arm the recovery window.
+            int impacts0 = impacts;
+            yield return HoldFor(9f, Key.W);
+            yield return HoldFor(4f, Key.S);
+            DockingPort port = DockingPort.FindNearest(sub.transform.position, float.MaxValue);
+            Log($"away: {SubState()} distance to cradle {Vector3.Distance(sub.transform.position, port.DockedPosition):0.0} m");
+            // Come back under the pool slowly (placed directly in the window: steering home is the pilot's job).
+            Rigidbody rb = sub.GetComponent<Rigidbody>();
+            rb.position = port.DockedPosition + new Vector3(0.8f, -8f, 1.2f);
+            rb.rotation = port.DockedRotation * Quaternion.Euler(0f, 12f, 0f);
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+            float t = 0f;
+            bool sawWindowOrDocking = false;
+            while (t < 16f && !sub.IsDocked)
+            {
+                sawWindowOrDocking |= sub.IsDocking || sub.InRecoveryWindow;
+                yield return null;
+                t += Time.deltaTime;
+            }
+
+            Log($"recovery after {t:0.0} s: {SubState()}");
+            Check(sub.IsDocked, "hovering under the cradle is captured and winched back into the dock");
+            Check(sawWindowOrDocking, "the recovery window/docking state was visible on the way");
+            Check(impacts == impacts0, $"no impacts during recovery ({impacts - impacts0})");
+            Check(Vector3.Distance(sub.transform.position, port.DockedPosition) < 0.05f, "docked exactly in the cradle");
+            Check(!session.SnapshotState().expeditionStarted, "the expedition flag is cleared on redock");
+
+            // Emergency tow: launch again, run the tank dry at sea, hold C.
+            yield return Wait(1f);
+            yield return HoldFor(0.9f, Key.C);
+            if (sub.IsDocked && !sub.IsReleasePending)
+            {
+                yield return Wait(0.3f);
+                yield return HoldFor(0.9f, Key.C);
+            }
+
+            yield return WaitLaunched(sub);
+            yield return HoldFor(5f, Key.W);
+            session.State.subFuel = 0f;
+            yield return Wait(1.0f);
+            int money0 = session.Money;
+            Log($"tank dry at sea: {SubState()} canTow={sub.CanCallTow}");
+            Check(sub.CanCallTow, "an empty tank at sea offers the tow beacon");
+            yield return HoldFor(2.4f, Key.C);
+            t = 0f;
+            while (t < 20f && !sub.IsDocked)
+            {
+                yield return null;
+                t += Time.deltaTime;
+            }
+
+            Log($"after tow ({t:0.0} s): {SubState()} money {money0} -> {session.Money}");
+            Check(sub.IsDocked, "the tow beacon brings the sub back to the cradle");
+            Check(session.Money < money0, "the tow costs money");
+            sub.Impacted -= OnImpact;
+        }
+
         // ------------------------------------------------------------------ scenario: UI at several resolutions
 
         private static readonly Vector2Int[] UiResolutions = { new Vector2Int(1280, 720), new Vector2Int(1920, 1080), new Vector2Int(2560, 1440), new Vector2Int(2560, 1080) };
@@ -900,7 +999,7 @@ namespace SubGame.Playtest
 
         private IEnumerator ShotsAtResolutions(string label)
         {
-            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Screenshots", PlayerPrefs.GetString("subgame.uitag", "before"));
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Screenshots", PlayerPrefs.GetString("subgame.uitag", "after"));
             Directory.CreateDirectory(dir);
             foreach (Vector2Int r in UiResolutions)
             {
@@ -972,7 +1071,7 @@ namespace SubGame.Playtest
             string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Screenshots", "graphics_before_after");
             Directory.CreateDirectory(dir);
             string tag = System.Environment.GetEnvironmentVariable("SUBGAME_HERO_TAG");
-            if (string.IsNullOrEmpty(tag)) tag = PlayerPrefs.GetString("subgame.herotag", "before");
+            if (string.IsNullOrEmpty(tag)) tag = PlayerPrefs.GetString("subgame.herotag", "after");
             int high = Array.IndexOf(QualitySettings.names, "High");
             int prevQuality = QualitySettings.GetQualityLevel();
             if (high >= 0) QualitySettings.SetQualityLevel(high, true);
@@ -1060,64 +1159,82 @@ namespace SubGame.Playtest
         {
             DiverController d = DiverController.Local;
             SubmarineVessel sub = SubmarineVessel.Main;
+            DiverInteractor it = d.GetComponent<DiverInteractor>();
             SubDoor[] doors = sub.GetComponentsInChildren<SubDoor>(true);
             Log($"{doors.Length} doors on the sub");
             foreach (SubDoor door in doors)
             {
+                string label = door.name;
+                bool initiallyOpen = door.TargetOpen;
+                if (door.TargetOpen)
+                {
+                    door.ServerSetOpen(false);
+                    yield return Wait(2.0f);
+                }
+
+                // Measure the closed leaf: its centre is the doorway.
                 Collider col = door.GetComponentInChildren<Collider>(true);
                 Bounds wb = col != null ? col.bounds : new Bounds(door.transform.position, Vector3.one);
                 Vector3 local = sub.transform.InverseTransformPoint(wb.center);
                 Vector3 sizeLocal = sub.transform.InverseTransformVector(wb.size);
                 sizeLocal = new Vector3(Mathf.Abs(sizeLocal.x), Mathf.Abs(sizeLocal.y), Mathf.Abs(sizeLocal.z));
-                // Door plane normal = thinnest axis of the leaf in sub space.
                 Vector3 n = sizeLocal.x < sizeLocal.z ? Vector3.right : Vector3.forward;
-                // Stand on the side closer to the sub's centreline (inside).
                 float side = Vector3.Dot(local, n) > 0f ? -1f : 1f;
-                if (door == sub.OuterHatch) side = 1f; // hatch: stand inside the airlock (+X from the hull side)
-                Vector3 stand = local + n * side * 1.3f;
-                stand.y = -0.8f;
-                string label = door.name;
-                Log($"DOOR {label}: centre local {Fmt(local)} size {Fmt(sizeLocal)} open={door.TargetOpen}; standing at local {Fmt(stand)}");
+                if (door == sub.OuterHatch) side = 1f;
+                Vector3 doorway = new Vector3(local.x, -0.8f, local.z);
+                Vector3 stand = doorway + n * side * 1.3f;
+                Log($"DOOR {label}: doorway local {Fmt(doorway)} leaf {Fmt(sizeLocal)} (initially open={initiallyOpen}); standing at {Fmt(stand)}");
                 d.DebugTeleportIntoSubmarine(stand);
                 yield return Wait(0.5f);
                 yield return LookAtPoint(wb.center);
-                DiverInteractor it = d.GetComponent<DiverInteractor>();
-                Log($"  prompt: '{(it.HasTarget ? it.Prompt : "none")}' target={(it.TargetComponent != null ? it.TargetComponent.name : "-")}");
-                yield return Shot($"door_{label}_{(door.TargetOpen ? "open" : "closed")}_a");
-                bool wasOpen = door.TargetOpen;
+                Log($"  closed prompt: '{(it.HasTarget ? it.Prompt : "none")}'");
+                yield return Shot($"door_{label}_closed");
+                Check(it.HasTarget && it.TargetComponent == door, $"{label}: closed door shows a prompt from 1.3 m");
                 if (it.HasTarget && it.TargetComponent == door)
                 {
                     yield return Tap(Key.E);
                     yield return Wait(2.0f);
-                    Check(door.TargetOpen != wasOpen, $"E toggles {label} ({wasOpen} -> {door.TargetOpen})");
-                    yield return Shot($"door_{label}_{(door.TargetOpen ? "open" : "closed")}_b");
-                }
-                else
-                {
-                    Check(false, $"{label} shows a prompt from 1.3 m");
                 }
 
+                Check(door.TargetOpen, $"{label}: E opens it");
+                yield return Shot($"door_{label}_open");
                 if (door.TargetOpen && door != sub.OuterHatch)
                 {
-                    Vector3 through = local - n * side * 1.2f;
-                    through.y = -0.8f;
-                    yield return WalkTo(sub.transform.TransformPoint(through), 0.4f, 6f);
-                    Check(arrived, $"can walk through the open {label}");
-                    yield return LookAtPoint(wb.center);
+                    yield return WalkTo(sub.transform.TransformPoint(doorway), 0.35f, 6f);
+                    yield return WalkTo(sub.transform.TransformPoint(doorway - n * side * 1.2f), 0.4f, 6f);
+                    Check(arrived, $"{label}: can walk through the open doorway");
+                    yield return LookAtPoint(sub.transform.TransformPoint(doorway + Vector3.up * 1.1f));
                     yield return Shot($"door_{label}_open_otherside");
+                    yield return WalkTo(sub.transform.TransformPoint(doorway), 0.35f, 6f);
                     yield return WalkTo(sub.transform.TransformPoint(stand), 0.4f, 6f);
                 }
 
-                // Leave it as found.
-                if (door.TargetOpen != wasOpen)
+                // Close it by looking at the open leaf where it now is (the outer hatch: its inner lever).
+                Component closer = door;
+                Vector3 aim;
+                if (door == sub.OuterHatch && Lever(SubLever.Kind.Hatch) != null)
                 {
-                    yield return LookAtPoint(wb.center);
-                    if (it.HasTarget && it.TargetComponent == door)
-                    {
-                        yield return Tap(Key.E);
-                        yield return Wait(2.0f);
-                    }
+                    closer = Lever(SubLever.Kind.Hatch);
+                    aim = InteractPoint(closer);
                 }
+                else
+                {
+                    Collider openCol = door.GetComponentInChildren<Collider>(true);
+                    aim = openCol != null ? openCol.bounds.center : door.transform.position;
+                }
+
+                yield return LookAtPoint(aim);
+                Log($"  close prompt: '{(it.HasTarget ? it.Prompt : "none")}' on {(it.TargetComponent != null ? it.TargetComponent.name : "-")}");
+                Check(it.HasTarget && it.TargetComponent == closer, $"{label}: can be closed again from inside ({closer.name})");
+                if (it.HasTarget && it.TargetComponent == closer)
+                {
+                    yield return Tap(Key.E);
+                    yield return Wait(2.0f);
+                }
+
+                Check(!door.TargetOpen, $"{label}: E closes it again");
+                if (initiallyOpen) door.ServerSetOpen(true);
+                yield return Wait(1.5f);
             }
         }
 

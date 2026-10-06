@@ -46,6 +46,7 @@ namespace SubGame
         private static void Bootstrap()
         {
             if (!System.Environment.GetCommandLineArgs().Contains("-perfcapture")) return;
+            RuntimeFlags.DisablePersistence = true;   // before any session can load or write a real save (CR-35)
             var go = new GameObject("PerfCapture");
             DontDestroyOnLoad(go);
             go.AddComponent<PerfCapture>();

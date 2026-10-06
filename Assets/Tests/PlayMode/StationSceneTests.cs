@@ -255,8 +255,9 @@ namespace SubGame.Tests
             // from it, so the speed and turning runs happen near -9 m, and the dive test comes last.
             session.DebugBuyFuel(200f);
             yield return new WaitForSeconds(0.3f);
+            // The cradle now lowers the released sub 9 m (to about -8 m) before handing it over, which is where the
+            // speed and turning runs happen; an extra dive here took it down among the seabed boulders.
             sub.DebugUndock();
-            yield return Drive(0f, 0f, 0f, -1f, 4f);
             yield return Drive(0f, 0f, 0f, 0f, 3f);
             float hull0 = sub.Hull;
             Debug.Log($"[AGENT] feel sub runs start at y {sub.Position.y:0.0}");

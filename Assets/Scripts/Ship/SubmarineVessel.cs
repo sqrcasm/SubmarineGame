@@ -19,13 +19,25 @@ namespace SubGame
         [SerializeField] private SubmarineInterior interior;
         [SerializeField] private float emergencyHullFraction = 0.25f;
         [SerializeField] private float pilotInputTimeout = 0.6f;
-        [SerializeField] private float redockArmDistance = 10f;
         [SerializeField] private float dockingDuration = 4f;
         [SerializeField] private float minImpactInterval = 0.25f;
+        [Header("Launch and recovery (playtest PT-003/PT-004)")]
+        [Tooltip("The cradle lowers the released sub this far straight down, kinematically, before handing it to physics, "
+                 + "so the sail clears the moon-pool lip (the hull axis must be about 6.4 m under the dock before going ahead).")]
+        [SerializeField] private float launchDepth = 9f;
+        [SerializeField] private float launchDuration = 6f;
+        [Tooltip("Recovery: a sub hovering under the pool within this radius (and 3-14 m down) is captured and winched up.")]
+        [SerializeField] private float recoveryRadius = 5f;
+        [SerializeField] private float recoveryMinDepth = 3f;
+        [SerializeField] private float recoveryMaxDepth = 14f;
+        [SerializeField] private float recoverySpeed = 1.6f;
+        [SerializeField] private float recoveryAngle = 40f;
+        [SerializeField] private float recoveryArmDistance = 18f;
 
         private readonly NetworkVariable<float> fuel = new NetworkVariable<float>();
         private readonly NetworkVariable<float> hull = new NetworkVariable<float>(100f);
         private readonly NetworkVariable<bool> docked = new NetworkVariable<bool>(true);
+        private readonly NetworkVariable<bool> launching = new NetworkVariable<bool>();
         private readonly NetworkVariable<bool> lightsOn = new NetworkVariable<bool>();
         private readonly NetworkVariable<bool> sonarOn = new NetworkVariable<bool>(true);
         private readonly NetworkVariable<sbyte> throttleVisual = new NetworkVariable<sbyte>();
@@ -42,6 +54,11 @@ namespace SubGame
         private float dockingT;
         private Vector3 dockFromPos;
         private Quaternion dockFromRot;
+        private bool releasePending;
+        private float dockTime = 4f;
+        private float launchT;
+        private Vector3 launchFrom;
+        private Quaternion launchRot;
         private PilotInput pilotInput;
         private float lastPilotInputTime = -10f;
         private float lastImpactTime = -10f;
@@ -55,6 +72,10 @@ namespace SubGame
 
         public bool IsDocked => docked.Value;
         public bool IsDocking => docking;
+        /// <summary>The cradle is lowering the sub out of the moon pool (kinematic, no pilot control yet).</summary>
+        public bool IsLaunching => launching.Value;
+        /// <summary>Clamps released, waiting for the outer hatch to finish closing.</summary>
+        public bool IsReleasePending => releasePending;
         public bool LightsOn => lightsOn.Value;
         public bool SonarOn => sonarOn.Value;
         public float Fuel => fuel.Value;
@@ -161,10 +182,30 @@ namespace SubGame
 
         // ------------------------------------------------------------------ requests (any peer)
 
+        /// <summary>Fuel needed for a round trip to the plotted destination (0 when nothing is plotted).</summary>
+        public float RoundTripFuel
+        {
+            get
+            {
+                GameSession session = GameSession.Instance;
+                MapDefinition map = session != null ? session.SelectedMap : null;
+                return map != null && definition != null ? FuelModel.RoundTrip(definition, stats, map.DistanceMeters) : 0f;
+            }
+        }
+
+        /// <summary>True when the tank holds less than the round trip: the helm asks for a second confirmation.</summary>
+        public bool LowFuelForTrip => RoundTripFuel > 0f && fuel.Value < RoundTripFuel;
+
         public bool CanUndock(out string reason)
         {
             reason = null;
-            if (!docked.Value) return false;
+            if (!docked.Value || launching.Value) return false;
+            if (releasePending)
+            {
+                reason = "Releasing: waiting for the outer hatch to seal";
+                return false;
+            }
+
             if (!HasPower)
             {
                 reason = "Tank empty: buy fuel at the pump";
@@ -182,6 +223,35 @@ namespace SubGame
         }
 
         public void RequestUndock() => UndockRpc();
+        public void RequestEmergencyTow() => TowRpc();
+
+        /// <summary>Out of fuel at sea there is no other way home (CR-05): the station winches the sub back for a fee.</summary>
+        public bool CanCallTow => !docked.Value && !docking && !launching.Value && !HasPower;
+
+        [Rpc(SendTo.Server)]
+        private void TowRpc()
+        {
+            if (!CanCallTow) return;
+            DockingPort port = DockingPort.FindNearest(transform.position, float.MaxValue);
+            if (port == null) return;
+            GameSession session = GameSession.Instance;
+            int fee = session != null ? session.ServerChargeTow() : 0;
+            motor.SetKinematic(true);
+            transform.SetPositionAndRotation(port.DockedPosition + Vector3.down * 10f, port.DockedRotation);
+            motor.Body.position = transform.position;
+            motor.Body.rotation = transform.rotation;
+            ServerBeginDocking(port);
+            TowedRpc(fee);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void TowedRpc(int fee)
+        {
+            GameSession session = GameSession.Instance;
+            string money = session != null ? session.FormatMoney(fee) : "$" + fee;
+            if (IsLocalAboard()) Toast.Show($"Tow line attached. Hauled back to Hadal Rest. Tow fee {money}.", 6f);
+            AudioDirector.PlayOneShot(SfxId.ClampsEngage, transform.position, 1f, transform);
+        }
         public void RequestToggleLights() => ToggleLightsRpc();
         public void RequestToggleSonar() => ToggleSonarRpc();
 
@@ -214,16 +284,71 @@ namespace SubGame
 
         private void ServerUndock(bool force)
         {
-            if (!docked.Value) return;
+            if (!docked.Value || launching.Value || releasePending) return;
+            // Hatch interlock (PT-004): the outer hatch is closed and fully sealed before the sub leaves the cradle. Its leaf
+            // used to sweep through the gangway rails while the body was already dynamic, and PhysX shoved the sub around.
+            releasePending = true;
             if (outerHatch != null) outerHatch.ServerSetOpen(false);
+            if (force) BeginLaunch(true);
+        }
+
+        private void BeginLaunch(bool instant)
+        {
+            releasePending = false;
             docked.Value = false;
             docking = false;
             redockArmed = false;
-            motor.SetKinematic(false);
-            motor.Body.AddForce(Vector3.down * motor.Body.mass * 0.6f, ForceMode.Impulse);
+            launchFrom = dock != null ? dock.DockedPosition : transform.position;
+            launchRot = dock != null ? dock.DockedRotation : transform.rotation;
+            launchT = instant ? 1f : 0f;
+            launching.Value = true;
             if (!lightsOn.Value) lightsOn.Value = true;
             GameSession session = GameSession.Instance;
             if (session != null) session.ServerBeginExpedition();
+            if (instant) EndLaunch();
+        }
+
+        private void EndLaunch()
+        {
+            // Place the body at the end of the lowering directly: a kinematic MovePosition issued in the same step the
+            // body turns dynamic is discarded, which left an instantly launched sub stuck in the cradle.
+            Vector3 end = launchFrom + Vector3.down * launchDepth;
+            motor.Body.position = end;
+            motor.Body.rotation = launchRot;
+            transform.SetPositionAndRotation(end, launchRot);
+            launching.Value = false;
+            motor.SetKinematic(false);
+            // A gentle settling drift instead of the old shove; the pilot takes over from here.
+            motor.Body.linearVelocity = Vector3.down * 0.25f;
+            LaunchCompleted?.Invoke();
+        }
+
+        /// <summary>Raised on the server when the sub is clear of the moon pool and under pilot control.</summary>
+        public event Action LaunchCompleted;
+
+        private bool CanRecover(DockingPort port)
+        {
+            Vector3 d = transform.position - port.DockedPosition;
+            float below = -d.y;
+            if (below < recoveryMinDepth || below > recoveryMaxDepth) return false;
+            if (new Vector2(d.x, d.z).magnitude > recoveryRadius) return false;
+            if (motor.Body.linearVelocity.magnitude > recoverySpeed) return false;
+            Vector3 a = transform.forward;
+            Vector3 b = port.DockedRotation * Vector3.forward;
+            a.y = 0f;
+            b.y = 0f;
+            return Vector3.Angle(a, b) <= recoveryAngle || Vector3.Angle(a, -b) <= recoveryAngle;
+        }
+
+        /// <summary>For guidance lamps and the HUD: true while the sub is inside the recovery window under a cradle.</summary>
+        public bool InRecoveryWindow
+        {
+            get
+            {
+                if (docked.Value || docking || launching.Value) return false;
+                DockingPort port = DockingPort.FindNearest(transform.position, recoveryMaxDepth + recoveryRadius);
+                return port != null && redockArmed && CanRecover(port);
+            }
         }
 
         private void ServerBeginDocking(DockingPort port)
@@ -233,6 +358,8 @@ namespace SubGame
             dockingT = 0f;
             dockFromPos = transform.position;
             dockFromRot = transform.rotation;
+            // Winch speed ~1.6 m/s however deep the capture happened (a fixed 4 s yanked it up at 6 m/s).
+            dockTime = Mathf.Clamp(Vector3.Distance(dockFromPos, port.DockedPosition) / 1.6f + 1.5f, dockingDuration, 12f);
             motor.SetKinematic(true);
         }
 
@@ -241,15 +368,51 @@ namespace SubGame
             if (!IsSpawned || !IsServer) return;
             float dt = Time.fixedDeltaTime;
 
+            if (releasePending)
+            {
+                if (dock != null) motor.HoldPose(dock.DockedPosition, dock.DockedRotation);
+                if (outerHatch == null || outerHatch.OpenFraction <= 0.001f) BeginLaunch(false);
+                return;
+            }
+
+            if (launching.Value)
+            {
+                // Straight down out of the pool on the cradle (kinematic), easing in and out.
+                launchT += dt / Mathf.Max(0.1f, launchDuration);
+                float t = Mathf.Clamp01(launchT);
+                float e = t * t * t * (t * (t * 6f - 15f) + 10f);
+                motor.HoldPose(launchFrom + Vector3.down * (launchDepth * e), launchRot);
+                if (launchT >= 1f) EndLaunch();
+                return;
+            }
+
             if (docking)
             {
-                dockingT += dt / dockingDuration;
-                float e = Mathf.SmoothStep(0f, 1f, dockingT);
-                motor.HoldPose(Vector3.Lerp(dockFromPos, dock.DockedPosition, e), Quaternion.Slerp(dockFromRot, dock.DockedRotation, e));
+                // Recovery from below: line up under the cradle at the current depth first, then winch straight up.
+                dockingT += dt / Mathf.Max(0.1f, dockTime);
+                float t = Mathf.Clamp01(dockingT);
+                Vector3 below = new Vector3(dock.DockedPosition.x, dockFromPos.y, dock.DockedPosition.z);
+                Vector3 pos;
+                Quaternion rot;
+                if (t < 0.4f)
+                {
+                    float a = Mathf.SmoothStep(0f, 1f, t / 0.4f);
+                    pos = Vector3.Lerp(dockFromPos, below, a);
+                    rot = Quaternion.Slerp(dockFromRot, dock.DockedRotation, a);
+                }
+                else
+                {
+                    float b = Mathf.SmoothStep(0f, 1f, (t - 0.4f) / 0.6f);
+                    pos = Vector3.Lerp(below, dock.DockedPosition, b);
+                    rot = dock.DockedRotation;
+                }
+
+                motor.HoldPose(pos, rot);
                 if (dockingT >= 1f)
                 {
                     docking = false;
                     docked.Value = true;
+                    redockArmed = false;
                     GameSession session = GameSession.Instance;
                     if (session != null) session.ServerEndExpedition();
                 }
@@ -275,16 +438,16 @@ namespace SubGame
             if (s != null && s.State != null) s.State.subFuel = next;
             if (current > 0f && next <= 0f) EngineDiedRpc();
 
-            // Re-dock when gently brought back into a docking cradle.
+            // Recovery: once the sub has been well away from the station, hovering slowly under a cradle captures it.
             if (!redockArmed)
             {
-                DockingPort near = DockingPort.FindNearest(transform.position, redockArmDistance);
+                DockingPort near = DockingPort.FindNearest(transform.position, recoveryArmDistance);
                 if (near == null) redockArmed = true;
             }
             else
             {
-                DockingPort port = DockingPort.FindNearest(transform.position, 8f);
-                if (port != null && port.CanCapture(transform.position, transform.rotation, motor.Body.linearVelocity)) ServerBeginDocking(port);
+                DockingPort port = DockingPort.FindNearest(transform.position, recoveryMaxDepth + recoveryRadius);
+                if (port != null && CanRecover(port)) ServerBeginDocking(port);
             }
         }
 
@@ -315,8 +478,10 @@ namespace SubGame
                 if (!Mathf.Approximately(s.State.subHull, hull.Value)) hull.Value = s.State.subHull;
             }
 
-            SetVisual(throttleVisual, motor.Throttle);
-            SetVisual(verticalVisual, motor.Vertical);
+            // While clamped the throttle lever and gauges still follow the pilot, so input visibly registers (PT-002).
+            bool fresh = Time.time - lastPilotInputTime <= pilotInputTimeout;
+            SetVisual(throttleVisual, docked.Value ? (fresh ? pilotInput.Throttle : 0f) : motor.Throttle);
+            SetVisual(verticalVisual, docked.Value ? (fresh ? pilotInput.Vertical : 0f) : motor.Vertical);
             SetVisual(yawVisual, docked.Value ? 0f : pilotInput.Yaw);
             SetVisual(pitchVisual, docked.Value ? 0f : pilotInput.Pitch);
         }
@@ -329,7 +494,7 @@ namespace SubGame
 
         private void OnCollisionEnter(Collision collision)
         {
-            if (!IsServer || docked.Value || docking) return;
+            if (!IsServer || docked.Value || docking || launching.Value || releasePending) return;
             if (Time.time - lastImpactTime < minImpactInterval) return;
             if (collision.contactCount == 0) return;
             ContactPoint contact = collision.GetContact(0);

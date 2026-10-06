@@ -100,6 +100,7 @@ namespace SubGame
             Hint(helmHints, "R / F", "dive planes");
             Hint(helmHints, "SPACE / CTRL", "ballast up / down");
             Hint(helmHints, "L", "headlights      Q  sonar");
+            Hint(helmHints, "C (hold)", "release the clamps");
             Hint(helmHints, "E", "leave the helm");
 
             nav = UiBuild.Div(root, "hud-corner hud-tr");
@@ -266,7 +267,13 @@ namespace SubGame
                 UiBuild.SetFill(hullFill, sub.Hull01);
             }
 
-            string status = !sub.HasPower ? "NO FUEL: ENGINES DEAD" : sub.Hull01 < 0.25f ? "HULL CRITICAL" : null;
+            string status = !sub.HasPower ? "NO FUEL: ENGINES DEAD"
+                : sub.Hull01 < 0.25f ? "HULL CRITICAL"
+                : sub.IsReleasePending ? "SEALING HATCH"
+                : sub.IsLaunching ? "LOWERING FROM THE CRADLE"
+                : sub.IsDocked && seated ? "CLAMPED: HOLD C TO RELEASE"
+                : sub.InRecoveryWindow ? "IN THE CRADLE WINDOW: HOLD STILL"
+                : null;
             if (!ReferenceEquals(status, lastStatus))
             {
                 lastStatus = status;

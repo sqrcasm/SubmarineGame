@@ -54,7 +54,8 @@ namespace SubGame
                 lightsOn = showLights;
                 for (int i = 0; i < interiorLights.Length; i++)
                 {
-                    if (interiorLights[i] != null) interiorLights[i].gameObject.SetActive(showLights);
+                    // Toggle the light, not its GameObject: audio sources live under some light anchors (CR-15).
+                    if (interiorLights[i] != null) interiorLights[i].enabled = showLights;
                 }
             }
 
