@@ -1,10 +1,11 @@
-"""Shape helpers for the submarine's exterior (playtest pass D2, StyleGuide.md "Hadal Industrial"): lofted airfoil
-planes, a faired sail, a skewed propeller, caged lamps, deck rails and a stowed salvage manipulator. Everything is built
-in Unity space through blib.MB, like the rest of build_submarine.py.
+"""Shape helpers for the submarine (playtest pass D2, StyleGuide.md "Hadal Industrial"): lofted airfoil planes, a faired
+sail, a skewed propeller, caged lamps, deck rails and a stowed salvage manipulator; and (pass E) the interior fittings:
+bolts, pipe flanges, clamps, valves, handwheels, boxes, bottles and placards. Everything is built in Unity space through
+blib.MB, like the rest of build_submarine.py, with the materials passed in.
 """
 import math
 
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 import blib
 
@@ -229,3 +230,197 @@ def basket(mb, center, size, frame_mat, mesh_mat):
     for sz in (-1, 1):
         z = c.z + sz * s.z
         mb.poly([(c.x - s.x, c.y - s.y, z), (c.x + s.x, c.y - s.y, z), (c.x + s.x, c.y + s.y, z), (c.x - s.x, c.y + s.y, z)], mesh_mat, normal_u=(0, 0, sz))
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Interior fittings (pass E). Small parts are low-poly (5-12 sides) and sink a few millimetres into whatever carries
+# them, so nothing floats and nothing z-fights.
+# ----------------------------------------------------------------------------------------------------------------------
+
+def axes(axis):
+    """Unit axis plus two unit vectors perpendicular to it (the same ring orientation MB.cylinder uses)."""
+    a = Vector(axis).normalized()
+    u = blib._perp(a)
+    v = a.cross(u).normalized()
+    return a, u, v
+
+
+def frame_matrix(origin, x_axis, y_axis):
+    """Placement matrix: origin, local X along x_axis, local Y along y_axis (made orthogonal), local Z = X x Y."""
+    x = Vector(x_axis).normalized()
+    y = Vector(y_axis)
+    y = (y - x * y.dot(x)).normalized()
+    z = x.cross(y)
+    o = Vector(origin)
+    return Matrix(((x.x, y.x, z.x, o.x), (x.y, y.y, z.y, o.y), (x.z, y.z, z.z, o.z), (0.0, 0.0, 0.0, 1.0)))
+
+
+def stud(mb, p, axis, r, length, mat, segments=6, sink=0.004):
+    """Bolt head, nut or rivet: a short prism from `sink` below p to `length` above it, open at the buried end."""
+    a, u, v = axes(axis)
+    p = Vector(p)
+    top = p + a * length
+    mb.cylinder(tuple(p - a * sink), tuple(top), r, mat, segments=segments, caps=False)
+    mb.poly([tuple(top + (u * math.cos(2 * math.pi * i / segments) + v * math.sin(2 * math.pi * i / segments)) * r)
+             for i in range(segments)], mat, normal_u=tuple(a))
+
+
+def bolt_ring(mb, center, axis, radius, n, r, length, mat, phase=0.0, segments=6):
+    a, u, v = axes(axis)
+    c = Vector(center)
+    for k in range(n):
+        ang = phase + 2 * math.pi * k / n
+        stud(mb, tuple(c + (u * math.cos(ang) + v * math.sin(ang)) * radius), tuple(a), r, length, mat, segments)
+
+
+def flange_pair(mb, center, axis, pipe_r, mat, bolt_mat, gasket_mat=None, n_bolts=6, segs=10):
+    """Bolted pipe joint: two flanges face to face with a gasket line, weld necks, and through-bolts with nuts."""
+    a, u, v = axes(axis)
+    c = Vector(center)
+    fr = pipe_r * 1.6 + 0.024
+    t = 0.014 + pipe_r * 0.12
+    g = 0.005
+    for s in (-1, 1):
+        f0 = c + a * (s * g / 2)
+        f1 = c + a * (s * (g / 2 + t))
+        mb.cylinder(tuple(f0), tuple(f1), fr, mat, segments=segs)
+        mb.cylinder(tuple(f1), tuple(f1 + a * (s * (0.02 + pipe_r * 0.3))), pipe_r * 1.22, mat, segments=segs,
+                    radius1=pipe_r * 0.98, caps=False)
+    if gasket_mat:
+        mb.cylinder(tuple(c - a * g / 2), tuple(c + a * g / 2), fr - 0.005, gasket_mat, segments=segs, caps=False)
+    bc = (fr + pipe_r * 1.25) / 2
+    br = max(0.0065, min(0.012, (fr - pipe_r * 1.25) * 0.3))
+    half = g / 2 + t + 0.011
+    for k in range(n_bolts):
+        ang = math.pi / n_bolts + 2 * math.pi * k / n_bolts
+        p = c + (u * math.cos(ang) + v * math.sin(ang)) * bc
+        mb.cylinder(tuple(p - a * half), tuple(p + a * half), br, bolt_mat, segments=6)
+
+
+def coupling(mb, center, axis, pipe_r, mat, length=0.07):
+    """Screwed union on a small line: a hex nut between two collars."""
+    a, _, _ = axes(axis)
+    c = Vector(center)
+    mb.cylinder(tuple(c - a * (length * 0.3)), tuple(c + a * (length * 0.3)), pipe_r * 1.5 + 0.006, mat, segments=6)
+    for s in (-1, 1):
+        mb.cylinder(tuple(c + a * (s * length * 0.25)), tuple(c + a * (s * length / 2)), pipe_r * 1.25 + 0.003, mat,
+                    segments=8, radius1=pipe_r * 1.12, caps=False)
+
+
+def band_clamp(mb, center, axis, pipe_r, support, mat, width=0.035, segs=8):
+    """Pipe clamp: a band round the pipe with lugs, and a flat-bar hanger to `support` (a point on the surface that
+    carries it: a frame flange, the hull, a bulkhead) ending in a foot plate half sunk into that surface."""
+    a, _, _ = axes(axis)
+    c = Vector(center)
+    d = Vector(support) - c
+    d = d - a * d.dot(a)
+    reach = d.length
+    d.normalize()
+    mb.ring(tuple(c), tuple(a), pipe_r + 0.007, pipe_r - 0.002, width, mat, segments=segs)
+    m = frame_matrix(c, a.cross(d), d)
+    y0 = pipe_r + 0.004
+    mb.box((0, y0 + 0.006, 0), (0.05, 0.014, width * 0.9), mat, m=m)
+    if reach - y0 > 0.01:
+        mb.box((0, (y0 + reach) / 2, 0), (0.024, reach - y0, width * 0.8), mat, m=m)
+        mb.box((0, reach - 0.002, 0), (0.06, 0.009, width * 1.15), mat, m=m)
+
+
+def handwheel(mb, center, axis, radius, rim_mat, hub_mat, spokes=4, seg=14):
+    a, u, v = axes(axis)
+    c = Vector(center)
+    rr = max(0.007, radius * 0.1)
+    mb.torus(tuple(c), tuple(a), radius, rr, rim_mat, seg_major=seg, seg_minor=5)
+    for k in range(spokes):
+        ang = math.pi / spokes + 2 * math.pi * k / spokes
+        d = u * math.cos(ang) + v * math.sin(ang)
+        mb.cylinder(tuple(c + d * radius * 0.12), tuple(c + d * (radius - rr * 0.4)), rr * 0.6, rim_mat, segments=5, caps=False)
+    mb.cylinder(tuple(c - a * rr * 1.4), tuple(c + a * rr * 1.4), max(0.012, radius * 0.17), hub_mat, segments=8)
+
+
+def gate_valve(mb, center, axis, pipe_r, stem_dir, body_mat, wheel_mat, stem_mat, wheel_r=None, segs=10):
+    """Inline gate valve: flanged body on the pipe, bonnet and rising stem along stem_dir, handwheel on top."""
+    a, _, _ = axes(axis)
+    s = Vector(stem_dir)
+    s = (s - a * s.dot(a)).normalized()
+    c = Vector(center)
+    br = pipe_r * 1.45 + 0.012
+    half = pipe_r * 1.1 + 0.025
+    mb.cylinder(tuple(c - a * half), tuple(c + a * half), br, body_mat, segments=segs)
+    for k in (-1, 1):
+        e = c + a * (k * half)
+        mb.cylinder(tuple(e - a * (k * 0.014)), tuple(e + a * (k * 0.006)), br + 0.02, body_mat, segments=segs)
+    h = br + pipe_r * 1.1 + 0.03
+    mb.cylinder(tuple(c + s * (br * 0.5)), tuple(c + s * h), br * 0.55, body_mat, segments=segs, radius1=br * 0.8)
+    mb.cylinder(tuple(c + s * h), tuple(c + s * (h + 0.014)), br * 0.85, body_mat, segments=segs)
+    wr = wheel_r or max(0.06, pipe_r * 1.9)
+    top = c + s * (h + 0.075)
+    mb.cylinder(tuple(c + s * h), tuple(top + s * 0.014), 0.008, stem_mat, segments=6)
+    handwheel(mb, tuple(top), tuple(s), wr, wheel_mat, stem_mat)
+
+
+def junction_box(mb, m, w, h, d, body_mat, lid_mat, bolt_mat):
+    """Box whose back is local z = 0 (the surface it is fixed to, sunk 4 mm), lid on the front with corner screws."""
+    mb.box((0, 0, d / 2 - 0.004), (w, h, d + 0.008), body_mat, m=m)
+    mb.box((0, 0, d + 0.003), (w + 0.01, h + 0.01, 0.008), lid_mat, m=m, bevel=0.002)
+    n = (m.to_3x3() @ Vector((0, 0, 1))).normalized()
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            stud(mb, tuple(m @ Vector((sx * (w / 2 - 0.012), sy * (h / 2 - 0.012), d + 0.007))), tuple(n), 0.0055, 0.004,
+                 bolt_mat)
+
+
+def placard(mb, m, w, h, plate_mat, ink_mat, rng, lines=3, screw_mat=None):
+    """Enamel plate (back on local z = 0) with painted lettering suggested by bars. Text runs from local +X (a viewer
+    in front sees +X on their left), so the bars are left-aligned for the reader."""
+    mb.box((0, 0, 0.0025), (w, h, 0.005), plate_mat, m=m)
+    margin = min(0.012, w * 0.1)
+    lh = h * 0.62 / max(1, lines)
+    for i in range(lines):
+        y = h / 2 - h * 0.2 - (i + 0.5) * lh
+        lw = (w - 2 * margin) * (0.95 if i == 0 else rng.uniform(0.45, 0.85))
+        x0 = w / 2 - margin
+        mb.poly([(x0, y - lh * 0.28, 0.0065), (x0 - lw, y - lh * 0.28, 0.0065), (x0 - lw, y + lh * 0.28, 0.0065),
+                 (x0, y + lh * 0.28, 0.0065)], ink_mat, normal_u=(0, 0, 1), m=m)
+    if screw_mat:
+        n = (m.to_3x3() @ Vector((0, 0, 1))).normalized()
+        for sx in (-1, 1):
+            stud(mb, tuple(m @ Vector((sx * (w / 2 - margin * 0.6), h / 2 - h * 0.12, 0.005))), tuple(n), 0.004, 0.002, screw_mat)
+
+
+def bottle(mb, base, up, radius, height, body_mat, shoulder_mat, valve_mat, handle_mat, segs=12):
+    """Gas bottle standing at `base` along `up`: domed shoulder in a second paint, neck and valve with a T handle."""
+    a, u, v = axes(up)
+    m = frame_matrix(base, u, a)
+    prof = [(0.0, 0.0), (radius * 0.88, 0.0), (radius, radius * 0.14), (radius, height - radius * 1.0),
+            (radius * 0.82, height - radius * 0.45), (radius * 0.42, height - radius * 0.08), (0.0, height - radius * 0.02)]
+    mb.lathe(prof, body_mat, segments=segs, m=m, mats=[body_mat, body_mat, body_mat, shoulder_mat, shoulder_mat, shoulder_mat])
+    top = Vector(base) + a * (height - radius * 0.05)
+    mb.cylinder(tuple(top), tuple(top + a * 0.07), radius * 0.26, valve_mat, segments=8)
+    mb.cylinder(tuple(top + a * 0.03), tuple(top + a * 0.03 + v * (radius * 0.55)), 0.012, valve_mat, segments=6)
+    mb.box((0, 0, 0), (radius * 0.9, 0.012, 0.014), handle_mat, m=frame_matrix(top + a * 0.082, u, a))
+    mb.cylinder(tuple(top + a * 0.07), tuple(top + a * 0.085), 0.007, valve_mat, segments=6)
+
+
+def extinguisher(mb, base, up, facing, radius, height, body_mat, head_mat, hose_mat, segs=12):
+    """Stored-pressure extinguisher standing at `base`: body, brass head with a black lever, hose down the front to a
+    nozzle clipped to the body. `facing` is the side the hose faces."""
+    a, _, _ = axes(up)
+    f = Vector(facing)
+    f = (f - a * f.dot(a)).normalized()
+    side = a.cross(f)
+    b = Vector(base)
+    m = frame_matrix(b, side, a)
+    prof = [(0.0, 0.0), (radius * 0.9, 0.0), (radius, radius * 0.16), (radius, height * 0.8), (radius * 0.62, height * 0.94),
+            (radius * 0.3, height), (0.0, height)]
+    mb.lathe(prof, body_mat, segments=segs, m=m)
+    top = b + a * height
+    mb.cylinder(tuple(top - a * 0.01), tuple(top + a * 0.06), radius * 0.32, head_mat, segments=8)
+    mb.box((0, 0, 0), (0.014, 0.012, radius * 1.5), hose_mat, m=frame_matrix(top + a * 0.054 + f * (radius * 0.45), side, a))
+    mb.cylinder(tuple(top + a * 0.035), tuple(top + a * 0.035 + f * (radius * 0.5)), 0.011, head_mat, segments=6)
+    p0 = top + a * 0.035 + f * (radius * 0.5)
+    hose = [p0, p0 + f * 0.035 - a * 0.03, b + f * (radius + 0.03) + a * (height * 0.62),
+            b + f * (radius + 0.025) + a * (height * 0.3)]
+    mb.tube([tuple(p) for p in hose], 0.011, hose_mat, segments=6, bend=0.04)
+    tip = b + f * (radius + 0.025) + a * (height * 0.3)
+    mb.cylinder(tuple(tip), tuple(tip - a * 0.08), 0.016, hose_mat, segments=6, radius1=0.011)
+    mb.box((0, 0, 0), (0.04, 0.02, 0.03), head_mat, m=frame_matrix(b + f * (radius + 0.004) + a * (height * 0.28), side, a))

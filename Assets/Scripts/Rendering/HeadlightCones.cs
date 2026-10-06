@@ -24,6 +24,15 @@ namespace SubGame
             cones = newCones;
         }
 
+        /// <summary>Other lamps (the station's floodlights): the beam is at its base strength when a light reaches
+        /// fullIntensity.</summary>
+        public void Configure(Light[] newLights, Renderer[] newCones, float fullIntensity, float strength)
+        {
+            Configure(newLights, newCones);
+            referenceIntensity = fullIntensity;
+            baseIntensity = strength;
+        }
+
         private void Start()
         {
             if (cones.Length == 0 || cones[0] == null) return;

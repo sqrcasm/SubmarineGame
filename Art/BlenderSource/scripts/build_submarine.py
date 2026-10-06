@@ -20,7 +20,10 @@ Hierarchy (Unity names):
 """
 import math
 import os
+import random
 import sys
+
+from mathutils import Vector
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blib  # noqa: E402
@@ -64,7 +67,9 @@ PORT_Y, PORT_HALF = 0.55, 0.27
 B1, B2, B3, B4, B5 = 6.55, 2.6, -1.4, -6.5, -9.4
 B1_DOOR = (1.6, 2.25, 0.5)    # cockpit doorway (width, height, corner radius), widened from 1.3 m
 ZONES = {"Cockpit": (B1, 10.95), "Crew": (B2, B1), "Mid": (B3, B2), "Cargo": (B4, B3), "Engine": (B5, B4)}
-RIBS = [7.2, 3.3, -2.3, -4.1, -5.8, -8.4]
+# (the ring frames are FRAMES, with the interior detail below)
+CARGO_RAIL_T, CARGO_RAIL_R = 56.0, 2.168     # hand rails over the cargo racks: theta, radius (clear of the frames)
+CARGO_WINCH_Z = (B4 + B3) / 2 - 0.35         # over the aft half of the cargo hatch, clear of the lamps and frames
 
 
 def theta_for_y(y, r, side):
@@ -649,14 +654,8 @@ def inner_hull(mb, za, zb, seg=40, step=0.75):
         mb.lathe([(r_in_at(z), z) for z in zs], IRON, segments=seg, m=zframe())
 
 
-def ribs(mb, za, zb):
-    for z in RIBS:
-        if za < z < zb:
-            r = r_in_at(z)
-            arc_lathe(mb, [(r, z - 0.07), (r - 0.11, z - 0.06), (r - 0.11, z + 0.06), (r, z + 0.07)], IRON, -112, 112, 28)
-
-
-def bulkhead(mb, z, opening=None, x_center=0.0, thickness=0.14, mat=IRON, frame=True):
+def bulkhead(mb, z, opening=None, x_center=0.0, thickness=0.14, mat=IRON, frame=True, fit=None):
+    """fit: {+1 / -1 (the face on that side of z): door_coaming options} (dogs, hinge, lip depth)."""
     r = r_in_at(z) + 0.01
     disc = circle(r, 40)
     if opening is None:
@@ -670,10 +669,10 @@ def bulkhead(mb, z, opening=None, x_center=0.0, thickness=0.14, mat=IRON, frame=
         bridge(mb, center, disc, outline, zz, nz, mat, samples=40)
     opening_jambs(mb, outline, z + thickness / 2, z - thickness / 2, mat)
     if frame:
-        for zz in (z + thickness / 2 + 0.035, z - thickness / 2 - 0.035):
-            path = [(x + x_center, y + FLOOR, zz) for x, y in rounded_top_outline(w + 0.16, h + 0.08, rr + 0.08, 6)[2:]]
-            path = [(x_center + (w + 0.16) / 2, FLOOR, zz)] + path + [(x_center - (w + 0.16) / 2, FLOOR, zz)]
-            mb.sweep([(-0.08, -0.04), (0.08, -0.04), (0.08, 0.04), (-0.08, 0.04)], path, BRASS, up=(0, 0, 1))
+        # pass E: a steel coaming (lip, bolted doubler, dogs, hinges) instead of the flat brass arch
+        fit = fit or {}
+        for s in (1, -1):
+            door_coaming(mb, outline, z + s * thickness / 2, s, **fit.get(s, {}))
     # sill
     mb.box((x_center, FLOOR + 0.02, z), (w, 0.04, thickness + 0.1), BRASS, bevel=0.01)
 
@@ -681,7 +680,8 @@ def bulkhead(mb, z, opening=None, x_center=0.0, thickness=0.14, mat=IRON, frame=
 def cage_lamp_ceiling(mb, pos):
     x, y, z = pos
     mb.box((x, y + 0.03, z), (0.22, 0.06, 0.22), IRON, bevel=0.01)
-    mb.lathe([(0, 0.0), (0.06, 0.0), (0.075, -0.06), (0.06, -0.13), (0, -0.15)], BULB, segments=10, m=trs((x, y, z), (180, 0, 0)) @ trs((0, 0, 0), (180, 0, 0)))
+    # bottom-up profile so the bulb's faces point outward (pass E: it was wound inside out)
+    mb.lathe([(0, -0.15), (0.06, -0.13), (0.075, -0.06), (0.06, 0.0), (0, 0.0)], BULB, segments=10, m=trs((x, y, z), (180, 0, 0)) @ trs((0, 0, 0), (180, 0, 0)))
     for k in range(5):
         a = 2 * math.pi * k / 5
         mb.tube([(x + 0.05 * math.cos(a), y, z + 0.05 * math.sin(a)), (x + 0.1 * math.cos(a), y - 0.1, z + 0.1 * math.sin(a)),
@@ -695,24 +695,941 @@ def emergency_light(mb, pos, facing):
     mb.box(p, (0.12, 0.05, 0.06), REDBULB, bevel=0.01)
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# Interior detail (pass E: a dense working interior)
+# ----------------------------------------------------------------------------------------------------------------------
+# The asset audit found the interior textured but geometrically flat. This pass adds what a working boat shows on its
+# walls: T-section ring frames and flat-bar stringers on the pressure hull; the ship's services along the upper hull
+# (fire main, fresh water, hydraulics, LP and HP air) with flanged joints, band clamps hung from the frames, valves and
+# gauges teed off, and two ladder cable trays with conduit to the lamps and panels; raised door coamings with bolts,
+# dogs and hinges; bilge gratings and kick plates along the deck edges; and wall equipment (switchboards, extinguishers,
+# telephones, first aid, air bottles, placards).
+# Rules: nothing new in the walkway (|x| < 0.55 m from the deck to HEAD, the mid-deck room and the airlock path, the
+# cockpit walkway and seat), the doorways (0.1 m margin), the airlock door's slide or the engine door's swing; below
+# head height it stays within 0.3 m of a wall, since the proxy collision (COL) is unchanged. It is all built into the
+# zone meshes, so the interior still culls by zone.
+
+HEAD = FLOOR + 2.05
+FRAME_D, FRAME_FW, FRAME_WT, FRAME_FT = 0.13, 0.10, 0.026, 0.022   # frame depth, flange width, web and flange thickness
+FRAMES = {"Cockpit": (7.0, 7.47), "Crew": (3.45, 4.15, 4.9, 5.55, 6.2), "Mid": (-0.7, -0.05, 0.6, 1.15, 2.1),
+          "Cargo": (-6.05, -5.45, -4.75, -3.9, -3.2, -2.4, -1.8), "Engine": (-6.95, -7.85, -8.45, -9.05)}
+STRINGERS = (60.0, -60.0)
+HATCH_RIM = 0.09                                                    # rim round the boarding hatch on the inner hull
+HATCH_RIM_DEG = math.degrees(HATCH_RIM / R_IN)
+PIPE_GAP = 0.16                                                     # hull surface to a service pipe's outer surface
+# The services run along the upper hull at fixed angles in every zone, so they line up through the bulkheads:
+# name -> (theta, pipe radius, paint). Fire main red, fresh water green, hydraulics ochre, LP air copper, HP air cream.
+SERVICES = {"S1": (31.0, 0.05, RED), "S2": (38.0, 0.06, GREEN), "S3": (44.5, 0.035, OCHRE),
+            "P1": (-24.0, 0.045, VERD), "P2": (-31.0, 0.03, CREAM)}
+TRAYS = {"T1": 50.0, "T2": -46.0}                                   # ladder cable trays (theta)
+TRAY_W, TRAY_D = 0.24, 0.06
+TRAY_RB = R_IN - FRAME_D - 0.02                                     # rung plane, just inside the frame flanges
+
+
+def split_spans(a, b, gaps, min_len=0.0):
+    spans = [(a, b)]
+    for g0, g1 in gaps:
+        nxt = []
+        for s0, s1 in spans:
+            if g1 <= s0 or g0 >= s1:
+                nxt.append((s0, s1))
+                continue
+            if g0 > s0:
+                nxt.append((s0, g0))
+            if g1 < s1:
+                nxt.append((g1, s1))
+        spans = nxt
+    return [(s0, s1) for s0, s1 in spans if s1 - s0 > min_len]
+
+
+def face_rot(d):
+    """Unity Euler angles that turn a +Z-facing part (a gauge face) to look along d."""
+    d = Vector(d).normalized()
+    return (math.degrees(-math.asin(max(-1.0, min(1.0, d.y)))), math.degrees(math.atan2(d.x, d.z)), 0.0)
+
+
+def hull_y(x, z):
+    r = r_in_at(z)
+    return math.sqrt(max(0.0, r * r - x * x))
+
+
+def wall_x(y, z):
+    r = r_in_at(z)
+    return math.sqrt(max(0.0, r * r - y * y))
+
+
+def hull_m(side, t, z, inset=0.0):
+    """Placement on the hull at theta t: local Z into the room, local Y up the wall, local X along the boat."""
+    up = tuple(-c for c in tangential(t)) if t > 0 else tangential(t)
+    return parts.frame_matrix(hp(r_in_at(z) - inset, t, z), (0.0, 0.0, side), up)
+
+
+def front_m(x_front, y, z, side):
+    """Front face of an upright box on the side wall: local Z into the room, local Y up, local X along the boat."""
+    return parts.frame_matrix((x_front, y, z), (0.0, 0.0, side), (0.0, 1.0, 0.0))
+
+
+# --- hull structure -------------------------------------------------------------------------------------------------
+
+def frame_profile(r, z):
+    """T section (web and face flange) in (radius, z), counter-clockwise so the lathe faces point outward."""
+    d, fw, wt, ft = FRAME_D, FRAME_FW, FRAME_WT, FRAME_FT
+    return [(r + 0.012, z + wt / 2), (r - d + ft, z + wt / 2), (r - d + ft, z + fw / 2), (r - d, z + fw / 2),
+            (r - d, z - fw / 2), (r - d + ft, z - fw / 2), (r - d + ft, z - wt / 2), (r + 0.012, z - wt / 2)]
+
+
+def frame_cuts(z):
+    """Angular gaps in a frame at z: it stops at the rim of a porthole it crosses, and over the boarding hatch."""
+    cuts = []
+    for side, zc in PORTHOLES:
+        dz = max(0.0, abs(z - zc) - FRAME_FW / 2)
+        if dz < 0.365:
+            half = math.degrees(math.sqrt(0.365 ** 2 - dz ** 2) / R_IN)
+            tc = theta_for_y(PORT_Y, R_OUT, side)
+            cuts.append((tc - half, tc + half))
+    if DOOR["z0"] - HATCH_RIM < z < DOOR["z1"] + HATCH_RIM:
+        cuts.append((DOOR_T0 - 8.0, DOOR_T1 + HATCH_RIM_DEG))
+    return cuts
+
+
+def frame_cap(mb, r, z, t, sgn):
+    d, fw, wt, ft = FRAME_D, FRAME_FW, FRAME_WT, FRAME_FT
+    n = tuple(c * sgn for c in tangential(t))
+    mb.poly([hp(r + 0.012, t, z - wt / 2), hp(r - d + ft, t, z - wt / 2), hp(r - d + ft, t, z + wt / 2), hp(r + 0.012, t, z + wt / 2)],
+            IRON, normal_u=n)
+    mb.poly([hp(r - d + ft, t, z - fw / 2), hp(r - d, t, z - fw / 2), hp(r - d, t, z + fw / 2), hp(r - d + ft, t, z + fw / 2)],
+            IRON, normal_u=n)
+
+
+def hull_frames(mb, zone):
+    """Ring frames from under the deck on one side, over the top, to the other side (replacing the old inside-out ribs)."""
+    for z in FRAMES[zone]:
+        r = r_in_at(z)
+        prof = frame_profile(r, z)
+        for a, b in split_spans(-112.0, 112.0, frame_cuts(z), 2.0):
+            arc_lathe(mb, prof, IRON, a, b, max(2, int(math.ceil((b - a) / 10.5))))
+            if a > -111.9:
+                frame_cap(mb, r, z, a, -1)
+            if b < 111.9:
+                frame_cap(mb, r, z, b, 1)
+
+
+def stringers(mb, z0, z1, gaps=None):
+    """Flat-bar longitudinals at STRINGERS, following the hull radius (tapers included)."""
+    gaps = gaps or {}
+    for t in STRINGERS:
+        for a, b in split_spans(z0, z1, gaps.get(t, ()), 0.05):
+            n = 1 if Z_CYL_A <= a and b <= Z_CYL_B else max(2, int(math.ceil((b - a) / 0.3)))
+            zs = [a + (b - a) * i / n for i in range(n + 1)]
+            mb.sweep([(-0.007, -0.045), (0.007, -0.045), (0.007, 0.045), (-0.007, 0.045)],
+                     [hp(r_in_at(z) - 0.035, t, z) for z in zs], IRON, up=radial(t))
+
+
+# --- services -------------------------------------------------------------------------------------------------------
+
+def svc_point(name, z):
+    t, pr, _ = SERVICES[name]
+    return hp(r_in_at(z) - PIPE_GAP - pr, t, z)
+
+
+def frame_support(t, z):
+    return hp(r_in_at(z) - FRAME_D + 0.003, t, z)
+
+
+def wall_gland(mb, p, nz, pr, mat):
+    """Bulkhead penetration: a collar round the pipe on a round doubler, on the face whose normal is (0, 0, nz)."""
+    p = Vector(p)
+    a = Vector((0.0, 0.0, nz))
+    mb.cylinder(tuple(p - a * 0.004), tuple(p + a * 0.045), pr * 1.3 + 0.01, mat, segments=10)
+    mb.cylinder(tuple(p - a * 0.004), tuple(p + a * 0.01), pr * 1.3 + 0.04, IRON, segments=10)
+
+
+def blind_end(mb, p, axis, pr, mat):
+    """A pipe stopped with a bolted blank flange."""
+    a, u, v = parts.axes(axis)
+    c = Vector(p)
+    fr, t = pr * 1.6 + 0.024, 0.014 + pr * 0.12
+    mb.cylinder(tuple(c - a * (t + 0.03)), tuple(c - a * t), pr * 0.98, mat, segments=10, radius1=pr * 1.22, caps=False)
+    mb.cylinder(tuple(c - a * t), tuple(c), fr, mat, segments=10)
+    mb.cylinder(tuple(c), tuple(c + a * (t * 0.8)), fr, IRON, segments=10)
+    bc = (fr + pr * 1.25) / 2
+    for k in range(6):
+        ang = math.pi / 6 + 2 * math.pi * k / 6
+        q = c + (u * math.cos(ang) + v * math.sin(ang)) * bc
+        mb.cylinder(tuple(q - a * (t + 0.011)), tuple(q + a * (t * 0.8 + 0.011)), 0.0075, IRON, segments=6)
+
+
+def service_run(mb, name, z0, z1, frames=(), joints=(), glands=(True, True), clamp_every=2):
+    """Pipe along the hull from z0 to z1 (following the hull through a taper), clamped to the frames it passes,
+    with flanged joints (screwed unions on the small lines) and bulkhead glands at the ends."""
+    t, pr, mat = SERVICES[name]
+    zl, zh = min(z0, z1), max(z0, z1)
+    zs = [zl] + [z for z in (Z_CYL_A, Z_CYL_B) if zl + 0.05 < z < zh - 0.05] + [zh]
+    if len(zs) == 2:
+        mb.cylinder(svc_point(name, zl), svc_point(name, zh), pr, mat, segments=10, caps=False)
+    else:
+        mb.tube([svc_point(name, z) for z in zs], pr, mat, segments=10, caps=False)
+    for k, zf in enumerate([f for f in sorted(frames) if zl + 0.06 < f < zh - 0.06]):
+        if k % clamp_every == 0:
+            parts.band_clamp(mb, svc_point(name, zf), (0, 0, 1), pr, frame_support(t, zf), IRON, segs=6)
+    for zj in joints:
+        if pr >= 0.04:
+            parts.flange_pair(mb, svc_point(name, zj), (0, 0, 1), pr, mat, IRON, BLACK, n_bolts=6)
+        else:
+            parts.coupling(mb, svc_point(name, zj), (0, 0, 1), pr, BRASS)
+    if glands[0]:
+        wall_gland(mb, svc_point(name, zl), 1, pr, mat)
+    if glands[1]:
+        wall_gland(mb, svc_point(name, zh), -1, pr, mat)
+
+
+def svc_valve(mb, name, z, wheel=RED, wheel_r=None):
+    """Gate valve on a service main, its stem pointing into the boat (the handwheel hangs above head height)."""
+    t, pr, mat = SERVICES[name]
+    parts.gate_valve(mb, svc_point(name, z), (0, 0, 1), pr, tuple(-c for c in radial(t)), mat, wheel, BRASS, wheel_r=wheel_r)
+
+
+def tee_gauge(mb, p, pr, out_dir, face_dir, cell, value, radius=0.055, stub=0.06):
+    """Pressure gauge teed off a pipe at p: a brass stub along out_dir into the bottom of a gauge facing face_dir."""
+    c, o = Vector(p), Vector(out_dir).normalized()
+    mb.cylinder(tuple(c + o * (pr * 0.5)), tuple(c + o * (pr + stub + radius * 0.25)), 0.01, BRASS, segments=6)
+    mb.cylinder(tuple(c + o * (pr + 0.012)), tuple(c + o * (pr + 0.04)), 0.019, BRASS, segments=6)
+    gc = c + o * (pr + stub + radius)
+    rot = face_rot(face_dir)
+    m = trs(tuple(gc), rot)
+    mb.cylinder(tuple(m @ Vector((0, 0, -0.04))), tuple(m @ Vector((0, 0, -0.005))), radius * 0.93, BLACK, segments=12)
+    gauge(mb, tuple(gc), rot, radius, DIAL_CELLS[cell], value, segs=(14, 14))
+
+
+def tray_run(mb, name, z0, z1, frames=(), rng=None, transits=(True, True), cables=4):
+    """Ladder cable tray on the cylindrical hull: rails with lips, rungs, cables, brackets to the frames, and a
+    multi-cable transit block where it meets a bulkhead (or an end plate)."""
+    t = TRAYS[name]
+    rad, tan = Vector(radial(t)), Vector(tangential(t))
+    rb = TRAY_RB
+    zl, zh = min(z0, z1), max(z0, z1)
+    zc, L = (zl + zh) / 2, zh - zl
+
+    def at(r, s, z):
+        return Vector(hp(r, t, z)) + tan * s
+
+    def place(p):
+        return parts.frame_matrix(p, tan, rad)
+
+    for s in (-1, 1):
+        mb.box((0, 0, 0), (0.006, TRAY_D, L), IRON, m=place(at(rb - TRAY_D / 2, s * TRAY_W / 2, zc)))
+        mb.box((0, 0, 0), (0.026, 0.005, L), IRON, m=place(at(rb - TRAY_D + 0.0025, s * (TRAY_W / 2 - 0.013), zc)))
+    n = max(2, int(L / 0.3))
+    for i in range(n):
+        mb.box((0, 0, 0), (TRAY_W, 0.012, 0.025), IRON, m=place(at(rb - 0.006, 0.0, zl + (i + 0.5) * L / n)))
+    rng = rng or random.Random(7)
+    for k in range(cables):
+        cr = 0.009 + 0.0035 * ((k * 7 + int(rng.random() * 3)) % 3)
+        off = -TRAY_W / 2 + 0.035 + (TRAY_W - 0.07) * (k + 0.5) / cables
+        mb.cylinder(tuple(at(rb - 0.012 - cr, off, zl)), tuple(at(rb - 0.012 - cr, off, zh)), cr, RUB if k % 2 == 0 else BLACK,
+                    segments=6, caps=False)
+    for zf in frames:
+        if zl + 0.05 < zf < zh - 0.05:
+            for s in (-1, 1):
+                ln = (R_IN - FRAME_D) - rb + 0.008
+                mb.box((0, 0, 0), (0.03, ln, 0.04), IRON, m=place(at(rb + ln / 2 - 0.004, s * (TRAY_W / 2 - 0.025), zf)))
+    for zz, on, nz in ((zl, transits[0], 1), (zh, transits[1], -1)):
+        if on == "end":
+            mb.box((0, 0, 0), (TRAY_W + 0.012, TRAY_D, 0.008), IRON, m=place(at(rb - TRAY_D / 2, 0.0, zz)))
+        elif on:
+            p = at(rb - TRAY_D / 2, 0.0, zz + nz * 0.035)
+            mb.box((0, 0, 0), (TRAY_W + 0.08, TRAY_D + 0.07, 0.078), IRON, m=place(p - Vector((0, 0, nz * 0.004))), bevel=0.008)
+            mb.box((0, 0, 0), (TRAY_W + 0.02, TRAY_D + 0.02, 0.012), BLACK, m=place(p + Vector((0, 0, nz * 0.036))))
+
+
+def conduit(mb, pts, r=0.012, mat=IRON):
+    mb.tube([tuple(p) for p in pts], r, mat, segments=6, bend=0.05, bend_steps=2)
+
+
+def lamp_feed(mb, x, y_top, z, tray):
+    """A ceiling lamp's stem up to the hull with a junction box there, and conduit over the hull into a cable tray."""
+    r = r_in_at(z)
+    yh = hull_y(x, z)
+    tl = math.degrees(math.atan2(x, yh))
+    if yh - y_top > 0.08:
+        mb.cylinder((x, y_top - 0.01, z), (x, yh - 0.05, z), 0.014, IRON, segments=8)
+        parts.junction_box(mb, parts.frame_matrix(hp(r, tl, z), (0.0, 0.0, -1.0), tangential(tl)), 0.1, 0.1, 0.05, IRON, IRON, BRASS)
+    else:
+        mb.box((x, (y_top + yh) / 2, z), (0.13, yh - y_top + 0.02, 0.13), IRON, bevel=0.006)
+    tt = TRAYS[tray]
+    n = max(2, int(abs(tt - tl) / 12.0))
+    pts = [hp(r - 0.016, tl + (tt - tl) * i / n, z) for i in range(n + 1)]
+    pts.append(hp(TRAY_RB - 0.02, tt, z))
+    conduit(mb, pts, 0.011)
+
+
+# --- doors, floors ----------------------------------------------------------------------------------------------------
+
+def outline_walk(path2d, spacing, start=0.1, end=0.1):
+    """Points along a 2D polyline every `spacing` m (from `start` to `end` before the ends): (x, y, nx, ny), where n is the
+    in-plane normal to the right of travel (outward for the counter-clockwise door outlines)."""
+    segs = []
+    for (x0, y0), (x1, y1) in zip(path2d, path2d[1:]):
+        ln = math.hypot(x1 - x0, y1 - y0)
+        if ln > 1e-9:
+            segs.append((x0, y0, (x1 - x0) / ln, (y1 - y0) / ln, ln))
+    total = sum(s[4] for s in segs)
+    out = []
+    d = start
+    while d <= total - end + 1e-9:
+        acc = 0.0
+        for x0, y0, tx, ty, ln in segs:
+            if acc + ln >= d:
+                u = d - acc
+                out.append((x0 + tx * u, y0 + ty * u, ty, -tx))
+                break
+            acc += ln
+        d += spacing
+    return out
+
+
+def door_coaming(mb, edge, zf, s, m=blib.IDENTITY, lip=0.05, band=0.11, bolt_step=0.32, dogs=(), hinge=None, bolt_skip=()):
+    """Raised coaming round a door opening on one face of its wall: a flat-bar lip lining the opening edge (so the
+    clear opening is unchanged) standing `lip` proud, and a bolted doubler band round it, plus dog wedges and the hinge
+    brackets of a door long since taken off. edge: the opening outline (local x, y; counter-clockwise from the bottom
+    left, as rounded_top_outline); zf: the face plane (local z); s: +1/-1, the side of the face (local z direction);
+    m: local -> sub space. dogs: 'L'/'R' + height above the sill (on the jambs) or 'T' + offset from the centre (head).
+    bolt_skip: local (x0, x1, y0, y1) boxes left without bolts (clear of a lever's sweep)."""
+    lw, tb = 0.024, 0.012
+    path2d = [edge[1]] + edge[2:] + [edge[0]]
+    path = [(x, y, zf) for x, y in path2d]
+    if s > 0:
+        prof = [(0.0, 0.0), (lw + band, 0.0), (lw + band, tb), (lw, tb), (lw, lip), (0.0, lip)]
+    else:
+        prof = [(0.0, 0.0), (0.0, -lip), (lw, -lip), (lw, -tb), (lw + band, -tb), (lw + band, 0.0)]
+    mb.sweep(prof, path, BLACK, up=(0, 0, 1), m=m)   # dark enamel frame; bolts, dogs and hinges stay bare iron
+    R = m.to_3x3()
+    nz = (R @ Vector((0, 0, s))).normalized()
+    for x, y, nx, ny in outline_walk(path2d, bolt_step, 0.12, 0.12):
+        o = lw + band * 0.55
+        bx, by = x + nx * o, y + ny * o
+        if any(x0 <= bx <= x1 and y0 <= by <= y1 for x0, x1, y0, y1 in bolt_skip):
+            continue
+        parts.stud(mb, tuple(m @ Vector((bx, by, zf + s * tb))), tuple(nz), 0.009, 0.008, IRON)
+    xs = [p[0] for p in edge]
+    xl, xr = min(xs), max(xs)
+    ytop = max(p[1] for p in edge)
+    for d in dogs:
+        if d[0] == "T":
+            c = ((xl + xr) / 2 + float(d[1:]), ytop + lw + 0.035, zf + s * (tb + 0.016))
+            size = (0.07, 0.032, 0.032)
+        else:
+            x = xr + lw + 0.035 if d[0] == "R" else xl - lw - 0.035
+            c = (x, edge[0][1] + float(d[1:]), zf + s * (tb + 0.016))
+            size = (0.032, 0.07, 0.032)
+        mb.box(c, size, IRON, m=m, bevel=0.008)
+    if hinge:
+        hx = xr + lw + 0.13 if hinge == "R" else xl - lw - 0.13
+        for yy in (0.42, ytop - edge[0][1] - 0.5):
+            y = edge[0][1] + yy
+            mb.box((hx, y, zf + s * (tb + 0.014) / 2), (0.1, 0.17, tb + 0.018), IRON, m=m, bevel=0.004)
+            k0 = m @ Vector((hx, y - 0.075, zf + s * (tb + 0.04)))
+            k1 = m @ Vector((hx, y + 0.075, zf + s * (tb + 0.04)))
+            mb.cylinder(tuple(k0), tuple(k1), 0.026, IRON, segments=10)
+            mb.box((hx, y, zf + s * (tb + 0.024)), (0.03, 0.15, 0.03), IRON, m=m)
+            up = (R @ Vector((0, 1, 0))).normalized()
+            mb.cylinder(tuple(k1), tuple(k1 + up * 0.014), 0.017, BRASS, segments=8)
+
+
+def floor_edges(mb, za, zb, skip=None):
+    """Along both deck edges: a bilge grating over the dark gutter with a curb angle along its inboard edge, and a
+    tread-plate kick plate on the hull above it. skip: {side: [(z0, z1)]} stretches left plain."""
+    skip = skip or {}
+    for side in (-1, 1):
+        for a, b in split_spans(za, zb, skip.get(side, ()), 0.1):
+            cyl = Z_CYL_A <= a and b <= Z_CYL_B
+            n = max(1, int(math.ceil((b - a) / (5.0 if cyl else 0.5))))
+            zs = [a + (b - a) * i / n for i in range(n + 1)]
+            for z0, z1 in zip(zs, zs[1:]):
+                w0 = wall_x(FLOOR, z0) - 0.02
+                w1 = wall_x(FLOOR, z1) - 0.02
+                g = [(side * (w0 - 0.26), z0), (side * (w0 - 0.004), z0), (side * (w1 - 0.004), z1), (side * (w1 - 0.26), z1)]
+                mb.poly([(x, FLOOR + 0.014, z) for x, z in g], GRATE, normal_u=(0, 1, 0))
+                mb.poly([(side * (w0 - 0.26), FLOOR + 0.006, z0), (side * (w0 - 0.12), FLOOR + 0.006, z0),
+                         (side * (w1 - 0.12), FLOOR + 0.006, z1), (side * (w1 - 0.26), FLOOR + 0.006, z1)], BLACK, normal_u=(0, 1, 0))
+                ci0, ci1, co0, co1 = side * (w0 - 0.285), side * (w1 - 0.285), side * (w0 - 0.26), side * (w1 - 0.26)
+                yc = FLOOR + 0.024
+                mb.poly([(ci0, yc, z0), (co0, yc, z0), (co1, yc, z1), (ci1, yc, z1)], IRON, normal_u=(0, 1, 0))
+                mb.poly([(ci0, FLOOR, z0), (ci0, yc, z0), (ci1, yc, z1), (ci1, FLOOR, z1)], IRON, normal_u=(-side, 0, 0))
+                mb.poly([(co0, FLOOR + 0.012, z0), (co0, yc, z0), (co1, yc, z1), (co1, FLOOR + 0.012, z1)], IRON, normal_u=(side, 0, 0))
+                ks = []
+                for z in (z0, z1):
+                    r = r_in_at(z)
+                    ks.append((side * math.degrees(math.acos(FLOOR / r)), side * math.degrees(math.acos((FLOOR + 0.17) / r)), r))
+                (tf0, tk0, r0), (tf1, tk1, r1) = ks
+                tm = (tk0 + tf0) / 2
+                mb.poly([hp(r0 - 0.006, tf0, z0), hp(r0 - 0.006, tk0, z0), hp(r1 - 0.006, tk1, z1), hp(r1 - 0.006, tf1, z1)], TREAD,
+                        normal_u=tuple(-c for c in radial(tm)))
+                mb.poly([hp(r0 - 0.006, tk0, z0), hp(r0 + 0.002, tk0, z0), hp(r1 + 0.002, tk1, z1), hp(r1 - 0.006, tk1, z1)], IRON,
+                        normal_u=tuple(-side * c for c in tangential(tk0)))
+            for z, nz in ((a, -1), (b, 1)):
+                w = wall_x(FLOOR, z) - 0.02
+                mb.poly([(side * (w - 0.285), FLOOR, z), (side * (w - 0.26), FLOOR, z), (side * (w - 0.26), FLOOR + 0.024, z),
+                         (side * (w - 0.285), FLOOR + 0.024, z)], IRON, normal_u=(0, 0, nz))
+
+
+# --- wall equipment ---------------------------------------------------------------------------------------------------
+
+def wall_cabinet(mb, side, z0, z1, y0, y1, depth, mat, gap=0.012, bevel=0.008):
+    """Upright box (y0..y1, z0..z1) off the side wall on angle brackets; returns the x of its front face."""
+    ym = max(abs(y0), abs(y1))
+    xb = min(math.sqrt(max(0.0, r_in_at(z) ** 2 - ym * ym)) for z in (z0, z1)) - gap
+    xf = xb - depth
+    mb.box((side * (xb + xf) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (depth, y1 - y0, z1 - z0), mat, bevel=bevel)
+    for y in (y0 + 0.06, y1 - 0.06):
+        for zz in (z0 + 0.04, z1 - 0.04):
+            ln = wall_x(y, zz) - xb
+            if ln > 0.012:
+                mb.box((side * (xb + ln / 2), y, zz), (ln + 0.02, 0.03, 0.03), IRON)
+    return side * xf
+
+
+def breaker_board(mb, side, z0, z1, y0, y1, depth, rng, meter="Amperes", rows=3):
+    """Switchboard: green cabinet, black panel with rows of breakers (most on, a couple tripped red), label strips, a
+    meter and a brass isolator handle, cable glands on top."""
+    xf = wall_cabinet(mb, side, z0, z1, y0, y1, depth, GREEN)
+    w, h = z1 - z0, y1 - y0
+    zc, yc = (z0 + z1) / 2, (y0 + y1) / 2
+    m = front_m(xf, yc, zc, side)
+    mb.box((0, -h * 0.12, 0.003), (w - 0.06, h * 0.6, 0.006), BLACK, m=m)
+    cols = max(3, int((w - 0.1) / 0.065))
+    for i in range(rows):
+        yy = -h * 0.12 + h * 0.6 * ((i + 0.5) / rows - 0.5)
+        mb.box((0, yy + h * 0.6 / rows * 0.36, 0.0075), (w - 0.1, 0.012, 0.003), CREAM, m=m)
+        for j in range(cols):
+            xx = (w - 0.12) * ((j + 0.5) / cols - 0.5)
+            mb.box((xx, yy - 0.004, 0.013), (0.032, 0.05, 0.02), BLACK, m=m)
+            on = rng.random() < 0.82
+            mb.box((xx, yy + (0.01 if on else -0.018), 0.026), (0.011, 0.022, 0.012), CREAM if on else RED, m=m)
+    gauge(mb, tuple(m @ Vector((w * 0.22, h * 0.34, 0.0))), face_rot(m.to_3x3() @ Vector((0, 0, 1))), 0.05, DIAL_CELLS[meter],
+          rng.uniform(0.35, 0.7), segs=(14, 14))
+    mb.box((-w * 0.22, h * 0.34, 0.01), (0.07, 0.07, 0.02), BLACK, m=m, bevel=0.004)
+    mb.box((-w * 0.22, h * 0.34 - 0.01, 0.035), (0.016, 0.07, 0.03), BRASS, m=m, bevel=0.004)
+    for k in (-1, 0, 1):
+        g = m @ Vector((k * w * 0.25, h / 2, -depth / 2))
+        mb.cylinder(tuple(g - Vector((0, 0.01, 0))), tuple(g + Vector((0, 0.03, 0))), 0.016, BRASS, segments=6)
+    parts.placard(mb, m @ trs((0, h / 2 - 0.035, 0.0)), min(0.2, w * 0.5), 0.04, CREAM, BLACK, rng, lines=1, screw_mat=BRASS)
+    return xf, m
+
+
+def phone_box(mb, side, z, y, rng):
+    """Sound-powered telephone: black box, bell on top, handset on a hook, crank, label."""
+    w, h, d = 0.16, 0.26, 0.09
+    xf = wall_cabinet(mb, side, z - w / 2, z + w / 2, y - h / 2, y + h / 2, d, BLACK, bevel=0.01)
+    m = front_m(xf, y, z, side)
+    mb.lathe([(0.0, 0.0), (0.05, 0.0), (0.046, 0.024), (0.028, 0.042), (0.0, 0.048)], BRASS, segments=10,
+             m=m @ trs((0, h / 2 - 0.004, -d / 2)))
+    mb.box((w / 2 + 0.006, 0.075, -d * 0.45), (0.016, 0.02, 0.026), BRASS, m=m)
+    hx = w / 2 + 0.03
+    mb.box((hx, 0.0, -d * 0.45), (0.03, 0.19, 0.03), BLACK, m=m, bevel=0.008)
+    for yy in (0.095, -0.095):
+        mb.cylinder(tuple(m @ Vector((hx, yy, -d * 0.45 - 0.012))), tuple(m @ Vector((hx, yy, -d * 0.45 + 0.03))), 0.028, BLACK, segments=8)
+    mb.cylinder(tuple(m @ Vector((-w / 2 + 0.004, 0.02, -d / 2))), tuple(m @ Vector((-w / 2 - 0.03, 0.02, -d / 2))), 0.009, BRASS, segments=6)
+    mb.box((-w / 2 - 0.034, -0.015, -d / 2), (0.01, 0.08, 0.016), BLACK, m=m)
+    mb.cylinder(tuple(m @ Vector((-w / 2 - 0.038, -0.05, -d / 2))), tuple(m @ Vector((-w / 2 - 0.068, -0.05, -d / 2))), 0.011, WOOD, segments=6)
+    parts.placard(mb, m @ trs((0, -0.07, 0.0)), 0.11, 0.05, CREAM, BLACK, rng, lines=2, screw_mat=BRASS)
+
+
+def first_aid(mb, side, z, y):
+    w, h, d = 0.3, 0.22, 0.1
+    xf = wall_cabinet(mb, side, z - w / 2, z + w / 2, y - h / 2, y + h / 2, d, CREAM, bevel=0.012)
+    m = front_m(xf, y, z, side)
+    mb.box((0, 0, 0.002), (0.12, 0.036, 0.004), RED, m=m)
+    mb.box((0, 0, 0.003), (0.036, 0.12, 0.006), RED, m=m)
+    mb.box((0, h / 2 - 0.022, 0.008), (0.07, 0.014, 0.016), BRASS, m=m, bevel=0.003)
+    for yy in (-h / 2 + 0.04, h / 2 - 0.04):
+        mb.cylinder(tuple(m @ Vector((-w / 2 + 0.006, yy - 0.025, 0.0))), tuple(m @ Vector((-w / 2 + 0.006, yy + 0.025, 0.0))), 0.008, BRASS, segments=6)
+
+
+def clipboard(mb, side, z, y, rng):
+    """Clipboard of log sheets hanging from a hook on the hull."""
+    t = side * math.degrees(math.acos(max(-1.0, min(1.0, y / r_in_at(z)))))
+    m = hull_m(side, t, z, 0.0)
+    w, h = 0.23, 0.32
+    mb.box((0, 0, 0.006), (w, h, 0.008), WOOD, m=m, bevel=0.002)
+    mb.poly([(w / 2 - 0.015, -h / 2 + 0.015, 0.0125), (-w / 2 + 0.015, -h / 2 + 0.015, 0.0125), (-w / 2 + 0.015, h / 2 - 0.05, 0.0125),
+             (w / 2 - 0.015, h / 2 - 0.05, 0.0125)], CHART, normal_u=(0, 0, 1), m=m,
+            uvs=[(0.62, 0.08), (0.92, 0.08), (0.92, 0.5), (0.62, 0.5)])
+    for i in range(6):
+        lw = (w - 0.06) * rng.uniform(0.5, 0.95)
+        yy = h / 2 - 0.08 - i * 0.035
+        mb.poly([(w / 2 - 0.03, yy, 0.014), (w / 2 - 0.03 - lw, yy, 0.014), (w / 2 - 0.03 - lw, yy + 0.008, 0.014),
+                 (w / 2 - 0.03, yy + 0.008, 0.014)], BLACK, normal_u=(0, 0, 1), m=m)
+    mb.box((0, h / 2 - 0.025, 0.016), (0.09, 0.03, 0.014), BRASS, m=m, bevel=0.004)
+    parts.stud(mb, tuple(m @ Vector((0, h / 2 + 0.01, 0.0))), tuple(m.to_3x3() @ Vector((0, 0, 1))), 0.007, 0.02, BRASS)
+
+
+def wall_extinguisher(mb, side, z, y_base, radius=0.075, height=0.55):
+    """Extinguisher in a wall bracket: back plate on standoffs, a shelf under it and a strap round it."""
+    ym = max(abs(y_base), abs(y_base + height))
+    xb = wall_x(ym, z) - 0.02
+    cx = side * (xb - 0.014 - radius)
+    yc = y_base + height * 0.5
+    mb.box((side * (xb - 0.004), yc, z), (0.008, height * 0.75, 0.13), IRON)
+    for y in (y_base + height * 0.18, y_base + height * 0.82):
+        ln = wall_x(y, z) - xb
+        mb.box((side * (xb + ln / 2 - 0.004), y, z), (ln + 0.02, 0.03, 0.04), IRON)
+    mb.box((side * (xb - 0.012 - radius), y_base - 0.006, z), (2 * radius + 0.026, 0.012, 2 * radius * 0.9), IRON)
+    mb.ring((cx, y_base + height * 0.62, z), (0, 1, 0), radius + 0.007, radius - 0.002, 0.03, IRON, segments=12)
+    parts.extinguisher(mb, (cx, y_base, z), (0, 1, 0), (-side, 0, 0), radius, height, RED, BRASS, BLACK)
+    m = front_m(cx - side * radius, y_base + height * 0.4, z, side)
+    mb.box((0, 0, -0.004), (0.06, 0.09, 0.008), CREAM, m=m)
+
+
+def wall_lamp(mb, side, z, y):
+    """Small bunk lamp: a brass box on the hull with an amber lens."""
+    t = side * math.degrees(math.acos(max(-1.0, min(1.0, y / r_in_at(z)))))
+    m = hull_m(side, t, z, 0.0)
+    mb.box((0, 0, 0.02), (0.12, 0.08, 0.05), BRASS, m=m, bevel=0.01)
+    mb.box((0, -0.008, 0.047), (0.08, 0.035, 0.012), AMBER, m=m, bevel=0.004)
+    mb.box((0.045, 0.028, 0.047), (0.012, 0.012, 0.016), BLACK, m=m)
+
+
+def tray_drop(mb, tray, z, target, r=0.012):
+    """Conduit from a cable tray down the wall (behind the tray, clipped to the stringer) into the top of a box."""
+    tt = TRAYS[tray]
+    side = 1 if tt > 0 else -1
+    tx, ty, tz = target
+    rr = r_in_at(z)
+    t_end = side * math.degrees(math.acos(max(-1.0, min(1.0, (ty + 0.12) / rr))))
+    rc = rr - 0.088
+    n = max(2, int(abs(t_end - tt) / 12.0))
+    pts = [hp(TRAY_RB - 0.02, tt, z)] + [hp(rc, tt + (t_end - tt) * i / n, z) for i in range(1, n + 1)]
+    conduit(mb, pts + [(tx, ty + 0.05, tz), (tx, ty - 0.012, tz)], r)
+
+
+def sail_hatch(mb, x, z):
+    """Trunk to the sail over the crew ladder: coaming tube into the hull, bolted flange, and the shut hatch with its
+    handwheel and dogs."""
+    rt, yb = 0.25, 2.03
+    top = hull_y(max(0.0, abs(x) - rt - 0.03), z) + 0.02
+    mb.ring((x, (yb + top) / 2, z), (0, 1, 0), rt + 0.022, rt, top - yb, IRON, segments=20)
+    mb.ring((x, yb + 0.01, z), (0, 1, 0), rt + 0.07, rt, 0.02, IRON, segments=20)
+    parts.bolt_ring(mb, (x, yb, z), (0, -1, 0), rt + 0.047, 10, 0.008, 0.008, IRON)
+    mb.cylinder((x, 2.2, z), (x, 2.218, z), rt - 0.002, IRON, segments=20)
+    mb.cylinder((x, 2.2, z), (x, 2.12, z), 0.016, IRON, segments=6)
+    parts.handwheel(mb, (x, 2.12, z), (0, -1, 0), 0.1, RED, BRASS)
+    for k in range(4):
+        a = math.radians(45 + 90 * k)
+        mb.box((0, 0, 0), (0.1, 0.018, 0.026), IRON, m=trs((x + 0.17 * math.cos(a), 2.19, z + 0.17 * math.sin(a)), (0, -math.degrees(a), 0)))
+
+
+def hatch_rim(mb):
+    """Raised rim round the boarding hatch on the inner hull (the frames it interrupts end on it), with bolts."""
+    z0, z1, t0, t1 = DOOR["z0"], DOOR["z1"], DOOR_T0, DOOR_T1
+    w, ht = HATCH_RIM, 0.035
+    tt = t1 + HATCH_RIM_DEG
+    for zc in (z0 - w / 2, z1 + w / 2):
+        mb.sweep([(-0.012, -w / 2), (ht, -w / 2), (ht, w / 2), (-0.012, w / 2)], [hp(R_IN, t0 + (tt - t0) * i / 10, zc) for i in range(11)],
+                 IRON, up=(0, 0, 1))
+        for i in range(1, 9):
+            t = t0 + (tt - t0) * i / 9
+            parts.stud(mb, hp(R_IN - ht, t, zc), tuple(-c for c in radial(t)), 0.009, 0.008, IRON)
+    tm = t1 + HATCH_RIM_DEG / 2
+    mb.sweep([(-w / 2, -ht), (w / 2, -ht), (w / 2, 0.012), (-w / 2, 0.012)], [hp(R_IN, tm, z0), hp(R_IN, tm, z1)], IRON, up=radial(tm))
+    for i in range(1, 9):
+        parts.stud(mb, hp(R_IN - ht, tm, z0 + (z1 - z0) * i / 9), tuple(-c for c in radial(tm)), 0.009, 0.008, IRON)
+
+
+def grab_handle_mounts(mb):
+    """Standoffs from the airlock's grab handles (they stood clear of the hull) to the hull, with foot plates."""
+    for z in (-0.9, 1.6):
+        for y in (0.2, 1.0):
+            xh = wall_x(y, z)
+            mb.cylinder((-2.04, y, z), (-(xh + 0.01), y, z), 0.014, BRASS, segments=8)
+            mb.cylinder((-(xh - 0.008), y, z), (-(xh + 0.006), y, z), 0.035, BRASS, segments=8)
+
+
+def bottle_rack(mb, zf, xs):
+    """Air bottles standing against a bulkhead face (z = zf, room toward -z) in a strapped rack."""
+    r, h = 0.09, 0.92
+    zc = zf - 0.03 - r
+    for x in xs:
+        parts.bottle(mb, (x, FLOOR - 0.002, zc), (0, 1, 0), r, h, OCHRE, CREAM, BRASS, BLACK)
+    x0, x1 = min(xs) - 0.14, max(xs) + 0.14
+    for y in (FLOOR + 0.32, FLOOR + 0.72):
+        mb.box(((x0 + x1) / 2, y, zf - 0.013), (x1 - x0, 0.045, 0.034), IRON)
+        for x in xs:
+            mb.ring((x, y, zc), (0, 1, 0), r + 0.007, r - 0.002, 0.035, BLACK, segments=12)
+        for x in (x0 + 0.03, x1 - 0.03):
+            parts.stud(mb, (x, y, zf - 0.03), (0, 0, -1), 0.009, 0.008, IRON)
+
+
+def airlock_gear(mb, zf, rng):
+    """Aft end of the airlock (B3's face at z = zf, room toward +z): a gear locker and a hook board with hoses."""
+    x0, x1 = -1.95, -1.42
+    d = 0.28
+    mb.box(((x0 + x1) / 2, FLOOR + 0.65, zf + d / 2 - 0.004), (x1 - x0, 1.3, d + 0.008), GREEN, bevel=0.015)
+    for i in range(4):
+        mb.box(((x0 + x1) / 2, FLOOR + 1.12 - i * 0.045, zf + d + 0.002), (0.3, 0.012, 0.01), BLACK)
+    mb.box((x1 - 0.06, FLOOR + 0.75, zf + d + 0.008), (0.02, 0.16, 0.02), BRASS, bevel=0.004)
+    m = parts.frame_matrix(((x0 + x1) / 2, FLOOR + 0.42, zf + d), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
+    parts.placard(mb, m, 0.22, 0.12, HAZ, BLACK, rng, lines=0)
+    parts.placard(mb, m @ trs((0, 0.16, 0)), 0.2, 0.07, CREAM, BLACK, rng, lines=2, screw_mat=BRASS)
+    mb.box((-1.02, FLOOR + 1.85, zf + 0.012), (0.62, 0.09, 0.03), WOOD, bevel=0.005)
+    for k, x in enumerate((-1.25, -1.02, -0.79)):
+        mb.cylinder((x, FLOOR + 1.85, zf + 0.025), (x, FLOOR + 1.85, zf + 0.085), 0.008, BRASS, segments=6)
+        mb.cylinder((x, FLOOR + 1.84, zf + 0.085), (x, FLOOR + 1.9, zf + 0.085), 0.008, BRASS, segments=6)
+        parts.stud(mb, (x + 0.09, FLOOR + 1.85, zf + 0.027), (0, 0, 1), 0.008, 0.005, BRASS)
+    for x, rr in ((-1.25, 0.13), (-0.79, 0.11)):
+        for j in range(3):
+            mb.torus((x, FLOOR + 1.85 - rr + 0.012, zf + 0.06 + j * 0.016), (0, 0, 1), rr - j * 0.008, 0.012, RUB if j % 2 == 0 else BLACK,
+                     seg_major=14, seg_minor=4)
+
+
+# --- zone layouts -----------------------------------------------------------------------------------------------------
+
+def detail_cockpit(mb):
+    rng = random.Random(11)
+    f0 = B1 + 0.07
+    fr = FRAMES["Cockpit"]
+    hull_frames(mb, "Cockpit")
+    stringers(mb, f0, 8.5)
+    # The red fire main and the copper LP air come through B1 and join the two dash feed pipes over the seat (the
+    # joint flanges hide the change of bore); the feed pipes now end in a brass manifold strapped over the dome rim.
+    for name, sx in (("S1", 1), ("P1", -1)):
+        t, pr, mat = SERVICES[name]
+        end = Vector((sx * 0.5, 2.05, 7.55))
+        d = Vector((-sx * 0.1, -0.15, 1.05)).normalized()
+        pts = [svc_point(name, f0), svc_point(name, 7.12), tuple(end - d * 0.14), tuple(end)]
+        mb.tube(pts, pr, mat, segments=10, bend=0.12, caps=False)
+        wall_gland(mb, pts[0], 1, pr, mat)
+        parts.flange_pair(mb, tuple(end), tuple(d), pr, mat, IRON, BLACK, n_bolts=6)
+        parts.band_clamp(mb, svc_point(name, fr[0]), (0, 0, 1), pr, frame_support(t, fr[0]), IRON, segs=6)
+    mb.box((0, 1.43, 9.27), (0.62, 0.12, 0.12), BRASS, bevel=0.012)
+    for x in (-0.24, 0.24):
+        yh = hull_y(abs(x), 9.27)
+        mb.box((x, (1.49 + yh) / 2 + 0.005, 9.27), (0.035, yh - 1.49 + 0.03, 0.06), IRON)
+    for x in (-0.12, 0.12):
+        parts.stud(mb, (x, 1.43, 9.21), (0, 0, -1), 0.012, 0.01, BRASS)
+    # fresh water: an isolating valve and a blank just inside the cockpit
+    t, pr, mat = SERVICES["S2"]
+    mb.cylinder(svc_point("S2", f0), svc_point("S2", 6.93), pr, mat, segments=10, caps=False)
+    wall_gland(mb, svc_point("S2", f0), 1, pr, mat)
+    svc_valve(mb, "S2", 6.76)
+    blind_end(mb, svc_point("S2", 6.93), (0, 0, 1), pr, mat)
+    # hydraulics down the starboard wall into the ballast panel, HP air down the port wall into the gauge panel
+    for name, side in (("S3", 1), ("P2", -1)):
+        t, pr, mat = SERVICES[name]
+        rc = R_IN - PIPE_GAP - pr
+        pts = [svc_point(name, f0), svc_point(name, 7.17), hp(rc, side * 52.0, 7.25), hp(rc, side * 62.0, 7.27),
+               hp(rc, side * 70.0, 7.3), (side * 2.0, 0.68, 7.62), (side * 2.0, 0.58, 7.7)]
+        mb.tube(pts, pr, mat, segments=8, bend=0.07, caps=False)
+        wall_gland(mb, pts[0], 1, pr, mat)
+        parts.coupling(mb, svc_point(name, 6.85), (0, 0, 1), pr, BRASS)
+        mb.cylinder((side * 2.0, 0.6, 7.7), (side * 2.0, 0.63, 7.7), pr * 1.5 + 0.008, BRASS, segments=8)
+    # cable trays end over the walkway; conduit drops into the side panels
+    for name, side in (("T1", 1), ("T2", -1)):
+        tray_run(mb, name, f0, 7.3, fr, rng, transits=(True, "end"))
+        tt = TRAYS[name]
+        pts = [hp(TRAY_RB - 0.03, tt, 7.27), hp(TRAY_RB - 0.03, tt, 7.36), hp(2.21, side * 58.0, 7.42), hp(2.21, side * 66.0, 7.47),
+               hp(r_in_at(7.62) - 0.06, side * 72.0, 7.62), (side * 2.03, 0.68, 7.76), (side * 2.03, 0.585, 7.8)]
+        conduit(mb, pts)
+        mb.cylinder((side * 2.03, 0.6, 7.8), (side * 2.03, 0.625, 7.8), 0.02, BRASS, segments=6)
+    # the side panels stood clear of the hull at their aft end: angle brackets
+    for side in (-1, 1):
+        for y in (0.0, 0.5):
+            ln = wall_x(y, 7.62) - 2.06
+            mb.box((side * (2.06 + ln / 2 - 0.004), y, 7.62), (ln + 0.02, 0.03, 0.04), IRON)
+    # bolt heads round the dome clamp ring's inner face
+    for k in range(20):
+        a = 2 * math.pi * (k + 0.5) / 20
+        parts.stud(mb, (1.33 * math.cos(a), 1.33 * math.sin(a), Z_DOME - 0.08), (0, 0, -1), 0.013, 0.012, IRON)
+    # walkway walls: extinguisher (port), telephone (starboard), the boat's log on a clipboard by the door
+    wall_extinguisher(mb, -1, 7.23, -0.45)
+    phone_box(mb, 1, 7.23, 0.45, rng)
+    clipboard(mb, 1, 6.83, 0.6, rng)
+    floor_edges(mb, f0, 8.7)
+
+
+def detail_crew(mb):
+    rng = random.Random(23)
+    f0, f1 = B2 + 0.07, B1 - 0.07
+    fr = FRAMES["Crew"]
+    hull_frames(mb, "Crew")
+    stringers(mb, f0, f1)
+    joints = {"S1": (3.8, 5.25), "S2": (4.52, 5.9), "S3": (3.8, 5.9), "P1": (3.8, 5.25), "P2": (4.52,)}
+    for name in SERVICES:
+        service_run(mb, name, f0, f1, fr, joints[name])
+    tray_run(mb, "T1", f0, f1, fr, rng)
+    tray_run(mb, "T2", f0, f1, fr, rng)
+    svc_valve(mb, "S1", 4.52)
+    svc_valve(mb, "P1", 5.9, wheel=BLACK, wheel_r=0.07)
+    tee_gauge(mb, svc_point("S2", 3.8), SERVICES["S2"][1], (0, -1, 0), (-1, 0, 0), "Pressure", 0.58)
+    lamp_feed(mb, 0.05, 2.21, 3.9, "T1")
+    lamp_feed(mb, 0.05, 2.21, 5.9, "T2")
+    sail_hatch(mb, -0.45, 2.95)
+    # port: chart lamp over the table, the log on a clipboard, first aid over the lockers
+    tb = -math.degrees(math.acos(0.98 / R_IN))
+    mb.cylinder(hp(R_IN + 0.005, tb, 5.6), hp(R_IN - 0.015, tb, 5.6), 0.045, BRASS, segments=10)
+    mb.tube([hp(R_IN - 0.01, tb, 5.6), (-2.02, 1.02, 5.6), (-1.82, 0.95, 5.6), (-1.64, 0.72, 5.6)], 0.011, BRASS, segments=6, bend=0.08)
+    mb.lathe([(0.0, 0.0), (0.08, 0.0), (0.035, 0.09), (0.0, 0.1)], GREEN, segments=12, m=trs((-1.64, 0.62, 5.6)),
+             mats=[AMBER, GREEN, GREEN])
+    clipboard(mb, -1, 4.75, 0.62, rng)
+    first_aid(mb, -1, 3.3, 1.4)
+    # starboard: bunk lamps, a curtain rail between the bunk posts, locker labels
+    wall_lamp(mb, 1, 5.88, 0.02)
+    wall_lamp(mb, 1, 5.88, 1.04)
+    mb.cylinder((1.1, 1.355, 4.47), (1.1, 1.355, 6.33), 0.01, BRASS, segments=6)
+    for k in range(5):
+        mb.torus((1.1, 1.355, 4.7 + k * 0.17), (0, 0, 1), 0.013, 0.004, BRASS, seg_major=8, seg_minor=3)
+    parts.placard(mb, parts.frame_matrix((1.47, 0.72, 3.25), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0)), 0.16, 0.06, CREAM, BLACK, rng, 2, BRASS)
+    for z in (2.95, 3.6):
+        parts.placard(mb, parts.frame_matrix((-1.555, 0.72, z), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)), 0.16, 0.06, CREAM, BLACK, rng, 2, BRASS)
+    floor_edges(mb, f0, f1)
+
+
+def detail_mid(mb):
+    rng = random.Random(37)
+    f0, f1 = B3 + 0.07, B2 - 0.07
+    fr = FRAMES["Mid"]
+    hull_frames(mb, "Mid")
+    stringers(mb, f0, f1, gaps={-60.0: ((DOOR["z0"] - HATCH_RIM - 0.02, DOOR["z1"] + HATCH_RIM + 0.02),)})
+    # the services over the corridor; on the port side the LP air runs above the airlock ceiling (the HP air too, out
+    # of sight, so it is left out) and the port cable tray runs inside the airlock
+    joints = {"S1": (-0.4, 1.6), "S2": (-0.4, 1.6), "S3": (0.85,), "P1": (0.3,)}
+    for name in ("S1", "S2", "S3", "P1"):
+        service_run(mb, name, f0, f1, fr, joints[name])
+    tray_run(mb, "T1", f0, f1, fr, rng)
+    tray_run(mb, "T2", f0, f1, fr, rng)
+    svc_valve(mb, "S2", 0.9)
+    tee_gauge(mb, svc_point("S1", 0.3), SERVICES["S1"][1], (0, -1, 0), (-1, 0, 0), "Pressure", 0.66)
+    lamp_feed(mb, 0.8, 2.18, 1.4, "T1")
+    lamp_feed(mb, 0.8, 2.19, 0.3, "T1")
+    hatch_rim(mb)
+    grab_handle_mounts(mb)
+    # airlock: air bottles against B2, gear locker and hoses against B3, ceiling beams, first aid on the inner wall
+    bottle_rack(mb, f1, (-1.06, -1.28, -1.5, -1.72))
+    airlock_gear(mb, f0, rng)
+    for z in (-0.95, 1.55):
+        mb.box((-1.11, AIR_TOP - 0.028, z), (0.98, 0.06, 0.05), IRON)
+    mf = parts.frame_matrix((AIR_X - 0.04, 1.05, 2.28), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0))
+    mb.box((0, 0, 0.05), (0.3, 0.22, 0.1), CREAM, m=mf, bevel=0.012)
+    mb.box((0, 0, 0.102), (0.12, 0.036, 0.004), RED, m=mf)
+    mb.box((0, 0, 0.103), (0.036, 0.12, 0.006), RED, m=mf)
+    mb.box((0, 0.088, 0.108), (0.07, 0.014, 0.016), BRASS, m=mf, bevel=0.003)
+    # the airlock door's coaming on the airlock side of the wall
+    zc = (ZONES["Mid"][0] + ZONES["Mid"][1]) / 2          # the wall's frame, as build_mid builds it
+    wm = trs((AIR_X + 0.04, FLOOR, zc), (0, -90, 0))
+    edge = [(x + (0.3 - zc), y) for x, y in rounded_top_outline(1.5, 2.25, 0.3, 4)]
+    door_coaming(mb, edge, 0.08, 1, m=wm, lip=0.045, band=0.09, dogs=("L0.6", "L1.6", "R0.6", "R1.6"),
+                 bolt_skip=((0.45, 1.0, 0.65, 1.3),))   # keeps clear of Lever_Hatch's sweep
+    # sign over the door on the corridor side, above the door track
+    parts.placard(mb, parts.frame_matrix((AIR_X + 0.04, 1.69, 0.75), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)), 0.36, 0.08, RED, CREAM, rng, 1, BRASS)
+    # corridor, starboard wall: main switchboard and a battery board between the frames, extinguisher, telephone,
+    # standoffs under the old fuse box
+    xf, _ = breaker_board(mb, 1, -0.62, -0.13, -0.3, 0.8, 0.115, rng, "Amperes", rows=3)
+    tray_drop(mb, "T1", -0.375, ((xf + wall_x(0.8, -0.375)) / 2, 0.8, -0.375))
+    xf, _ = breaker_board(mb, 1, -1.22, -0.8, -0.15, 0.55, 0.12, rng, "Hull", rows=2)
+    tray_drop(mb, "T1", -1.01, ((xf + wall_x(0.55, -1.01)) / 2, 0.55, -1.01))
+    wall_extinguisher(mb, 1, 0.9, -0.5)
+    phone_box(mb, 1, 2.33, 0.55, rng)
+    for y in (0.36, 0.84):
+        for z in (1.62, 1.98):
+            ln = wall_x(y, z) - 2.08
+            mb.box((2.08 + ln / 2 - 0.004, y, z), (ln + 0.02, 0.03, 0.03), IRON)
+    tray_drop(mb, "T1", 1.8, (2.0, 0.9, 1.8))
+    floor_edges(mb, f0, f1, skip={-1: ((DOOR["z0"] - 0.15, DOOR["z1"] + 0.15),)})
+
+
+def detail_cargo(mb):
+    rng = random.Random(41)
+    f0, f1 = B4 + 0.07, B3 - 0.07
+    fr = FRAMES["Cargo"]
+    hull_frames(mb, "Cargo")
+    stringers(mb, f0, f1)
+    joints = {"S1": (-5.75, -3.55, -2.1), "S2": (-4.3, -2.1), "S3": (-5.1, -2.8), "P1": (-5.75, -3.55), "P2": (-4.3,)}
+    for name in SERVICES:
+        service_run(mb, name, f0, f1, fr, joints[name])
+    tray_run(mb, "T1", f0, f1, fr, rng)
+    tray_run(mb, "T2", f0, f1, fr, rng)
+    svc_valve(mb, "S2", -2.8)
+    tee_gauge(mb, svc_point("P1", -4.3), SERVICES["P1"][1], (0, -1, 0), (1, 0, 0), "Pressure", 0.47)
+    lamp_feed(mb, 0.0, 2.24, ZONES["Cargo"][0] + 1.4, "T2")
+    lamp_feed(mb, 0.0, 2.24, ZONES["Cargo"][1] - 1.4, "T1")
+    # the hand rails over the racks: clamp blocks on the frames
+    for sx in (-1, 1):
+        for zf in fr:
+            if ZONES["Cargo"][0] + 0.4 < zf < ZONES["Cargo"][1] - 0.4:
+                t = sx * CARGO_RAIL_T
+                mb.box((0, 0, 0), (0.03, R_IN - FRAME_D - CARGO_RAIL_R + 0.012, 0.04), IRON,
+                       m=parts.frame_matrix(hp((R_IN - FRAME_D + CARGO_RAIL_R) / 2 + 0.003, t, zf), tangential(t), radial(t)))
+    # winch: end frames hung from the hull, motor and junction box, a pendant on its cable, the hook
+    wz = CARGO_WINCH_Z
+    for sx in (-1, 1):
+        mb.cylinder((sx * 0.4, 2.05, wz), (sx * 0.435, 2.05, wz), 0.2, IRON, segments=14)
+        yh = hull_y(0.42, wz)
+        mb.box((sx * 0.418, (2.05 + yh) / 2, wz), (0.03, yh - 2.05 + 0.02, 0.14), IRON)
+        mb.box((sx * 0.418, yh - 0.012, wz), (0.08, 0.016, 0.2), IRON)
+    mb.cylinder((0.435, 2.05, wz), (0.7, 2.05, wz), 0.11, GREEN, segments=12)
+    for k in range(4):
+        mb.ring((0.48 + k * 0.06, 2.05, wz), (1, 0, 0), 0.122, 0.105, 0.012, GREEN, segments=12)
+    mb.box((0.58, 2.2, wz), (0.12, 0.08, 0.1), IRON, bevel=0.008)
+    conduit(mb, [(0.58, 2.22, wz), hp(r_in_at(wz) - 0.016, 16.0, wz), hp(r_in_at(wz) - 0.016, 30.0, wz),
+                 hp(r_in_at(wz) - 0.016, TRAYS["T1"], wz), hp(TRAY_RB - 0.02, TRAYS["T1"], wz)], 0.011)
+    mb.tube([(0.66, 1.95, wz), (0.68, 1.6, wz + 0.02), (0.66, 1.42, wz)], 0.008, RUB, segments=5, bend=0.05)
+    mb.box((0.66, 1.35, wz), (0.07, 0.15, 0.06), OCHRE, bevel=0.012)
+    for yy, mat in ((1.38, GREEN), (1.33, RED)):
+        mb.cylinder((0.66, yy, wz + 0.028), (0.66, yy, wz + 0.04), 0.012, mat, segments=8)
+    mb.torus((0.0, 1.36, wz), (0, 0, 1), 0.045, 0.012, IRON, seg_major=12, seg_minor=5)
+    # ratchet straps over the crates, a placard on B3, an extinguisher by the door
+    za, zb = ZONES["Cargo"]
+    for sx in (-1, 1):
+        x = sx * 1.75
+        for k, z in enumerate((za + 1.0, za + 2.3, zb - 1.3)):
+            yt = FLOOR + 0.47
+            for dz in (-0.12, 0.12):
+                mb.box((x, yt + 0.003, z + dz), (0.51, 0.006, 0.045), OCHRE)
+                for s2 in (-1, 1):
+                    mb.box((x + s2 * 0.253, yt - 0.2, z + dz), (0.006, 0.4, 0.045), OCHRE)
+            mb.box((x - sx * 0.258, yt - 0.12, z + 0.12), (0.014, 0.05, 0.055), BRASS, bevel=0.003)
+    parts.placard(mb, parts.frame_matrix((-0.62, 0.8, f1), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), 0.32, 0.16, CREAM, BLACK, rng, 3, BRASS)
+    wall_extinguisher(mb, 1, -1.585, 0.25, radius=0.065, height=0.5)
+    floor_edges(mb, f0, f1)
+
+
+def detail_engine(mb):
+    rng = random.Random(53)
+    f0, f1 = B5 + 0.07, B4 - 0.07
+    fr = FRAMES["Engine"]
+    ez = -8.6
+    hull_frames(mb, "Engine")
+    stringers(mb, f0, f1)
+    # The hydraulics run on aft through B5 to the steering gear. The other mains turn down the walls before the
+    # dripping ceiling pipe; the LP air ends at B4 (the emergency lamp hangs under its line).
+    service_run(mb, "S3", f0, f1, fr, joints=(-8.15,))
+    t, pr, mat = SERVICES["P1"]
+    mb.cylinder(svc_point("P1", f1), svc_point("P1", f1 - 0.03), pr, mat, segments=10, caps=False)
+    wall_gland(mb, svc_point("P1", f1), -1, pr, mat)
+    blind_end(mb, svc_point("P1", f1 - 0.03), (0, 0, -1), pr, mat)
+    # fire main (starboard) and HP air (port): down the wall behind the cable tray to a valve and a capped hose outlet
+    for name, side, zd, t_end, wheel in (("S1", 1, -7.12, 52.0, RED), ("P2", -1, -7.28, -52.0, BLACK)):
+        t, pr, mat = SERVICES[name]
+        rc0 = R_IN - PIPE_GAP - pr
+        rc1 = R_IN - 0.085
+        pts = [svc_point(name, f1), svc_point(name, zd + 0.07), hp(rc0, t + side * 4.0, zd), hp((rc0 + rc1) / 2, t + side * 9.0, zd),
+               hp(rc1, t + side * 14.0, zd), hp(rc1, t_end, zd)]
+        mb.tube(pts, pr, mat, segments=10 if pr > 0.04 else 8, bend=0.07, caps=False)
+        wall_gland(mb, pts[0], -1, pr, mat)
+        down = Vector(tangential(t_end)) * side
+        vc = Vector(hp(rc1, t_end, zd)) + down * (pr * 1.1 + 0.025)
+        parts.gate_valve(mb, tuple(vc), tuple(down), pr, tuple(-c for c in radial(t_end)), mat, wheel, BRASS, wheel_r=0.07)
+        o0 = vc + down * (pr * 1.1 + 0.03)
+        mb.cylinder(tuple(o0), tuple(o0 + down * 0.07), pr * 0.9, BRASS, segments=8)
+        mb.cylinder(tuple(o0 + down * 0.07), tuple(o0 + down * 0.1), pr * 1.3 + 0.006, BRASS, segments=8)
+    # fresh water / cooling: down the starboard wall into the bilge, and up out of the engine bed into the crankcase
+    t, pr, mat = SERVICES["S2"]
+    zd = -6.8
+    rc = R_IN - PIPE_GAP - pr
+    pts = [svc_point("S2", f1), svc_point("S2", zd + 0.05)] + [hp(rc, t + (104.0 - t) * i / 7, zd) for i in range(1, 8)]
+    pts.append((wall_x(FLOOR, zd) - 0.09, FLOOR - 0.12, zd))
+    mb.tube(pts, pr, mat, segments=10, bend=0.08, caps=False)
+    wall_gland(mb, pts[0], -1, pr, mat)
+    parts.flange_pair(mb, hp(rc, 80.0, zd), tangential(80.0), pr, mat, IRON, BLACK, n_bolts=6)
+    mb.tube([(0.7, -0.62, -7.84), (0.7, -0.32, -7.84), (0.58, -0.32, -8.07)], 0.05, GREEN, segments=10, bend=0.1)
+    parts.flange_pair(mb, (0.7, -0.47, -7.84), (0, 1, 0), 0.05, GREEN, IRON, BLACK, n_bolts=6)
+    # cable trays end aft of the engine-room frame; conduit to the generator board and a lighting box
+    tray_run(mb, "T1", -7.95, f1, fr, rng, transits=("end", True))
+    tray_run(mb, "T2", -7.95, f1, fr, rng, transits=("end", True))
+    xf, _ = breaker_board(mb, 1, -8.38, -7.92, -0.25, 0.75, 0.10, rng, "Amperes", rows=3)
+    xm = (xf + wall_x(0.75, -8.38)) / 2
+    rcd = r_in_at(-8.15) - 0.088
+    conduit(mb, [hp(TRAY_RB - 0.03, TRAYS["T1"], -7.92), hp(TRAY_RB - 0.03, TRAYS["T1"], -8.02), hp(rcd, 54.0, -8.12),
+                 hp(rcd, 62.0, -8.15), (xm, 0.87, -8.15), (xm, 0.738, -8.15)])
+    jm = hull_m(-1, -64.0, -8.75, 0.0)
+    parts.junction_box(mb, jm, 0.16, 0.12, 0.07, GREEN, GREEN, BRASS)
+    rcf = r_in_at(-8.45) - FRAME_D - 0.008
+    conduit(mb, [hp(TRAY_RB - 0.03, TRAYS["T2"], -7.92), hp(TRAY_RB - 0.03, TRAYS["T2"], -8.02), hp(rcf, -50.0, -8.3),
+                 hp(rcf, -52.0, -8.62), tuple(jm @ Vector((0.0, 0.08, 0.035))), tuple(jm @ Vector((0.0, 0.05, 0.035)))])
+    lamp_feed(mb, 0.0, 2.11, -7.4, "T1")
+    lamp_feed(mb, -0.9, 1.94, -6.7, "T2")
+    # port wall: tool board between the aft frames, extinguisher
+    xf = wall_cabinet(mb, -1, -8.98, -8.52, 0.05, 0.8, 0.025, WOOD, gap=0.03, bevel=0.004)
+    m = front_m(xf, 0.425, -8.75, -1)
+    for k, (xx, ln) in enumerate(((-0.16, 0.24), (-0.1, 0.2), (-0.045, 0.17))):
+        parts.stud(mb, tuple(m @ Vector((xx, 0.2, 0.0))), (1, 0, 0), 0.006, 0.03, BRASS)
+        mb.box((xx, 0.2 - ln / 2, 0.012), (0.022, ln, 0.007), IRON, m=m)
+        for yy in (0.2, 0.2 - ln):
+            mb.cylinder(tuple(m @ Vector((xx, yy, 0.008))), tuple(m @ Vector((xx, yy, 0.017))), 0.022, IRON, segments=6)
+    parts.stud(mb, tuple(m @ Vector((0.06, 0.24, 0.0))), (1, 0, 0), 0.006, 0.03, BRASS)
+    mb.cylinder(tuple(m @ Vector((0.06, 0.23, 0.02))), tuple(m @ Vector((0.06, -0.05, 0.02))), 0.012, WOOD, segments=6)
+    mb.box((0.06, 0.25, 0.02), (0.11, 0.03, 0.03), IRON, m=m, bevel=0.004)
+    parts.stud(mb, tuple(m @ Vector((0.16, 0.2, 0.0))), (1, 0, 0), 0.006, 0.03, BRASS)
+    mb.torus(tuple(m @ Vector((0.16, 0.11, 0.02))), (1, 0, 0), 0.08, 0.01, VERD, seg_major=14, seg_minor=4)
+    mb.torus(tuple(m @ Vector((0.16, 0.11, 0.032))), (1, 0, 0), 0.07, 0.01, VERD, seg_major=14, seg_minor=4)
+    parts.placard(mb, m @ trs((0, 0.3, 0.0)), 0.2, 0.05, CREAM, BLACK, rng, 1, BRASS)
+    wall_extinguisher(mb, -1, -8.15, -0.5)
+    # exhaust: collector over the three cylinder pipes, lagging bands, riser through the hull with a bolted flange
+    cz = ez + 0.45
+    mb.cylinder((-0.52, 2.0, cz), (0.52, 2.0, cz), 0.075, IRON, segments=12)
+    for x in (-0.42, -0.1, 0.1, 0.42):
+        mb.ring((x, 2.0, cz), (1, 0, 0), 0.086, 0.07, 0.05, CREAM, segments=12)
+    yh = hull_y(0.0, cz)
+    mb.cylinder((0, 2.0, cz), (0, yh + 0.02, cz), 0.075, IRON, segments=12, caps=False)
+    parts.flange_pair(mb, (0, 2.19, cz), (0, 1, 0), 0.075, IRON, IRON, BLACK, n_bolts=8)
+    mb.cylinder((0, yh - 0.012, cz), (0, yh + 0.012, cz), 0.17, IRON, segments=12)
+    # the dripping ceiling pipe now goes into the hull at both ends
+    for sx in (-1, 1):
+        t = sx * math.degrees(math.atan2(1.4, 1.72))
+        mb.cylinder(hp(2.19, t, -7.6), hp(r_in_at(-7.6) + 0.01, t, -7.6), 0.06, VERD, segments=8, caps=False)
+        parts.flange_pair(mb, hp(2.285, t, -7.6), radial(t), 0.06, VERD, IRON, BLACK, n_bolts=6)
+    # fuel lines: a valve near each tank top
+    for sx in (-1, 1):
+        p0 = Vector((sx * 1.45, FLOOR + 1.62, -7.15))
+        p1 = Vector((sx * 1.45 * 0.6, 2.0, -7.55))
+        ax = (p1 - p0).normalized()
+        parts.gate_valve(mb, tuple(p0 + (p1 - p0) * 0.22), tuple(ax), 0.035, (-sx, 0.3, 0.0), BRASS, RED, BRASS, wheel_r=0.055)
+    # cylinder head studs
+    for x in (-0.4, 0.0, 0.4):
+        parts.bolt_ring(mb, (x, FLOOR + 1.67, ez), (0, 1, 0), 0.15, 6, 0.014, 0.022, IRON, phase=0.5)
+    # B5: stiffeners, the shaft passing aft through a bolted gland, a manhole
+    zf = f0
+    for x in (-1.15, 1.15):
+        y1 = hull_y(abs(x), zf) + 0.01
+        mb.box((x, (FLOOR + y1) / 2, zf + 0.05), (0.014, y1 - FLOOR, 0.108), IRON)
+        mb.box((x, (FLOOR + y1) / 2, zf + 0.104), (0.075, y1 - FLOOR, 0.016), IRON)
+    xw = wall_x(1.2, zf) + 0.01
+    mb.box((0, 1.2, zf + 0.05), (2 * xw, 0.014, 0.108), IRON)
+    mb.box((0, 1.2, zf + 0.104), (2 * xw, 0.075, 0.016), IRON)
+    mb.cylinder((0, -0.18, -9.17), (0, -0.18, zf + 0.004), 0.06, IRON, segments=10, caps=False)
+    parts.flange_pair(mb, (0, -0.18, -9.25), (0, 0, 1), 0.06, IRON, IRON, BLACK, n_bolts=8)
+    mb.cylinder((0, -0.18, zf - 0.004), (0, -0.18, zf + 0.03), 0.15, BRASS, segments=12)
+    parts.bolt_ring(mb, (0, -0.18, zf + 0.03), (0, 0, 1), 0.12, 8, 0.009, 0.01, IRON, phase=0.4)
+    oval = [(0.22 * math.cos(2 * math.pi * i / 16), 0.3 * math.sin(2 * math.pi * i / 16)) for i in range(16)]
+    mb.prism(oval, 0.022, IRON, m=trs((-1.45, 0.3, zf - 0.004)))
+    for i in range(12):
+        a = 2 * math.pi * (i + 0.5) / 12
+        parts.stud(mb, (-1.45 + 0.19 * math.cos(a), 0.3 + 0.27 * math.sin(a), zf + 0.018), (0, 0, 1), 0.009, 0.009, IRON)
+    for yy in (0.15, 0.45):
+        mb.tube([(-1.53, yy, zf + 0.016), (-1.53, yy, zf + 0.06), (-1.37, yy, zf + 0.06), (-1.37, yy, zf + 0.016)], 0.011, BRASS,
+                segments=6, bend=0.02)
+    floor_edges(mb, f0, f1)
+
+
 # Cells of the printed dial atlas T_Gauge_Dials_BC (build_gauges.py): 4x2, row-major from the top.
 DIAL_CELLS = {"Depth": 0, "Fuel": 1, "Hull": 2, "Speed": 3, "Pressure": 4, "Amperes": 5, "Oil": 6, "Ballast": 7}
 DIAL_COLS, DIAL_ROWS = 4, 2
 
 
-def gauge(mb, center, rot, radius, cell, static_value=None):
+def gauge(mb, center, rot, radius, cell, static_value=None, segs=(20, 24)):
     """Brass bezel and printed face. Decorative gauges (static_value 0..1) get a fixed needle. The helm gauges'
-    needles are separate objects that SubInstruments animates over the same -135..+135 degree sweep."""
+    needles are separate objects that SubInstruments animates over the same -135..+135 degree sweep.
+    segs: (bezel, face) sides; the small pass E gauges use fewer."""
     m = trs(center, rot)
-    mb.ring((0, 0, 0.02), (0, 0, 1), radius, radius * 0.86, 0.05, BRASS, segments=20, m=m)
+    mb.ring((0, 0, 0.02), (0, 0, 1), radius, radius * 0.86, 0.05, BRASS, segments=segs[0], m=m)
     rf = radius * 0.88
-    mb.cylinder((0, 0, -0.02), (0, 0, 0.01), rf, FACE, segments=24, caps=False, m=m)
+    mb.cylinder((0, 0, -0.02), (0, 0, 0.01), rf, FACE, segments=segs[1], caps=False, m=m)
     # Printed face mapped onto its atlas cell. The face looks along +Z, so a viewer in front has +X on their left:
     # U runs from +X to -X.
     col, row = cell % DIAL_COLS, cell // DIAL_COLS
     pts, uvs = [], []
-    for k in range(24):
-        a = 2 * math.pi * k / 24
+    for k in range(segs[1]):
+        a = 2 * math.pi * k / segs[1]
         x, y = rf * math.cos(a), rf * math.sin(a)
         pts.append((x, y, 0.01))
         uvs.append(((col + 0.5 - 0.5 * x / rf) / DIAL_COLS, 1.0 - (row + 0.5 - 0.5 * y / rf) / DIAL_ROWS))
@@ -853,6 +1770,7 @@ def build_cockpit(parent):
     cage_lamp_ceiling(mb, (0, 2.12, 8.05))
     mb.tube([(-0.5, 2.05, 7.55), (-0.4, 1.9, 8.6), (-0.2, 1.4, 9.25)], 0.04, VERD, segments=8, bend=0.3)
     mb.tube([(0.5, 2.05, 7.55), (0.4, 1.9, 8.6), (0.2, 1.4, 9.25)], 0.04, RED, segments=8, bend=0.3)
+    detail_cockpit(mb)
     obj = mb.build()
     obj.parent = parent
     return obj
@@ -863,8 +1781,8 @@ def build_crew(parent):
     za, zb = ZONES["Crew"]
     inner_hull(mb, za, zb)
     floor_strip(mb, za, zb)
-    ribs(mb, za, zb)
-    bulkhead(mb, B1, opening=B1_DOOR, x_center=0.0)
+    bulkhead(mb, B1, opening=B1_DOOR, x_center=0.0,
+             fit={-1: dict(dogs=("R0.5", "R1.4", "T-0.25", "T0.25"), hinge="L"), 1: dict()})
     # starboard double bunk (z 4.45 .. 6.35)
     bx, bz0, bz1 = 1.48, 4.45, 6.35
     for y in (FLOOR + 0.4, FLOOR + 1.6):
@@ -895,8 +1813,8 @@ def build_crew(parent):
     col_box("Crew", (-1.78, FLOOR + 0.95, 3.27), (0.48, 1.9, 1.26))
     # ladder to the sail (decorative; hatch above stays shut)
     lx, lz = -0.45, 2.95
-    for sx in (-0.22, 0.22):
-        mb.box((lx + sx, (FLOOR + 2.35) / 2, lz), (0.05, 2.35 - FLOOR, 0.05), BRASS)
+    for sx in (-0.22, 0.22):   # the rails end at the shut hatch in the trunk (pass E); they used to run into the hull
+        mb.box((lx + sx, (FLOOR + 2.21) / 2, lz), (0.05, 2.21 - FLOOR, 0.05), BRASS)
     for i in range(9):
         y = FLOOR + 0.3 + i * 0.32
         mb.cylinder((lx - 0.22, y, lz), (lx + 0.22, y, lz), 0.016, IRON, segments=6)
@@ -908,11 +1826,10 @@ def build_crew(parent):
     for sx in (-1, 1):
         mb.cylinder((px, FLOOR + 2.18, pz + 0.05), (px + sx * 0.25, FLOOR + 2.18, pz + 0.05), 0.02, BRASS, segments=6)
         mb.cylinder((px + sx * 0.25, FLOOR + 2.18, pz + 0.05), (px + sx * 0.25, FLOOR + 2.05, pz + 0.05), 0.025, WOOD, segments=8)
-    # ceiling pipes, lamps
-    for (x, y, rad, mat) in ((-0.55, 2.1, 0.06, VERD), (0.55, 2.12, 0.05, RED), (0.0, 2.25, 0.07, GREEN)):
-        mb.cylinder((x, y, za + 0.1), (x, y, zb - 0.1), rad, mat, segments=10, caps=False)
+    # lamps (the plain ceiling pipes became the service runs of pass E: detail_crew)
     for z in (3.9, 5.9):
         cage_lamp_ceiling(mb, (0.05, 2.15, z))
+    detail_crew(mb)
     obj = mb.build()
     obj.parent = parent
     return obj
@@ -927,8 +1844,10 @@ def build_mid(parent):
     za, zb = ZONES["Mid"]
     inner_hull(mb, za, zb)
     floor_strip(mb, za, zb)
-    bulkhead(mb, B2, opening=(1.3, 2.25, 0.45), x_center=0.8)
-    bulkhead(mb, B3, opening=(1.3, 2.25, 0.45), x_center=0.8)
+    bulkhead(mb, B2, opening=(1.3, 2.25, 0.45), x_center=0.8,
+             fit={1: dict(dogs=("L0.5", "L1.4", "R0.5", "R1.4")), -1: dict(hinge="R")})
+    bulkhead(mb, B3, opening=(1.3, 2.25, 0.45), x_center=0.8,
+             fit={1: dict(hinge="R"), -1: dict(dogs=("L0.5", "L1.4", "R0.5", "R1.4"))})
     # airlock inner wall (plane x = AIR_X), door opening z -0.45..1.05
     wall_len = zb - za
     zc = (za + zb) / 2
@@ -960,14 +1879,13 @@ def build_mid(parent):
     lever_obj("Lever_Hatch", (AIR_X - 0.1, 0.0, 1.32), (0, 0, 0), 0.24, RED, parent)
     for z in (-0.9, 1.6):    # grab handles inside the airlock
         mb.tube([(-2.05, 0.2, z), (-1.95, 0.2, z + 0.05), (-1.95, 1.0, z + 0.05), (-2.05, 1.0, z)], 0.02, BRASS, segments=6)
-    # corridor dressing: fuse box, pipes, emergency light
+    # corridor dressing: fuse box, emergency light (the plain pipes became the service runs of pass E: detail_mid)
     mb.box((2.0, 0.6, 1.8), (0.16, 0.6, 0.45), GREEN, bevel=0.02)
     mb.box((1.915, 0.6, 1.8), (0.01, 0.12, 0.2), HAZ)
-    for (y, rad, mat) in ((1.8, 0.05, VERD), (1.93, 0.04, RED)):
-        mb.cylinder((1.2, y, za + 0.1), (1.2, y, zb - 0.1), rad, mat, segments=8, caps=False)
     emergency_light(mb, (0.8, 2.15, 0.3), (0, -1, 0))
     cage_lamp_ceiling(mb, (0.8, 2.12, 1.4))
     cage_lamp_ceiling(mb, (-1.2, AIR_TOP - 0.02, 0.3))
+    detail_mid(mb)
     obj = mb.build()
     obj.parent = parent
     return obj
@@ -978,7 +1896,6 @@ def build_cargo(parent):
     za, zb = ZONES["Cargo"]
     inner_hull(mb, za, zb)
     floor_strip(mb, za, zb)
-    ribs(mb, za, zb)
     # low racks along both walls (below the portholes)
     for sx in (-1, 1):
         x = sx * 1.75
@@ -986,7 +1903,8 @@ def build_cargo(parent):
             mb.box((x, y, (za + zb) / 2), (0.6, 0.04, zb - za - 0.6), IRON, bevel=0.005)
         for z in [za + 0.35 + i * (zb - za - 0.7) / 4 for i in range(5)]:
             mb.box((x - sx * 0.28, FLOOR + 0.5, z), (0.04, 1.0, 0.04), OCHRE)
-        mb.tube([(sx * 1.85, 1.25, za + 0.4), (sx * 1.85, 1.25, zb - 0.4)], 0.022, BRASS, segments=6)
+        # hand rail; pass E moved it 7 cm inboard so it clears the new frames (detail_cargo clamps it to them)
+        mb.tube([hp(CARGO_RAIL_R, sx * CARGO_RAIL_T, za + 0.4), hp(CARGO_RAIL_R, sx * CARGO_RAIL_T, zb - 0.4)], 0.022, BRASS, segments=6)
         col_box("Cargo", (x, FLOOR + 0.52, (za + zb) / 2), (0.62, 1.04, zb - za - 0.6))
         # a few crates on the racks
         for k, z in enumerate((za + 1.0, za + 2.3, zb - 1.3)):
@@ -999,12 +1917,14 @@ def build_cargo(parent):
         mb.box((sx * 0.7, FLOOR + 0.13, hz), (0.08, 0.02, 1.5), HAZ)
     mb.tube([(-0.2, FLOOR + 0.13, hz + 0.5), (-0.2, FLOOR + 0.22, hz + 0.55), (0.2, FLOOR + 0.22, hz + 0.55), (0.2, FLOOR + 0.13, hz + 0.5)], 0.018, BRASS, segments=6)
     col_box("Cargo", (0, FLOOR + 0.06, hz), (1.5, 0.12, 1.5))
-    # winch on the ceiling
-    mb.cylinder((-0.4, 2.05, hz - 1.2), (0.4, 2.05, hz - 1.2), 0.16, OCHRE, segments=14)
-    mb.cylinder((0.0, 1.9, hz - 1.2), (0.0, 1.5, hz - 1.2), 0.012, IRON, segments=5, caps=False)
-    mb.box((0.0, 1.45, hz - 1.2), (0.1, 0.12, 0.06), IRON, bevel=0.01)
+    # winch on the ceiling (pass E: moved over the hatch; at hz - 1.2 its drum swallowed the aft lamp)
+    wz = CARGO_WINCH_Z
+    mb.cylinder((-0.4, 2.05, wz), (0.4, 2.05, wz), 0.16, OCHRE, segments=14)
+    mb.cylinder((0.0, 1.9, wz), (0.0, 1.5, wz), 0.012, IRON, segments=5, caps=False)
+    mb.box((0.0, 1.45, wz), (0.1, 0.12, 0.06), IRON, bevel=0.01)
     for z in (za + 1.4, zb - 1.4):
         cage_lamp_ceiling(mb, (0.0, 2.18, z))
+    detail_cargo(mb)
     obj = mb.build()
     obj.parent = parent
     return obj
@@ -1015,8 +1935,9 @@ def build_engine(parent):
     za, zb = ZONES["Engine"]
     inner_hull(mb, za, zb)
     floor_strip(mb, za, zb)
-    ribs(mb, za, zb)
-    bulkhead(mb, B4, opening=(1.2, 2.2, 0.35), x_center=0.0)
+    # the engine door's leaf closes against the cargo-side coaming: a deeper lip, nothing on that face to foul it
+    bulkhead(mb, B4, opening=(1.2, 2.2, 0.35), x_center=0.0,
+             fit={1: dict(lip=0.062, band=0.1), -1: dict(dogs=("L0.6", "L1.5", "R0.6", "R1.5"))})
     bulkhead(mb, B5)
     # engine: base, crankcase, cylinders, heads, flywheel, exhaust
     ez = -8.6
@@ -1047,6 +1968,7 @@ def build_engine(parent):
     mb.cylinder((0.5, 1.88, -7.6), (0.5, 1.8, -7.6), 0.075, RUB, segments=8)
     emergency_light(mb, (-0.9, 1.9, -6.7), (0, -1, 0))
     cage_lamp_ceiling(mb, (0.0, 2.05, -7.4))
+    detail_engine(mb)
     obj = mb.build()
     obj.parent = parent
     return obj

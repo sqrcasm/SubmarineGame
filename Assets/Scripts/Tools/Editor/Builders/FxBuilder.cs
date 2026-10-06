@@ -14,7 +14,7 @@ namespace SubGame.EditorTools
         public const string Folder = "Assets/Art/FX";
         public const string MatFolder = "Assets/Art/Materials/FX";
 
-        public static Mesh HeadCone, SpotCone, GodRayCone, Leviathan, BioCard;
+        public static Mesh HeadCone, SpotCone, GodRayCone, FloodCone, WindowDisc, Leviathan, BioCard;
         public static Material Water, GodRay, Beam, Sonar, Bio, Waterline, Silhouette;
 
         public static void Build()
@@ -24,6 +24,8 @@ namespace SubGame.EditorTools
             HeadCone = SaveMesh(Cone("SM_FX_HeadCone", 0.16f, 5.5f, 16f, 20, 6), "SM_FX_HeadCone");
             SpotCone = SaveMesh(Cone("SM_FX_SpotCone", 0.12f, 3.2f, 22f, 16, 6), "SM_FX_SpotCone");
             GodRayCone = SaveMesh(Cone("SM_FX_GodRay", 2.5f, 8f, 70f, 12, 4), "SM_FX_GodRay");
+            FloodCone = SaveMesh(Cone("SM_FX_FloodCone", 0.25f, 7.5f, 15f, 20, 6), "SM_FX_FloodCone");
+            WindowDisc = SaveMesh(Disc("SM_FX_WindowDisc", 0.5f, 24), "SM_FX_WindowDisc");
             Leviathan = SaveMesh(BuildLeviathan(), "SM_FX_Leviathan");
             BioCard = SaveMesh(BuildBioCard(), "SM_FX_BioCard");
 
@@ -156,6 +158,41 @@ namespace SubGame.EditorTools
             var mesh = new Mesh { name = name };
             mesh.SetVertices(verts);
             mesh.SetNormals(normals);
+            mesh.SetUVs(0, uvs);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// <summary>Single-sided disc in the XY plane facing -Z (out of a wall piece), UVs 0..1 across it.</summary>
+        public static Mesh Disc(string name, float radius, int segments)
+        {
+            var verts = new List<Vector3> { Vector3.zero };
+            var uvs = new List<Vector2> { new Vector2(0.5f, 0.5f) };
+            var normals = new List<Vector3> { Vector3.back };
+            var tangents = new List<Vector4> { new Vector4(1f, 0f, 0f, -1f) };
+            var tris = new List<int>();
+            for (int i = 0; i < segments; i++)
+            {
+                float a = i / (float)segments * Mathf.PI * 2f;
+                var d = new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                verts.Add(new Vector3(d.x, d.y, 0f) * radius);
+                uvs.Add(new Vector2(0.5f + d.x * 0.5f, 0.5f + d.y * 0.5f));   // a viewer outside (looking +Z) has +X on the right
+                normals.Add(Vector3.back);
+                tangents.Add(new Vector4(1f, 0f, 0f, -1f));
+            }
+
+            for (int i = 0; i < segments; i++)
+            {
+                // Clockwise as seen from -Z (Unity's front face).
+                int a = 1 + i, b = 1 + (i + 1) % segments;
+                tris.Add(0); tris.Add(b); tris.Add(a);
+            }
+
+            var mesh = new Mesh { name = name };
+            mesh.SetVertices(verts);
+            mesh.SetNormals(normals);
+            mesh.SetTangents(tangents);
             mesh.SetUVs(0, uvs);
             mesh.SetTriangles(tris, 0);
             mesh.RecalculateBounds();
