@@ -57,8 +57,8 @@ namespace SubGame
             yield return Face(diver, pump.transform.position + pump.transform.forward * 1.4f, pump.transform.position + Vector3.up * 1.2f);
             yield return Shot("02_Prompt_FuelPump");
 
-            GameUI.Instance.OpenTerminal(pump);
-            yield return new WaitForSeconds(0.6f);
+            pump.OpenFor(diver);
+            yield return new WaitForSeconds(0.9f);
             yield return Shot("03_Terminal_FuelPump");
             session.RequestBuyFuel(60f);
             yield return new WaitForSeconds(0.8f);
@@ -69,8 +69,8 @@ namespace SubGame
             {
                 StationTerminal t = FindTerminal(kind);
                 yield return Face(diver, t.transform.position + t.transform.forward * 1.5f, t.transform.position + Vector3.up * 1.2f);
-                GameUI.Instance.OpenTerminal(t);
-                yield return new WaitForSeconds(0.6f);
+                t.OpenFor(diver);
+                yield return new WaitForSeconds(0.9f);
                 yield return Shot("05_Terminal_" + kind);
                 CloseUi();
             }

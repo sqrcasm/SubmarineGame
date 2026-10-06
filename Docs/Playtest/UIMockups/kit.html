@@ -1,0 +1,51 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Diegetic UI kit</title><link rel="stylesheet" href="mockup.css">
+<style>
+  html, body { overflow: auto; }
+  .page { padding: calc(64 * var(--u)); display: flex; flex-direction: column; gap: calc(48 * var(--u)); }
+  .swatches { display: flex; flex-wrap: wrap; gap: calc(20 * var(--u)); }
+  .sw { display: flex; flex-direction: column; gap: calc(6 * var(--u)); }
+  .sw i { display: block; width: calc(112 * var(--u)); height: calc(72 * var(--u)); border: 1px solid rgba(217, 210, 193, 0.25); }
+  .row2 { display: flex; gap: calc(64 * var(--u)); align-items: flex-start; flex-wrap: wrap; }
+  .crt.kit { position: relative; left: 0; top: 0; --h: calc(140 * var(--u)); --w: calc(900 * var(--u)); }
+  .lamp.kit { position: relative; transform: none; }
+</style></head>
+<body>
+<div class="page">
+  <div class="title">HADAL SALVAGE &nbsp;/&nbsp; DIEGETIC UI KIT</div>
+  <div class="body" style="color: var(--dim);">Barlow Condensed marks what people made. VT323 marks what Company machines print. One reticle dot is the only always-on element.</div>
+  <div class="swatches">
+    <div class="sw"><i style="background: var(--abyss);"></i><span class="eyebrow" style="color: var(--bone);">ABYSS</span><span class="hint">#0B0F10</span></div>
+    <div class="sw"><i style="background: var(--iron);"></i><span class="eyebrow" style="color: var(--bone);">IRON</span><span class="hint">#1A1614</span></div>
+    <div class="sw"><i style="background: var(--bone);"></i><span class="eyebrow" style="color: var(--bone);">BONE</span><span class="hint">#D9D2C1</span></div>
+    <div class="sw"><i style="background: var(--phosphor);"></i><span class="eyebrow" style="color: var(--bone);">PHOSPHOR</span><span class="hint">#FFC07A</span></div>
+    <div class="sw"><i style="background: var(--caution);"></i><span class="eyebrow" style="color: var(--bone);">CAUTION</span><span class="hint">#E0A030</span></div>
+    <div class="sw"><i style="background: var(--danger);"></i><span class="eyebrow" style="color: var(--bone);">DANGER</span><span class="hint">#E5533D</span></div>
+    <div class="sw"><i style="background: var(--ok);"></i><span class="eyebrow" style="color: var(--bone);">OK</span><span class="hint">#7FA88A</span></div>
+    <div class="sw"><i style="background: var(--dim);"></i><span class="eyebrow" style="color: var(--bone);">DIM</span><span class="hint">#8A8272</span></div>
+    <div class="sw"><i style="background: var(--paper);"></i><span class="eyebrow" style="color: var(--bone);">PAPER</span><span class="hint">#DCD5C3</span></div>
+    <div class="sw"><i style="background: var(--ink);"></i><span class="eyebrow" style="color: var(--bone);">INK</span><span class="hint">#2A2724</span></div>
+    <div class="sw"><i style="background: var(--rust);"></i><span class="eyebrow" style="color: var(--bone);">RUST</span><span class="hint">#8E2A1C</span></div>
+    <div class="sw"><i style="background: var(--verdigris);"></i><span class="eyebrow" style="color: var(--bone);">VERDIGRIS</span><span class="hint">#3E5554</span></div>
+    <div class="sw"><i style="background: var(--teal);"></i><span class="eyebrow" style="color: var(--bone);">TEAL</span><span class="hint">#45D6C8 (water only)</span></div>
+    <div class="sw"><i style="background: var(--brass);"></i><span class="eyebrow" style="color: var(--bone);">BRASS</span><span class="hint">#9C7A3C</span></div>
+  </div>
+  <div class="row2">
+    <span class="tag"><span class="keycap">E</span>USE FUEL PUMP</span>
+    <span class="tag"><span class="keycap">A</span>PULL LEVER</span>
+    <span class="tag"><span class="keycap">LMB</span>TAKE SCRAP</span>
+  </div>
+  <div class="row2">
+    <div style="display: flex; flex-direction: column; width: calc(520 * var(--u)); background: var(--iron); padding: calc(16 * var(--u));">
+      <div class="item">RESUME</div><div class="item focus">SETTINGS</div>
+    </div>
+    <div class="crt kit"><div class="rows">
+      <div class="row">  2  ADD  050 L .............. 062.40</div>
+      <div class="row inv">&gt; 3  ADD  100 L .............. 124.80</div>
+    </div></div>
+    <div class="lamp kit lit" style="color: var(--caution);"><div class="lens tri" style="background: var(--caution);"></div><div class="label">CLAMPED</div></div>
+    <div class="lamp kit lit" style="color: var(--danger);"><div class="lens" style="background: var(--danger);"></div><div class="label">HULL</div></div>
+    <div class="lamp kit lit" style="color: var(--ok);"><div class="lens circ" style="background: var(--ok);"></div><div class="label">CLEAR</div></div>
+  </div>
+</div>
+</body></html>

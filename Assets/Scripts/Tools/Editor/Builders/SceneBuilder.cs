@@ -456,16 +456,23 @@ namespace SubGame.EditorTools
             Notice(services, "Rates", new Vector3(-11.995f, 1.3f, 4.35f), 90f);
             Notice(services, "Chalkboard", new Vector3(-9.6f, 1.15f, 15.995f), 180f);
 
+            // Each service point has a Company terminal kiosk (CRT + receipt printer, playtest pass C) on free floor
+            // beside it, facing the same way; the supply locker is the kiosk itself.
             Terminal(services, Props + "SM_Prop_FuelPump.fbx", new Vector3(-4.75f, 0f, -4.2f), -90f, TerminalKind.FuelPump, "Fuel Pump No. 2",
-                "Diesel-electric blend, metered by the litre. Payment up front.", "Use the fuel pump", new Color(1f, 0.6f, 0.25f), new Vector3(0f, 1.0f, 0.1f));
+                "Diesel-electric blend, metered by the litre. Payment up front.", "Use the fuel pump", new Color(1f, 0.6f, 0.25f), new Vector3(0f, 1.0f, 0.1f),
+                new Vector3(-4.75f, 0f, -3.1f), 2);
             Terminal(services, Props + "SM_Prop_SalvageCounter.fbx", new Vector3(-9.6f, 0f, 6f), 90f, TerminalKind.Salvage, "Salvage Exchange",
-                "Old Marta weighs everything twice and pays once. Brass, copper and curiosities.", "Sell salvage", new Color(1f, 0.75f, 0.4f), new Vector3(0f, 1.2f, 0.2f));
+                "Old Marta weighs everything twice and pays once. Brass, copper and curiosities.", "Sell salvage", new Color(1f, 0.75f, 0.4f), new Vector3(0f, 1.2f, 0.2f),
+                new Vector3(-9.6f, 0f, 8.1f), 5);
             Terminal(services, Props + "SM_Prop_Terminal.fbx", new Vector3(-10.8f, 0f, -1.5f), 90f, TerminalKind.Supplies, "Supply Locker",
-                "Requisitions terminal. Stores are loaded aboard before launch.", "Order supplies", new Color(0.35f, 1f, 0.8f), new Vector3(0f, 1.3f, 0.1f));
+                "Requisitions terminal. Stores are loaded aboard before launch.", "Order supplies", new Color(0.35f, 1f, 0.8f), new Vector3(0f, 1.3f, 0.1f),
+                null, 7);
             Terminal(services, Props + "SM_Prop_UpgradeBench.fbx", new Vector3(-11.3f, 0f, -9.5f), 90f, TerminalKind.Workshop, "Workshop",
-                "Refits, patches and questionable modifications. The submarine must be in the cradle.", "Use the workshop", new Color(1f, 0.7f, 0.35f), new Vector3(0f, 1.0f, 0.2f));
+                "Refits, patches and questionable modifications. The submarine must be in the cradle.", "Use the workshop", new Color(1f, 0.7f, 0.35f), new Vector3(0f, 1.0f, 0.2f),
+                new Vector3(-11.3f, 0f, -11.2f), 9);
             Terminal(services, Props + "SM_Prop_ExpeditionBoard.fbx", new Vector3(-6.5f, 0f, 15.6f), 180f, TerminalKind.ExpeditionBoard, "Expedition Board",
-                "Charts of the shelf and the trench. Pick a ruin, mind the depth, plot the course.", "Study the expedition board", new Color(1f, 0.85f, 0.6f), new Vector3(0f, 1.1f, 0.75f));
+                "Charts of the shelf and the trench. Pick a ruin, mind the depth, plot the course.", "Study the expedition board", new Color(1f, 0.85f, 0.6f), new Vector3(0f, 1.1f, 0.75f),
+                new Vector3(-4.8f, 0f, 15.1f), 11);
         }
 
         private static GameObject Notice(Transform parent, string key, Vector3 pos, float yaw)
@@ -497,7 +504,8 @@ namespace SubGame.EditorTools
             BuildUtil.Set(visual, "arm", arm);
         }
 
-        private static void Terminal(Transform parent, string asset, Vector3 pos, float yaw, TerminalKind kind, string title, string flavor, string prompt, Color lampColor, Vector3 triggerCenter)
+        private static void Terminal(Transform parent, string asset, Vector3 pos, float yaw, TerminalKind kind, string title, string flavor, string prompt, Color lampColor, Vector3 triggerCenter,
+            Vector3? kioskPosition, int terminalNumber)
         {
             GameObject go = Place(asset, parent, pos, yaw, PropFlags);
             if (go == null) return;
@@ -514,6 +522,42 @@ namespace SubGame.EditorTools
             Light lamp = PointLight(go.transform, "StatusLamp", go.transform.TransformPoint(triggerCenter + new Vector3(0f, 0.9f, 0.4f)), lampColor, 3.5f, 3f, LightmapBakeType.Realtime);
             var terminal = go.AddComponent<StationTerminal>();
             terminal.Configure(kind, title, "HADAL REST STATION", flavor, prompt, lamp);
+
+            // The Company terminal: CRT (render texture behind the CrtScreen shader) and the receipt printer.
+            GameObject kiosk = go;
+            if (kioskPosition.HasValue)
+            {
+                kiosk = Place(Props + "SM_Prop_Terminal.fbx", go.transform, kioskPosition.Value, yaw, PropFlags, name: "Kiosk_" + kind);
+                if (kiosk == null) return;
+                EnsureCollider(kiosk);
+                var kioskTrigger = new GameObject("Interact") { layer = GameLayers.Interactable };
+                kioskTrigger.transform.SetParent(kiosk.transform, false);
+                kioskTrigger.transform.localPosition = new Vector3(0f, 1.3f, 0.1f);
+                var kioskBox = kioskTrigger.AddComponent<BoxCollider>();
+                kioskBox.isTrigger = true;
+                kioskBox.size = new Vector3(1.1f, 1.2f, 1.0f);
+            }
+
+            Transform screen = BuildUtil.FindDeep(kiosk.transform, "Screen");
+            Transform slot = BuildUtil.FindDeep(kiosk.transform, "PrinterSlot");
+            if (screen == null || screen.GetComponent<Renderer>() == null)
+            {
+                Debug.LogWarning("[AGENT] kiosk without a Screen: " + kind);
+                return;
+            }
+
+            Renderer screenRenderer = screen.GetComponent<Renderer>();
+            screenRenderer.sharedMaterial = AssetDatabase.LoadAssetAtPath<Material>(UiAssetBuilder.CrtMaterialPath);
+            screenRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            GameObjectUtility.SetStaticEditorFlags(screen.gameObject, 0);
+            var crt = screen.gameObject.AddComponent<CrtDisplay>();
+            crt.Configure(screenRenderer, new Vector2Int(1024, 860));
+            var pick = screen.gameObject.AddComponent<MeshCollider>();
+            pick.sharedMesh = screen.GetComponent<MeshFilter>().sharedMesh;
+            screen.gameObject.layer = 2;   // Ignore Raycast: the terminal picks rows with Collider.Raycast only
+            ReceiptPrinter printer = kiosk.AddComponent<ReceiptPrinter>();
+            printer.Configure(slot != null ? slot : screen);
+            terminal.SetHardware(crt, printer, terminalNumber);
         }
 
         // ------------------------------------------------------------------ clutter / storytelling

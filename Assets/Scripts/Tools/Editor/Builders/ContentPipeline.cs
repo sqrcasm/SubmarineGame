@@ -18,6 +18,8 @@ namespace SubGame.EditorTools
             DataAssetBuilder.Build();
             DiverImportSetup.Setup();
             AnimatorBuilder.Build();
+            FontBuilder.Build();
+            UiAssetBuilder.Build();
             LookBuilder.Build();
             FxBuilder.Build();
             MixerBuilder.Build();

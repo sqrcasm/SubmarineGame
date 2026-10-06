@@ -35,10 +35,13 @@ namespace SubGame
         private float nextClampNag;
         private bool lowFuelAcknowledged;
 
-        /// <summary>0..1 progress of the held release-clamps control (for the dashboard ring).</summary>
+        /// <summary>0..1 progress of the held release-clamps control (drawn on the dash CRT).</summary>
         public float ReleaseProgress => releaseHoldTime > 0f ? Mathf.Clamp01(releaseHold / releaseHoldTime) : 0f;
+        /// <summary>0..1 progress of the held tow-beacon control (three times the release hold).</summary>
+        public float TowProgress => releaseHoldTime > 0f ? Mathf.Clamp01(releaseHold / (releaseHoldTime * 3f)) : 0f;
 
-        /// <summary>Raised on the pilot's machine when they try to drive while clamped (dashboard lamp, buzzer).</summary>
+        /// <summary>Raised on the pilot's machine when the helm refuses or warns (the dash CRT shows it, the buzzer
+        /// sounds). Only when nothing listens, or the Assist HUD is on, does it also go to the subtitle line.</summary>
         public static event System.Action<string> HelmWarning;
 
         public SubmarineInterior Interior => interior;
@@ -176,7 +179,7 @@ namespace SubGame
             if (vessel.CanCallTow)
             {
                 if (Time.time >= nextClampNag)
-                    Warn("Tank dry. Hold C to fire the tow beacon (the station charges for the haul).");
+                    Warn($"Tank dry. Hold {ReleaseGlyph(controls)} to fire the tow beacon.");
                 if (controls.ReleaseClampsHeld)
                 {
                     releaseHold += Time.deltaTime;
@@ -216,7 +219,7 @@ namespace SubGame
                     {
                         // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
                         lowFuelAcknowledged = true;
-                        Warn($"Fuel {vessel.Fuel:0} L, round trip about {vessel.RoundTripFuel:0} L. Hold C again to launch anyway.");
+                        Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch anyway.");
                     }
                     else
                     {
@@ -236,8 +239,15 @@ namespace SubGame
             if (tryingToDrive && Time.time >= nextClampNag)
             {
                 vessel.CanUndock(out string reason);
-                Warn(reason ?? "CLAMPED. Hold C (or pull the red lever on your left) to release.");
+                Warn(reason ?? $"Clamped. Hold {ReleaseGlyph(controls)} to release (or pull the red lever).");
             }
+        }
+
+        /// <summary>The release-clamps control on the device in use ("C", "LB"): warnings print on the dash CRT, 26 columns
+        /// by two rows, so they stay short.</summary>
+        private static string ReleaseGlyph(DiverInput controls)
+        {
+            return DeviceGlyphs.For(controls != null && controls.Actions != null ? controls.Actions.FindAction("Submarine/ReleaseClamps") : null);
         }
 
         private void Warn(string message)
@@ -245,7 +255,7 @@ namespace SubGame
             nextClampNag = Time.time + clampedNagInterval;
             AudioDirector.PlayUI(SfxId.UiDeny);
             HelmWarning?.Invoke(message);
-            Toast.Show(message, 3.5f);
+            if (HelmWarning == null || GameSettings.AssistHud) Toast.Show(message, 3.5f);
         }
 
         [Rpc(SendTo.Server, Delivery = RpcDelivery.Unreliable)]

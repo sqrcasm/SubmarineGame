@@ -100,6 +100,42 @@ namespace SubGame.EditorTools
             }
         }
 
+        /// <summary>World-space vertices and UVs of the meshes whose path contains the filter, with each object's axes and
+        /// lossy scale: tells which way a screen's U runs for a viewer.</summary>
+        public static string UvProbe(string filter)
+        {
+            var sb = new StringBuilder();
+            var scene = UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene();
+            foreach (GameObject root in scene.GetRootGameObjects())
+            {
+                foreach (MeshFilter mf in root.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    if (!Path(mf.transform).Contains(filter) || mf.sharedMesh == null) continue;
+                    Transform t = mf.transform;
+                    Mesh m = mf.sharedMesh;
+                    sb.AppendLine($"{Path(t)} scale={t.lossyScale:F2} right={t.right:F2} up={t.up:F2} fwd={t.forward:F2} readable={m.isReadable}");
+                    if (m.vertexCount > 8) continue;
+                    Vector3[] v = m.vertices;
+                    Vector2[] uv = m.uv;
+                    Vector3[] n = m.normals;
+                    for (int i = 0; i < v.Length; i++)
+                        sb.AppendLine($"   v{i} world={t.TransformPoint(v[i]):F3} uv={(i < uv.Length ? uv[i] : Vector2.zero):F2} n={(i < n.Length ? t.TransformDirection(n[i]) : Vector3.zero):F2}");
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        /// <summary>A material's shader, enabled keywords and a few key properties (by asset name in Assets/Art/Materials).</summary>
+        public static string MatInfo(string name)
+        {
+            Material m = ArtImportPostprocessor.LoadLibraryMaterial(name);
+            if (m == null) return "no material " + name;
+            string kws = string.Join(",", m.enabledKeywords.Select(k => k.name));
+            return $"{m.name} shader={m.shader.name} keywords=[{kws}] shaderKeywords=[{string.Join(",", m.shaderKeywords)}] " +
+                   $"isEmission={m.IsKeywordEnabled("_EMISSION")} emission={m.GetColor("_EmissionColor")} emap={m.GetTexture("_EmissionMap")} gi={m.globalIlluminationFlags}";
+        }
+
         /// <summary>Lists the open scene's hierarchy down to a depth, with child counts and components.</summary>
         public static string Hierarchy(int depth, string filter)
         {

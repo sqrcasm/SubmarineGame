@@ -4,9 +4,9 @@ using UnityEngine;
 namespace SubGame
 {
     /// <summary>
-    /// Cockpit gauges (depth, fuel, hull, speed) with needle lag and a little mechanical tremble, plus the sonar
-    /// screen placeholder: a ping every few seconds that flashes the CRT and plays the ping.
-    /// Skips all work while the interior is culled.
+    /// Cockpit gauges (depth, fuel, hull, speed) with needle lag and a little mechanical tremble, and the sonar's ping
+    /// every few seconds while it transmits (audible aboard). The scope itself is drawn on the dash CRT by
+    /// <see cref="HelmDisplay"/>, timed by <see cref="PingPhase"/>. Skips the gauges while the interior is culled.
     /// </summary>
     public class SubInstruments : MonoBehaviour
     {
@@ -23,8 +23,6 @@ namespace SubGame
             [NonSerialized] public float velocity;
         }
 
-        private static readonly int ParamsId = Shader.PropertyToID("_Params");
-
         [SerializeField] private Gauge depth = new Gauge();
         [SerializeField] private Gauge fuel = new Gauge();
         [SerializeField] private Gauge hull = new Gauge();
@@ -33,24 +31,27 @@ namespace SubGame
         [SerializeField] private float needleSmoothTime = 0.35f;
         [SerializeField] private float tremble = 0.006f;
 
-        [Header("Sonar (placeholder)")]
+        [Header("Sonar")]
+        [Tooltip("The dash CRT: the ping plays from it.")]
         [SerializeField] private Renderer sonarScreen;
-        [SerializeField] private float sonarSweepSpeed = 0.31f;
-        [SerializeField] private float sonarRings = 4f;
-        [SerializeField] private float sonarIntensity = 1.6f;
         [SerializeField] private float pingInterval = 3.2f;
 
         private SubmarineVessel vessel;
         private InteriorCulling culling;
-        private MaterialPropertyBlock block;
         private float pingTimer;
         private float sincePing = 10f;
+
+        /// <summary>True while the sonar transmits (switched on, powered, out of the cradle).</summary>
+        public bool SonarActive { get; private set; }
+        /// <summary>0 at a ping, rising to 1 just before the next: one sweep of the scope per ping.</summary>
+        public float PingPhase => pingInterval > 0f ? Mathf.Clamp01(1f - pingTimer / pingInterval) : 0f;
+        public float SincePing => sincePing;
+        public float PingInterval => pingInterval;
 
         private void Awake()
         {
             vessel = GetComponentInParent<SubmarineVessel>();
             culling = GetComponentInParent<InteriorCulling>();
-            block = new MaterialPropertyBlock();
             Init(depth);
             Init(fuel);
             Init(hull);
@@ -70,7 +71,8 @@ namespace SubGame
 
             // Sonar keeps pinging (it is audible) even when nobody looks at the screen.
             sincePing += dt;
-            bool sonarActive = vessel.SonarOn && vessel.HasPower && !vessel.IsDocked;
+            bool sonarActive = vessel.SonarOn && vessel.HasPower && !vessel.IsDocked && !vessel.IsLaunching;
+            SonarActive = sonarActive;
             if (sonarActive)
             {
                 pingTimer -= dt;
@@ -91,16 +93,6 @@ namespace SubGame
             Drive(fuel, power ? vessel.Fuel01 : 0f, t, 1.7f, dt);
             Drive(hull, vessel.Hull01, t, 3.1f, dt);
             Drive(speed, Mathf.Clamp01(Mathf.Abs(vessel.ForwardSpeed) / Mathf.Max(1f, vessel.Stats.maxSpeed * 1.25f)), t, 4.3f, dt);
-
-            if (sonarScreen != null)
-            {
-                // SG_SonarScreen: x sweep speed, y rings, z intensity, w ping flash.
-                float flash = sonarActive ? Mathf.Exp(-sincePing * 2.2f) * 0.5f : 0f;
-                float intensity = power ? (sonarActive ? sonarIntensity : sonarIntensity * 0.25f) : 0f;
-                sonarScreen.GetPropertyBlock(block);
-                block.SetVector(ParamsId, new Vector4(sonarActive ? sonarSweepSpeed : 0f, sonarRings, intensity, flash));
-                sonarScreen.SetPropertyBlock(block);
-            }
         }
 
         private void Drive(Gauge g, float target01, float time, float seed, float dt)

@@ -61,7 +61,7 @@ namespace SubGame
         private void Fade(AudioSource src, float target)
         {
             if (src == null || src.clip == null) return;
-            src.volume = Mathf.MoveTowards(src.volume, target, fadeSpeed * Time.deltaTime);
+            src.volume = Mathf.MoveTowards(src.volume, target * GameSettings.AmbienceVolume, fadeSpeed * Time.deltaTime);
             if (src.volume > 0.001f && !src.isPlaying && src.isActiveAndEnabled) src.Play();
             else if (src.volume <= 0.001f && src.isPlaying) src.Pause();
         }
