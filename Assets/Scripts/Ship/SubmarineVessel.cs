@@ -67,6 +67,8 @@ namespace SubGame
         private Vector3 lastPosition;
         private Vector3 smoothedVelocity;
         private PilotSeat pilotSeat;
+        private bool breached;
+        private bool peerArmed;
 
         /// <summary>Raised on every peer when the hull takes a hit (intensity 0..1, world point).</summary>
         public event Action<float, Vector3> Impacted;
@@ -236,6 +238,11 @@ namespace SubGame
         private void TowRpc()
         {
             if (!CanCallTow) return;
+            ServerTow();
+        }
+
+        private void ServerTow()
+        {
             DockingPort port = DockingPort.FindNearest(transform.position, float.MaxValue);
             if (port == null) return;
             GameSession session = GameSession.Instance;
@@ -246,6 +253,66 @@ namespace SubGame
             motor.Body.rotation = transform.rotation;
             ServerBeginDocking(port);
             TowedRpc(fee);
+        }
+
+        // ------------------------------------------------------------------ hull breach (PT-017)
+
+        /// <summary>True from the moment the hull gives way until the tow has the sub back in the cradle.</summary>
+        public bool Breached => breached;
+
+        public void DebugBreach()
+        {
+            if (!IsServer) return;
+            GameSession session = GameSession.Instance;
+            if (session != null && session.State != null) session.State.subHull = 0f;
+            hull.Value = 0f;
+            ServerCheckBreach();
+        }
+
+        /// <summary>At 0 % hull at sea the boat floods: alarms, the hold's salvage is lost, and the station tows what is
+        /// left back for the fee, hull patched to 10 % for the workshop. (Before, 0 % did nothing: PT-017, CR-18.)</summary>
+        private void ServerCheckBreach()
+        {
+            if (breached || docked.Value || docking || launching.Value || hull.Value > 0.001f) return;
+            breached = true;
+            BreachRpc();
+            StartCoroutine(ServerBreachTow());
+        }
+
+        private System.Collections.IEnumerator ServerBreachTow()
+        {
+            yield return new WaitForSeconds(4f);
+            GameSession session = GameSession.Instance;
+            int lost = 0;
+            if (session != null && session.State != null)
+            {
+                lost = session.State.cargoHold.Count;
+                session.State.cargoHold.Clear();
+                session.State.subHull = Mathf.Max(session.State.subHull, stats.maxHull * 0.1f);
+                hull.Value = session.State.subHull;
+            }
+
+            ServerTow();
+            BreachTowedRpc(lost);
+            breached = false;
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void BreachRpc()
+        {
+            AudioDirector.PlayOneShot(SfxId.Alarm, transform.position, 1f, transform);
+            AudioDirector.PlayOneShot(SfxId.MetalGroan, transform.position, 1f, transform);
+            if (IsLocalAboard())
+            {
+                CameraRig.Shake(1f);
+                Toast.Show("HULL BREACHED. Blowing ballast. The station is sending the tow.", 5f);
+            }
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void BreachTowedRpc(int lost)
+        {
+            if (IsLocalAboard() && lost > 0) Toast.Show(lost == 1 ? "The flooded hold lost 1 piece of salvage." : $"The flooded hold lost {lost} pieces of salvage.", 6f);
         }
 
         [Rpc(SendTo.Everyone)]
@@ -330,13 +397,15 @@ namespace SubGame
         /// <summary>Raised on the server when the sub is clear of the moon pool and under pilot control.</summary>
         public event Action LaunchCompleted;
 
-        private bool CanRecover(DockingPort port)
+        private bool CanRecover(DockingPort port) => CanRecover(port, motor.Body.linearVelocity);
+
+        private bool CanRecover(DockingPort port, Vector3 velocity)
         {
             Vector3 d = transform.position - port.DockedPosition;
             float below = -d.y;
             if (below < recoveryMinDepth || below > recoveryMaxDepth) return false;
             if (new Vector2(d.x, d.z).magnitude > recoveryRadius) return false;
-            if (motor.Body.linearVelocity.magnitude > recoverySpeed) return false;
+            if (velocity.magnitude > recoverySpeed) return false;
             Vector3 a = transform.forward;
             Vector3 b = port.DockedRotation * Vector3.forward;
             a.y = 0f;
@@ -351,9 +420,17 @@ namespace SubGame
             {
                 if (docked.Value || docking || launching.Value) return false;
                 DockingPort port = DockingPort.FindNearest(transform.position, recoveryMaxDepth + recoveryRadius);
-                return port != null && redockArmed && CanRecover(port);
+                // Clients (a co-op pilot) judge the window from the observed motion: their body is not simulated.
+                return port != null && RecoveryArmed && CanRecover(port, IsServer ? motor.Body.linearVelocity : smoothedVelocity);
             }
         }
+
+        /// <summary>The cradle takes the sub back only after it has been well away (PT-015: every peer knows, so the
+        /// helm cue and the guide lamps work for a co-op pilot too).</summary>
+        public bool RecoveryArmed => IsServer ? redockArmed : peerArmed;
+        public float RecoveryRadius => recoveryRadius;
+        public float RecoveryMinDepth => recoveryMinDepth;
+        public float RecoveryMaxDepth => recoveryMaxDepth;
 
         private void ServerBeginDocking(DockingPort port)
         {
@@ -465,6 +542,12 @@ namespace SubGame
                 lastPosition = transform.position;
             }
 
+            if (IsSpawned)
+            {
+                if (docked.Value || launching.Value) peerArmed = false;
+                else if (!peerArmed && DockingPort.FindNearest(transform.position, recoveryArmDistance) == null) peerArmed = true;
+            }
+
             if (!IsSpawned || !IsServer) return;
             GameSession s = GameSession.Instance;
             if (s != null && s.State != null)
@@ -513,11 +596,22 @@ namespace SubGame
             if (damage > 0f && session != null && session.State != null)
             {
                 session.State.subHull = Mathf.Max(0f, session.State.subHull - damage);
+                // CR-22: a Hull Patch Kit in the stores goes on as soon as the hull falls below 30 % at sea.
+                float before = session.State.subHull;
+                if (PatchKit.Apply(session.State, stats.maxHull) > before) PatchedRpc();
                 hull.Value = session.State.subHull;
+                ServerCheckBreach();
             }
 
             float intensity = Mathf.Clamp01((speed - safe * 0.4f) / (safe * 2.5f));
             ImpactRpc(intensity, contact.point, damage > 0f);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void PatchedRpc()
+        {
+            AudioDirector.PlayOneShot(SfxId.Repair, transform.position, 0.8f, transform);
+            if (IsLocalAboard()) Toast.Show("Patch kit used: hull +25 %.", 4f);
         }
 
         [Rpc(SendTo.Everyone)]

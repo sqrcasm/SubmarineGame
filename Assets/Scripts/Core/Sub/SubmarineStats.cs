@@ -54,6 +54,10 @@ namespace SubGame.Core
 
         private static readonly SubStat[] AllStats = (SubStat[])Enum.GetValues(typeof(SubStat));
 
+        /// <summary>Fuel efficiency and damage resistance are fractions: no upgrade combination or tuning may exceed this,
+        /// so fuel and damage are never free (CR-25: the stats capped at 0.8, the damage model at 0.9).</summary>
+        public const float MaxFraction = 0.8f;
+
         public static SubmarineStats FromBase(SubmarineStatsDefinition definition)
         {
             var stats = new SubmarineStats();
@@ -68,8 +72,8 @@ namespace SubGame.Core
             var stats = FromBase(definition);
             if (definition == null || state == null || config == null) return stats;
 
-            var flat = new float[AllStats.Length];
-            var percent = new float[AllStats.Length];
+            Span<float> flat = stackalloc float[AllStats.Length];      // no garbage per recompute (CR-25)
+            Span<float> percent = stackalloc float[AllStats.Length];
             for (int u = 0; u < config.Upgrades.Count; u++)
             {
                 UpgradeDefinition upgrade = config.Upgrades[u];
@@ -90,7 +94,7 @@ namespace SubGame.Core
                 float baseValue = definition.GetBase(stat);
                 float value = (baseValue + flat[i]) * (1f + percent[i]);
                 // Efficiency and resistance are fractions; cap them so no upgrade combination makes fuel or damage free.
-                if (stat == SubStat.FuelEfficiency || stat == SubStat.DamageResistance) value = Math.Min(value, 0.8f);
+                if (stat == SubStat.FuelEfficiency || stat == SubStat.DamageResistance) value = Math.Min(value, MaxFraction);
                 stats.Set(stat, value);
             }
 

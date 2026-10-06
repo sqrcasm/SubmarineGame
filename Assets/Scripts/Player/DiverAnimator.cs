@@ -46,6 +46,7 @@ namespace SubGame
         private static readonly int InteractHeavyId = Animator.StringToHash("InteractHeavy");
         private static readonly int PickUpId = Animator.StringToHash("PickUp");
         private static readonly int FlinchId = Animator.StringToHash("Flinch");
+        private static readonly int BreathPhaseId = Animator.StringToHash("BreathPhase");
         private static readonly int EmptyStateId = Animator.StringToHash("Empty");
         private static readonly int TurnLeftStateId = Animator.StringToHash("TurnLeft");
         private static readonly int TurnRightStateId = Animator.StringToHash("TurnRight");
@@ -149,6 +150,9 @@ namespace SubGame
         /// <summary>Review tooling (PlaytestBot "diver"): render the owner's full body as other players see it.</summary>
         public void DebugThirdPerson(bool on) => SetOwnerView(IsOwner && !on);
 
+        /// <summary>True while the body renders shadow-only (the owner's first-person view).</summary>
+        public bool OwnerView => ownerView;
+
         /// <summary>Local trigger plus replication to everyone else. Call on the owner.</summary>
         public void PlayAction(DiverAction action)
         {
@@ -243,7 +247,9 @@ namespace SubGame
             animator.SetBool(DeadId, dead);
             if (dead && !wasDead) animator.SetTrigger(DieId);
             wasDead = dead;
-            animator.SetBool(CarryingId, false);   // no held-item system yet: the carry pose stays unused
+            // Carried scrap shows in the hands (CarryVisual, AN-007): the upper body takes the Carry pose.
+            if (carry == null) carry = GetComponent<CarryVisual>();
+            animator.SetBool(CarryingId, carry != null && carry.Carrying && !seated && !swimming && !dead);
 
             UpdateBodyYaw(v, seated || swimming || dead, dt);
 
@@ -261,6 +267,60 @@ namespace SubGame
 
             UpdateActionLayer(dt);
             UpdateGait(grounded && !swimming && !seated && !dead, speed);
+            UpdateBreath(owner, speed, dead, dt);
+            UpdateLean(body, grounded && !swimming && !seated && !dead, dt);
+        }
+
+        /// <summary>Inertia lean (AN weight): the torso pitches into a push-off and settles back against a stop, from the
+        /// change in forward speed (body frame), smoothed so steady walking reads upright.</summary>
+        private void UpdateLean(Vector2 bodyVelocity, bool onFoot, float dt)
+        {
+            float forward = bodyVelocity.y;
+            float accel = dt > 0f ? (forward - lastForward) / dt : 0f;
+            lastForward = forward;
+            float target = onFoot ? Mathf.Clamp(accel / 3.6f, -1f, 1f) : 0f;   // full lean at the walk's 3.6 m/s2 push-off
+            lean = Mathf.Lerp(lean, target, 1f - Mathf.Exp(-dt / 0.12f));
+        }
+
+        /// <summary>The lean is a rotation of the chest after the animator and its IK, so it cannot move the planted feet
+        /// (as additive spine muscles did: the humanoid solve shifts the hips to keep the centre of mass).</summary>
+        private void LateUpdate()
+        {
+            if (animator == null || Mathf.Abs(lean) < 0.002f) return;
+            if (leanChest == null)
+            {
+                leanChest = animator.GetBoneTransform(HumanBodyBones.Chest);
+                leanUpper = animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            }
+
+            Vector3 axis = animator.transform.right;
+            float degrees = lean > 0f ? lean * 6f : lean * 4f;
+            if (leanChest != null) leanChest.rotation = Quaternion.AngleAxis(degrees * (leanUpper != null ? 0.6f : 1f), axis) * leanChest.rotation;
+            if (leanUpper != null) leanUpper.rotation = Quaternion.AngleAxis(degrees * 0.4f, axis) * leanUpper.rotation;
+        }
+
+        /// <summary>The additive breathing layer: the owner follows the helmet audio's breaths (BreathingAudio); other
+        /// divers breathe on their own clock, faster and deeper after they have been moving fast.</summary>
+        private void UpdateBreath(bool owner, float speed, bool dead, float dt)
+        {
+            if (breathLayer < 0) breathLayer = animator.GetLayerIndex("Breath");
+            if (breathLayer < 0) return;
+            float phase, depth;
+            if (owner && BreathingAudio.Active)
+            {
+                phase = BreathingAudio.Phase;
+                depth = BreathingAudio.Depth;
+            }
+            else
+            {
+                breathEffort = Mathf.MoveTowards(breathEffort, speed > walkForward * 1.4f ? 1f : 0f, dt / (speed > walkForward * 1.4f ? 6f : 25f));
+                breathClock += dt * Mathf.Lerp(14f, 26f, breathEffort) / 60f;
+                phase = Mathf.Repeat(breathClock, 1f);
+                depth = 0.6f + 0.4f * breathEffort;
+            }
+
+            animator.SetFloat(BreathPhaseId, phase);
+            animator.SetLayerWeight(breathLayer, dead ? 0f : depth);
         }
 
         /// <summary>Natural speed on the blend ring in this direction, through the measured clip speeds: forward (or
@@ -325,6 +385,14 @@ namespace SubGame
             animator.transform.localRotation = Quaternion.Euler(0f, bodyYaw, 0f);
         }
 
+        private int breathLayer = -1;
+        private float lean;
+        private float lastForward;
+        private Transform leanChest, leanUpper;
+        private CarryVisual carry;
+        private float breathClock;
+        private float breathEffort;
+
         private void UpdateActionLayer(float dt)
         {
             if (animator.layerCount < 2) return;
@@ -364,9 +432,19 @@ namespace SubGame
             Transform t = animator.GetBoneTransform(foot < 0 ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
             Vector3 at = t != null ? t.position : transform.position;
             float volume = Mathf.Lerp(0.45f, 1f, Mathf.InverseLerp(0.3f, trot, speed)) * (IsOwner ? 0.7f : 1f);
-            SfxId id = controller.CurrentInterior != null || transform.parent != null ? SfxId.FootstepMetal : SfxId.FootstepGrate;
+            SfxId id = controller.CurrentInterior != null || transform.parent != null ? SfxId.FootstepMetal : SurfaceAt(at);
             AudioDirector.PlayOneShot(id, at, volume, transform);
             if (IsOwner && CameraRig.Local != null) CameraRig.Local.Footfall(Mathf.InverseLerp(0.3f, trot, speed));
+        }
+
+        /// <summary>Station floors (AU-001): grating (the grate tiles, the gangway) rattles, deck plate thuds.</summary>
+        private static SfxId SurfaceAt(Vector3 foot)
+        {
+            if (!Physics.Raycast(foot + Vector3.up * 0.3f, Vector3.down, out RaycastHit hit, 0.8f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
+                return SfxId.FootstepMetal;
+            Transform t = hit.collider.transform;
+            bool grating = t.name.Contains("Grate") || t.name.Contains("Gangway") || (t.parent != null && t.parent.name.Contains("Gangway"));
+            return grating ? SfxId.FootstepGrate : SfxId.FootstepMetal;
         }
 
         private byte LocalFlags()

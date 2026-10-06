@@ -7,6 +7,9 @@ namespace SubGame
     /// <summary>
     /// Pooled one-shot playback (no per-play allocation) and the mixer snapshot state machine:
     /// Interior (aboard / station halls), Exterior (open air), Underwater (diver in the water, everything muffled).
+    /// Playtest AU-002: each space also has its own reverb, from a reverb zone that rides on the listener: a long
+    /// metallic hall in the station, a short boxy steel room aboard, a dark low-passed wash in the water. UI and the
+    /// ambience beds (which carry their own space) bypass it.
     /// </summary>
     [DefaultExecutionOrder(-150)]
     public class AudioDirector : MonoBehaviour
@@ -37,6 +40,9 @@ namespace SubGame
         private int cursor;
         private Space current = Space.Exterior;
         private bool hasSpace;
+        private enum Room { None, StationHall, SubInterior, Water }
+        private AudioReverbZone reverb;
+        private Room room = Room.None;
 
         public Space ListenerSpace => current;
         public AudioMixer Mixer => mixer;
@@ -69,6 +75,13 @@ namespace SubGame
                 src.rolloffMode = AudioRolloffMode.Logarithmic;
                 pool[i] = src;
             }
+
+            var zone = new GameObject("ListenerReverb");
+            zone.transform.SetParent(transform, false);
+            reverb = zone.AddComponent<AudioReverbZone>();
+            reverb.minDistance = 500f;   // it follows the listener, so the listener is always well inside it
+            reverb.maxDistance = 520f;
+            reverb.reverbPreset = AudioReverbPreset.Off;
         }
 
         private void OnDestroy()
@@ -107,6 +120,7 @@ namespace SubGame
             src.minDistance = e.minDistance;
             src.maxDistance = e.maxDistance;
             src.outputAudioMixerGroup = ui && uiGroup != null ? uiGroup : e.group;
+            src.bypassReverbZones = ui;
             follow[voice] = followTarget;
             followOffset[voice] = followTarget != null ? followTarget.InverseTransformPoint(position) : Vector3.zero;
             src.Play();
@@ -149,6 +163,54 @@ namespace SubGame
                 AudioMixerSnapshot snap = space == Space.Interior ? interiorSnapshot : space == Space.Underwater ? underwaterSnapshot : exteriorSnapshot;
                 if (snap != null) snap.TransitionTo(snapshotBlend);
             }
+
+            UpdateReverb(space);
+        }
+
+        private void UpdateReverb(Space space)
+        {
+            DiverController local = DiverController.Local;
+            if (reverb == null || local == null) return;
+            reverb.transform.position = local.CameraTransform.position;
+            Room want = space == Space.Underwater ? Room.Water
+                : local.CurrentInterior != null ? Room.SubInterior
+                : space == Space.Interior ? Room.StationHall
+                : Room.None;
+            if (want == room) return;
+            room = want;
+            switch (room)
+            {
+                case Room.StationHall:
+                    // A 20 x 36 x 8 m steel hall: about 3.4 s, bright early reflections, the highs dying first.
+                    SetUser(-1000, -300, 3.4f, 0.6f, -900, 0.025f, -500, 0.035f, 85f, 100f);
+                    break;
+                case Room.SubInterior:
+                    // A steel tube a few metres long: short and boxy, with a ring to it.
+                    SetUser(-1100, -200, 0.85f, 0.75f, -300, 0.004f, -200, 0.008f, 70f, 90f);
+                    break;
+                case Room.Water:
+                    reverb.reverbPreset = AudioReverbPreset.Underwater;
+                    break;
+                default:
+                    reverb.reverbPreset = AudioReverbPreset.Off;
+                    break;
+            }
+        }
+
+        private void SetUser(int roomLevel, int roomHF, float decay, float decayHFRatio, int reflections, float reflectionsDelay, int reverbLevel,
+            float reverbDelay, float diffusion, float density)
+        {
+            reverb.reverbPreset = AudioReverbPreset.User;
+            reverb.room = roomLevel;
+            reverb.roomHF = roomHF;
+            reverb.decayTime = decay;
+            reverb.decayHFRatio = decayHFRatio;
+            reverb.reflections = reflections;
+            reverb.reflectionsDelay = reflectionsDelay;
+            reverb.reverb = reverbLevel;
+            reverb.reverbDelay = reverbDelay;
+            reverb.diffusion = diffusion;
+            reverb.density = density;
         }
 
         private static Space EvaluateSpace()

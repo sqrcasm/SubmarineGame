@@ -22,6 +22,7 @@ namespace SubGame.EditorTools
             public Vector2Int Value;
             public int Price;
             public float Kg;
+            public bool NotStocked;
         }
 
         public static readonly (string id, string mesh)[] ScrapMeshes =
@@ -42,10 +43,11 @@ namespace SubGame.EditorTools
             new ItemSpec { Id = "scrap_pressure_gauge", Name = "Pressure Gauge", Desc = "Pegged past the red. Somebody went too deep.", Category = ItemCategory.Scrap, Value = new Vector2Int(45, 80), Kg = 2f },
             new ItemSpec { Id = "scrap_idol", Name = "Verdigris Idol", Desc = "Many-eyed and faintly warm. The buyers ask no questions.", Category = ItemCategory.Scrap, Value = new Vector2Int(150, 260), Kg = 5f },
             new ItemSpec { Id = "scrap_lantern", Name = "Storm Lantern", Desc = "Brass hurricane lamp, glass intact. A small mercy.", Category = ItemCategory.Scrap, Value = new Vector2Int(35, 60), Kg = 2f },
-            new ItemSpec { Id = "supply_patch_kit", Name = "Hull Patch Kit", Desc = "Rivets, sealant and a prayer. Stowed aboard for emergencies.", Category = ItemCategory.Supply, Price = 80, Kg = 8f },
-            new ItemSpec { Id = "supply_flares", Name = "Flare Bundle", Desc = "Six magnesium flares. The dark is very large.", Category = ItemCategory.Supply, Price = 35, Kg = 2f },
-            new ItemSpec { Id = "supply_lamp_cells", Name = "Spare Lamp Cells", Desc = "Fresh accumulator cells for the hand lamps.", Category = ItemCategory.Supply, Price = 45, Kg = 3f },
-            new ItemSpec { Id = "supply_rations", Name = "Ration Crate", Desc = "Tinned fish, hard tack, chicory. Morale is a resource.", Category = ItemCategory.Supply, Price = 20, Kg = 10f },
+            new ItemSpec { Id = "supply_patch_kit", Name = "Hull Patch Kit", Desc = "Rivets, sealant and a prayer. The crew patches the worst leak when the hull drops below a third (+25 %).", Category = ItemCategory.Supply, Price = 80, Kg = 8f },
+            // Not stocked (CR-22): nothing in the game uses them yet, so the locker doesn't sell them. The assets stay.
+            new ItemSpec { Id = "supply_flares", Name = "Flare Bundle", Desc = "Six magnesium flares. The dark is very large.", Category = ItemCategory.Supply, Price = 35, Kg = 2f, NotStocked = true },
+            new ItemSpec { Id = "supply_lamp_cells", Name = "Spare Lamp Cells", Desc = "Fresh accumulator cells for the hand lamps.", Category = ItemCategory.Supply, Price = 45, Kg = 3f, NotStocked = true },
+            new ItemSpec { Id = "supply_rations", Name = "Ration Crate", Desc = "Tinned fish, hard tack, chicory. Morale is a resource.", Category = ItemCategory.Supply, Price = 20, Kg = 10f, NotStocked = true },
         };
 
         public static GameConfig Build()
@@ -67,7 +69,7 @@ namespace SubGame.EditorTools
                 item.EditorSetup(spec.Id, spec.Name, spec.Desc, spec.Category, spec.Value, spec.Price, spec.Kg);
                 EditorUtility.SetDirty(item);
                 allItems.Add(item);
-                if (spec.Category == ItemCategory.Supply) stock.Add(item);
+                if (spec.Category == ItemCategory.Supply && !spec.NotStocked) stock.Add(item);
             }
 
             var upgrades = new List<UpgradeDefinition>

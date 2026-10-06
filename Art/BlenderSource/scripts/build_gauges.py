@@ -6,8 +6,9 @@ in numpy.
 The scales follow SubInstruments: value 0 at 7:30 sweeping clockwise to value 1 at 4:30 (-135 to +135 degrees from
 12 o'clock, as seen by the pilot). build_submarine.py maps each gauge face onto its cell.
 
-Run: blender -b --factory-startup -P build_gauges.py
-Output: Assets/Art/Textures/Props/T_Gauge_Dials_BC.png
+Run: blender -b --factory-startup -P build_gauges.py [-- scale]
+Output: Assets/Art/Textures/Props/T_Gauge_Dials_BC.png; with "scale", the salvage exchange's weighing dial (pass D3) on its
+own 512 px texture instead: Assets/Art/Textures/Props/T_Gauge_Scale_BC.png.
 """
 import math
 import os
@@ -60,8 +61,9 @@ def angle_of(value):
 
 
 def cell_center_world(i):
-    """Center of cell i in the text camera's world space (x right, y up; the image covers x [-1, 1], y [-0.5, 0.5])."""
-    return -1.0 + WORLD_CELL * (i % COLS + 0.5), 0.5 - WORLD_CELL * (i // COLS + 0.5)
+    """Center of cell i in the text camera's world space (x right, y up; the image covers x [-1, 1] and y [-h, h] with
+    h = H / W, so [-0.5, 0.5] for the 4 x 2 atlas)."""
+    return -1.0 + WORLD_CELL * (i % COLS + 0.5), H / W - WORLD_CELL * (i // COLS + 0.5)
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -200,8 +202,25 @@ def draw_dial(i, lettering, bc):
     bc[cell] = col
 
 
+SCALE_DIAL = ("Scale", "KILOGRAMS", "SALVAGE EXCHANGE", [(0.0, "0"), (0.2, "10"), (0.4, "20"), (0.6, "30"), (0.8, "40"), (1.0, "50")], 0.04, [(0.9, 1.0)])
+
+
 def main():
+    global DIALS, COLS, ROWS, W, H, WORLD_CELL
     os.makedirs(blib.PREVIEW_DIR, exist_ok=True)
+    if "scale" in (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []):
+        DIALS = [SCALE_DIAL]
+        COLS, ROWS = 1, 1
+        W, H = CELL, CELL
+        WORLD_CELL = 2.0
+        lettering = render_lettering()
+        bc = np.zeros((H, W, 3), np.float32)
+        draw_dial(0, lettering, bc)
+        path = os.path.join(TEX_DIR, "T_Gauge_Scale_BC.png")
+        texlib.save_png(path, bc)
+        texlib.save_png(os.path.join(blib.PREVIEW_DIR, "gauge_scale_preview.png"), bc)
+        print("GAUGES", path)
+        return
     lettering = render_lettering()
     bc = np.zeros((H, W, 3), np.float32)
     for i in range(len(DIALS)):

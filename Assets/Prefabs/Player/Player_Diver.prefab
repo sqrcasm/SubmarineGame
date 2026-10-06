@@ -336,8 +336,11 @@ GameObject:
   - component: {fileID: 7250072839627598973}
   - component: {fileID: 4772594182968866736}
   - component: {fileID: 7750893103886657335}
+  - component: {fileID: 4056509747206999913}
   - component: {fileID: 5392007780727298465}
+  - component: {fileID: 8491779192424682382}
   - component: {fileID: 7844415123929022549}
+  - component: {fileID: 3420128970447431629}
   m_Layer: 6
   m_Name: Player_Diver
   m_TagString: Untagged
@@ -374,7 +377,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 2972520029
+  GlobalObjectIdHash: 32159476
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -496,8 +499,8 @@ MonoBehaviour:
   sprintSpeed: 2
   backwardFactor: 0.86
   strafeFactor: 0.42
-  acceleration: 4.5
-  deceleration: 6
+  acceleration: 3.6
+  deceleration: 5
   airControl: 0.25
   jumpHeight: 0.6
   gravity: -20
@@ -529,6 +532,18 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SubGame.PlayerInventory
   ShowTopMostFoldoutHeaderGroup: 1
   dropDistance: 0.8
+--- !u!114 &4056509747206999913
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8961233676145467989}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 51c89d02d3459e94aba6cf35a61a81fd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SubGame.CarryVisual
 --- !u!114 &5392007780727298465
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -557,6 +572,25 @@ MonoBehaviour:
   blendDamp: 0.1
   turnThreshold: 65
   catchUpHalfLife: 0.12
+--- !u!114 &8491779192424682382
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8961233676145467989}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: ab8f1452ef7e78d4885e252331dff593, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SubGame.BreathingAudio
+  calm: {fileID: 8300000, guid: 3c76c7bc9af5533498d40865da09d584, type: 3}
+  exert: {fileID: 8300000, guid: 6ca4ed766d38a57409cb7131b0941b24, type: 3}
+  fear: {fileID: 8300000, guid: 22245c29d8f188a46964a831dbb330b4, type: 3}
+  output: {fileID: 0}
+  calmVolume: 0.2
+  exertVolume: 0.31
+  fearVolume: 0.52
 --- !u!114 &7844415123929022549
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -571,6 +605,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SubGame.DiverInteractor
   reach: 2.3
   seatedReach: 1.9
+--- !u!114 &3420128970447431629
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8961233676145467989}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d24db31d56f784241bca0059e75c4c47, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SubGame.DiverBeltLamp
+  lampModel: {fileID: 919132149155446097, guid: 632fc03c44f15b34d8d5907e19d68184, type: 3}
 --- !u!1001 &1511704702967559203
 PrefabInstance:
   m_ObjectHideFlags: 0

@@ -65,6 +65,7 @@ namespace SubGame
         private bool reachRight;
         private float reachTime = -10f;
         private int gripLayerL = -1, gripLayerR = -1;
+        private CarryVisual carry;
 
         public bool FeetEnabled { get; set; } = true;
         private bool calibrated;
@@ -420,12 +421,16 @@ namespace SubGame
             float dt = Time.deltaTime;
             bool helm = c != null && seated && helmLeft != null && helmRight != null;
             float reachW = ReachWeight();
-            float wl = helm ? 1f : !reachRight ? reachW : 0f;
-            float wr = helm ? 1f : reachRight ? reachW : 0f;
+            // Carrying (AN-007): both hands on the sides of the carried piece, unless a reach takes one of them.
+            if (carry == null && c != null) carry = c.GetComponent<CarryVisual>();
+            bool holding = !helm && carry != null && carry.Carrying;
+            float hold = holding ? 0.9f : 0f;
+            float wl = helm ? 1f : !reachRight && reachW > 0f ? reachW : hold;
+            float wr = helm ? 1f : reachRight && reachW > 0f ? reachW : hold;
             handWeightL = Mathf.MoveTowards(handWeightL, wl, dt / 0.25f);
             handWeightR = Mathf.MoveTowards(handWeightR, wr, dt / 0.25f);
-            Vector3 lp = helm ? helmLeft.TransformPoint(helmLeftLocal) : reachPoint;
-            Vector3 rp = helm ? helmRight.TransformPoint(helmRightLocal) : reachPoint;
+            Vector3 lp = helm ? helmLeft.TransformPoint(helmLeftLocal) : !reachRight && reachW > 0f ? reachPoint : holding ? carry.LeftGrip : reachPoint;
+            Vector3 rp = helm ? helmRight.TransformPoint(helmRightLocal) : reachRight && reachW > 0f ? reachPoint : holding ? carry.RightGrip : reachPoint;
             // The hand goal is the wrist: put the inside of the closing fist on the knob instead (B2 loop 8: the
             // wrist sat on the knob and the open palm hovered past it), and close the fingers as the hand arrives.
             SetHand(AvatarIKGoal.LeftHand, handWeightL, lp - GripOffset(true));

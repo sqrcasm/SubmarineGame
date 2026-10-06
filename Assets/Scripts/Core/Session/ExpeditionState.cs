@@ -48,6 +48,9 @@ namespace SubGame.Core
         public bool expeditionStarted;
         public float subFuel;
         public float subHull;
+        /// <summary>Fuel paid for but not yet charged, in money units (-0.5..0.5): the pump rounds each sale to whole
+        /// money and carries the rest, so four 25 L fills cost what one 100 L fill does (CR-24).</summary>
+        public float fuelCostCarry;
         public List<UpgradeLevel> upgrades = new List<UpgradeLevel>();
         public List<ItemStack> shipStores = new List<ItemStack>();
         public List<ScrapRecord> cargoHold = new List<ScrapRecord>();
@@ -99,6 +102,21 @@ namespace SubGame.Core
             }
 
             return 0;
+        }
+
+        /// <summary>Takes one of the item from the ship's stores; false when there is none.</summary>
+        public bool TryUseStore(string itemId)
+        {
+            for (int i = 0; i < shipStores.Count; i++)
+            {
+                if (shipStores[i].id != itemId || shipStores[i].count <= 0) continue;
+                int left = shipStores[i].count - 1;
+                if (left > 0) shipStores[i] = new ItemStack { id = itemId, count = left };
+                else shipStores.RemoveAt(i);
+                return true;
+            }
+
+            return false;
         }
 
         public void AddStores(string itemId, int count)

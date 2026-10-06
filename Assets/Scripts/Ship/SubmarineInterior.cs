@@ -47,6 +47,9 @@ namespace SubGame
 
         private Transform proxyRoot;
         private readonly List<KeyValuePair<Collider, Collider>> mirrors = new List<KeyValuePair<Collider, Collider>>();
+        // The pose last written to each mirror (sub-local), so static ones aren't re-posed every frame (CR-26).
+        private readonly List<Vector3> mirrorPos = new List<Vector3>();
+        private readonly List<Quaternion> mirrorRot = new List<Quaternion>();
         private readonly Dictionary<Collider, ProxyLink> proxyLinks = new Dictionary<Collider, ProxyLink>();
         private readonly Dictionary<Object, CharacterController> proxies = new Dictionary<Object, CharacterController>();
 
@@ -204,12 +207,28 @@ namespace SubGame
 
         private void LateUpdate()
         {
+            while (mirrorPos.Count < mirrors.Count)
+            {
+                mirrorPos.Add(new Vector3(float.NaN, 0f, 0f));
+                mirrorRot.Add(Quaternion.identity);
+            }
+
             for (int i = 0; i < mirrors.Count; i++)
             {
                 Collider src = mirrors[i].Key;
                 Collider dst = mirrors[i].Value;
                 if (src == null || dst == null) continue;
-                ApplyLocalPose(src.transform, dst.transform);
+                // Only moving parts (doors, levers) change relative to the sub; moving a collider costs a physics update,
+                // so the others are left alone (CR-26: every mirror was re-posed every frame).
+                Vector3 p = transform.InverseTransformPoint(src.transform.position);
+                Quaternion r = Quaternion.Inverse(transform.rotation) * src.transform.rotation;
+                if ((p - mirrorPos[i]).sqrMagnitude > 1e-10f || Quaternion.Angle(r, mirrorRot[i]) > 0.01f || float.IsNaN(mirrorPos[i].x))
+                {
+                    ApplyLocalPose(src.transform, dst.transform);
+                    mirrorPos[i] = p;
+                    mirrorRot[i] = r;
+                }
+
                 bool active = src.gameObject.activeInHierarchy;
                 if (dst.enabled != active) dst.enabled = active;
             }

@@ -33,9 +33,6 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 3ed79f99f0d2c904292b7647c659a265, type: 2}
   storeStock:
   - {fileID: 11400000, guid: c8b237c840e49894da69c3dcf498093e, type: 2}
-  - {fileID: 11400000, guid: e21d8cda3d6fb174eb2fdc17af8a2338, type: 2}
-  - {fileID: 11400000, guid: 5da6e8608447bce4da49107f57b8f514, type: 2}
-  - {fileID: 11400000, guid: 3ed79f99f0d2c904292b7647c659a265, type: 2}
   upgrades:
   - {fileID: 11400000, guid: cc15318e0bd19c24ebcc09eebfd3c4ef, type: 2}
   - {fileID: 11400000, guid: a2904f609b3350443ad72a11b4aff0ed, type: 2}

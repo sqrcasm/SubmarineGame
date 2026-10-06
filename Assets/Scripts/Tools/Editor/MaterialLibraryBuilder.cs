@@ -196,6 +196,20 @@ namespace SubGame.EditorTools
             face.enableInstancing = true;
             EditorUtility.SetDirty(face);
 
+            // The salvage exchange's weighing dial (pass D3): same printed face, its own texture (KILOGRAMS 0-50).
+            Material scaleFace = GetOrCreate("M_Gauge_Scale", lit);
+            Texture2D scaleDial = LoadTex("Props/T_Gauge_Scale_BC");
+            scaleFace.SetTexture("_BaseMap", scaleDial);
+            scaleFace.SetColor("_BaseColor", new Color(0.8f, 0.78f, 0.75f));
+            scaleFace.SetFloat("_Smoothness", 0.55f);
+            scaleFace.SetFloat("_Metallic", 0f);
+            scaleFace.SetTexture("_EmissionMap", scaleDial);
+            scaleFace.SetColor("_EmissionColor", new Color(0.11f, 0.08f, 0.04f));
+            scaleFace.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
+            SetKeyword(scaleFace, "_EMISSION", true);
+            scaleFace.enableInstancing = true;
+            EditorUtility.SetDirty(scaleFace);
+
             // Annunciator lenses at the helm (build_annunciators.py atlas, playtest pass C). Dark tinted glass with an
             // opaque legend; the backlight is the emission map, coloured and switched per lamp by HelmDisplay.
             Material lamp = GetOrCreate("M_Helm_Annunciator", lit);

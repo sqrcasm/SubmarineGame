@@ -65,7 +65,8 @@ namespace SubGame.Core
 
         public float FuelPricePerLiter => config.FuelPricePerLiter * FuelCostMultiplier;
 
-        public int QuoteFuel(float liters) => Mathf.CeilToInt(Mathf.Max(0f, liters) * FuelPricePerLiter);
+        /// <summary>What the pump will charge for these litres now (whole money, after the carried remainder).</summary>
+        public int QuoteFuel(float liters) => Mathf.Max(0, Mathf.RoundToInt(Mathf.Max(0f, liters) * FuelPricePerLiter + state.fuelCostCarry));
 
         /// <summary>
         /// Buys up to <paramref name="liters"/>, limited by tank space and by what the crew can afford.
@@ -82,7 +83,11 @@ namespace SubGame.Core
             float bought = Mathf.Min(wanted, affordable);
             if (bought < 0.5f) return TransactionResult.Fail(TransactionStatus.InsufficientFunds, "Not enough money for fuel.");
 
-            int cost = Mathf.Min(state.money, QuoteFuel(bought));
+            // Round to whole money and carry the remainder to the next sale (CR-24: rounding each sale up made split
+            // fills dearer than one big one).
+            float exact = bought * FuelPricePerLiter + state.fuelCostCarry;
+            int cost = Mathf.Clamp(Mathf.RoundToInt(exact), 0, state.money);
+            state.fuelCostCarry = Mathf.Clamp(exact - cost, -0.5f, 0.5f);
             state.money -= cost;
             state.subFuel = Mathf.Min(capacity, state.subFuel + bought);
             return new TransactionResult(TransactionStatus.Ok, -cost, bought, $"Pumped {bought:0} L for {config.FormatMoney(cost)}.");

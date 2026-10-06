@@ -21,9 +21,20 @@ namespace SubGame
         private int activeSilhouette = -1;
         private Vector3 passStart, passEnd;
         private float passT;
+        private bool exposedNow;
 
         /// <summary>Current aggression (0 = calm). Exposed for future monster AI and for debug overlays.</summary>
         public static float Aggression { get; private set; }
+
+        /// <summary>When the last dread cue played or a silhouette began its pass (the diver's breathing reacts).</summary>
+        public static float LastCueTime { get; private set; } = -100f;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics()
+        {
+            Aggression = 0f;
+            LastCueTime = -100f;
+        }
 
         public void Configure(Transform[] newSilhouettes) => silhouettes = newSilhouettes;
 
@@ -48,6 +59,7 @@ namespace SubGame
                                   && SubmarineVessel.Main != null && !SubmarineVessel.Main.IsDocked;
             bool exposed = UnderwaterEnvironment.InteriorWeight < 0.5f || aboardUnderway;
             bool away = SubmarineVessel.Main != null && !SubmarineVessel.Main.IsDocked;
+            exposedNow = away || exposed;
             Aggression = (difficulty != null ? difficulty.MonsterAggression : 1f) * (0.5f + 0.25f * (map != null ? map.ThreatLevel : 1)) * (0.4f + depth01) * (away || exposed ? 1f : 0.15f);
 
             float dt = Time.deltaTime * Mathf.Max(0.05f, Aggression);
@@ -81,6 +93,7 @@ namespace SubGame
             float r = Random.value;
             SfxId id = r < 0.55f ? SfxId.DistantMoan : r < 0.85f ? SfxId.DistantKnock : SfxId.WhaleCall;
             AudioDirector.PlayOneShot(id, at, Mathf.Lerp(0.6f, 1f, Mathf.Clamp01(Aggression)));
+            if (exposedNow && id != SfxId.WhaleCall) LastCueTime = Time.time;
         }
 
         private void StartSilhouette()
@@ -88,6 +101,7 @@ namespace SubGame
             Camera cam = DiverController.Local != null ? DiverController.Local.PlayerCamera : Camera.main;
             if (cam == null) return;
             activeSilhouette = Random.Range(0, silhouettes.Length);
+            LastCueTime = Time.time;
             Transform s = silhouettes[activeSilhouette];
             if (s == null)
             {

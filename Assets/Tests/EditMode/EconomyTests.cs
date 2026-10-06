@@ -62,6 +62,30 @@ namespace SubGame.Tests
         }
 
         [Test]
+        public void BuyFuel_SplitFillsCostTheSameAsOne()
+        {
+            // CR-24: each sale used to round up on its own, so four small top-ups cost more than one fill.
+            int before = state.money;
+            for (int i = 0; i < 4; i++) Assert.IsTrue(economy.BuyFuel(0.75f).Success);
+            Assert.AreEqual(6, before - state.money, "3 L at 2 per litre");
+            Assert.AreEqual(economy.QuoteFuel(1f), 2, "the quote matches what the pump charges");
+        }
+
+        [Test]
+        public void PatchKit_UsedOnceBelowThreshold()
+        {
+            // CR-22: supplies used to do nothing once bought.
+            state.AddStores(PatchKit.ItemId, 1);
+            state.subHull = 100f * 0.5f;
+            Assert.AreEqual(50f, PatchKit.Apply(state, 100f), 1e-4f, "above the threshold the kit stays in the stores");
+            state.subHull = 20f;
+            Assert.AreEqual(45f, PatchKit.Apply(state, 100f), 1e-4f);
+            Assert.AreEqual(0, state.GetStoreCount(PatchKit.ItemId));
+            state.subHull = 10f;
+            Assert.AreEqual(10f, PatchKit.Apply(state, 100f), 1e-4f, "no kit left");
+        }
+
+        [Test]
         public void BuyFuel_FailsWhenBroke()
         {
             state.money = 0;

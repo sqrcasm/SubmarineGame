@@ -10,7 +10,7 @@ namespace SubGame.Core
     {
         [Header("Hull")]
         [SerializeField] private float maxHull = 100f;
-        [SerializeField, Range(0f, 0.9f)] private float damageResistance;
+        [SerializeField, Range(0f, SubmarineStats.MaxFraction)] private float damageResistance;
         [Tooltip("Impacts slower than this (m/s) do no damage.")]
         [SerializeField] private float safeImpactSpeed = 1.6f;
 

@@ -1,9 +1,13 @@
 """Seabed around Hadal Rest Station: a chunked silt terrain (100 m chunks, 4 m grid) that holds the station's legs on a
 shallow plateau at -24 m and falls away north toward the chapel ruin (-60 m at z 420) and west toward the foundry, with
-sand ripples, low ridges and scattered boulders. Plus five displaced rock meshes for scattering in Unity.
+sand ripples, low ridges and scattered boulders. Plus rock meshes for scattering in Unity (pass D3): five rocks about
+2 m across and three boulders about 10 m across, built at true size so the scanned texture keeps its scale. Each is
+noise-displaced, cut by fracture planes, banded with strata, with marine growth on the faces that look up, and has
+three LODs (children named *_LOD0..2, which Unity turns into an LODGroup).
 
-Run: blender -b --factory-startup -P build_seabed.py
-Outputs: Assets/Art/Environment/SM_Env_Seabed.fbx (one object per chunk), SM_Env_Rock_0..4.fbx, Art/BlenderSource/Seabed.blend
+Run: blender -b --factory-startup -P build_seabed.py [-- rocks]   ("rocks" rebuilds only the rocks)
+Outputs: Assets/Art/Environment/SM_Env_Seabed.fbx (one object per chunk), SM_Env_Rock_0..4.fbx, SM_Env_RockBig_0..2.fbx,
+Art/BlenderSource/Seabed.blend
 """
 import math
 import os
@@ -12,7 +16,7 @@ import sys
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Vector, noise
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import blib  # noqa: E402
@@ -29,7 +33,8 @@ FX0, FX1, FZ0, FZ1 = X0 - 400.0, X1 + 800.0, Z0 - 200.0, Z1 + 1400.0
 FAR_CHUNK = 200.0
 FAR_STEP = 20.0   # divides FAR_CHUNK: no gaps between far chunks
 FOUNDRY, CATHEDRAL = (-520.0, 780.0), (900.0, 1850.0)
-SILT, ROCK = "M_Env_Silt", "M_Env_Rock"
+SILT, ROCK, GROWTH = "M_Env_Silt", "M_Env_Rock", "M_Env_RockGrowth"
+ROCK_LODS = (1.0, 0.3, 0.1)       # triangle ratio per LOD
 
 # Noise fields sampled bilinearly (periodic, so no seams anywhere).
 _N = 512
@@ -162,38 +167,115 @@ def build_far_chunk(cx, cz):
     return obj
 
 
-def build_rock(index):
+def rock_points(index, radius):
+    """Unity-space vertices and triangles of rock `index` (radius in metres): lumpy noise, 4-7 fracture planes that cut
+    flat faces, strata banding along a tilted bedding axis, and a flattened base that sits in the silt (pivot at the
+    base centre)."""
     rnd = random.Random(100 + index)
-    mb = MB(f"SM_Env_Rock_{index}")
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3, radius=1.0)
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=5, radius=1.0)
     ico = bpy.context.active_object
     pts = [v.co.copy() for v in ico.data.vertices]
     tris = [tuple(p.vertices) for p in ico.data.polygons]
     bpy.data.objects.remove(ico, do_unlink=True)
-    stretch = Vector((rnd.uniform(0.9, 1.6), rnd.uniform(0.55, 0.9), rnd.uniform(0.8, 1.3)))
-    seed = rnd.uniform(0, 100)
-    unity_pts = []
+    stretch = Vector((rnd.uniform(0.9, 1.5), rnd.uniform(0.55, 1.1), rnd.uniform(0.75, 1.25)))
+    off = Vector((rnd.uniform(0, 50), rnd.uniform(0, 50), rnd.uniform(0, 50)))
+    planes = []
+    for _ in range(rnd.choice((2, 4, 6, 8))):           # rounded river stones to blocky talus
+        n = Vector((rnd.uniform(-1, 1), rnd.uniform(-0.4, 1.0), rnd.uniform(-1, 1))).normalized()
+        planes.append((n, rnd.uniform(0.66, 0.86)))
+    bedding = Vector((rnd.uniform(-0.35, 0.35), 1.0, rnd.uniform(-0.35, 0.35))).normalized()
+    out = []
     for p in pts:
         n = p.normalized()
-        bump = 0.22 * math.sin(n.x * 3.1 + seed) * math.cos(n.z * 2.7 + seed * 0.5) + 0.12 * math.sin(n.y * 7.3 + seed * 1.7)
-        q = n * (1.0 + bump)
+        d = 1.0 + 0.22 * noise.fractal(n * 1.1 + off, 1.0, 2.0, 4) + 0.05 * noise.noise(n * 5.0 + off)
+        q = n * d
+        for pn, dist in planes:
+            over = q.dot(pn) - dist
+            if over > 0:
+                q -= pn * (over * 0.93)                     # pulled almost flat onto the fracture
+        band = q.dot(bedding)
+        q += n * (0.018 * math.sin(band * 26.0 + off.x) + 0.008 * math.sin(band * 61.0 + off.y))
         q = Vector((q.x * stretch.x, q.z * stretch.y, q.y * stretch.z))   # Blender (x, y, z) -> Unity-ish ordering
         if q.y < -0.25:
             q.y = -0.25 + (q.y + 0.25) * 0.15                                 # flat-ish base that sits in the silt
-        unity_pts.append((q.x, q.y + 0.25, q.z))
+        out.append(((q.x) * radius, (q.y + 0.25) * radius, q.z * radius))
+    return out, tris, off
+
+
+def build_rock(name, index, radius):
+    """Rock root (empty at the base centre) with LOD0..2 children. Faces looking up get the growth material."""
+    pts, tris, off = rock_points(index, radius)
+    mb = MB(name + "_LOD0")
+    centre = Vector((0, 0.4 * radius, 0))
+    P = [Vector(p) for p in pts]
+    face_n = []
+    vert_n = [Vector((0, 0, 0)) for _ in P]
     for t in tris:
-        tri = [unity_pts[i] for i in t]
-        a, b, c = (Vector(p) for p in tri)
+        a, b, c = (P[i] for i in t)
         normal = (b - a).cross(c - a)
-        center = (a + b + c) / 3.0
-        if normal.dot(center - Vector((0, 0.4, 0))) < 0:
+        if normal.dot((a + b + c) / 3.0 - centre) < 0:
             normal = -normal
-        mb.poly(tri, ROCK, normal_u=tuple(normal.normalized()))
-    return mb.build(smooth_angle=55.0)
+        face_n.append(normal)
+        for i in t:
+            vert_n[i] += normal
+    # Growth weight per vertex: faces that look up, broken into patches by low-frequency noise; a triangle grows only
+    # when all three corners do, so the patches have clean (if angular) edges instead of speckle.
+    grow_v = [vn.normalized().y + 0.45 * noise.fractal(p * (0.8 / radius) + off, 1.0, 2.0, 2) > 0.78 for vn, p in zip(vert_n, P)]
+    for t, normal in zip(tris, face_n):
+        grow = all(grow_v[i] for i in t)
+        mb.poly([tuple(P[i]) for i in t], GROWTH if grow else ROCK, normal_u=tuple(normal.normalized()))
+    root = blib.empty(name)
+    lod0 = mb.build(smooth_angle=48.0, parent=root)
+    lods = [lod0]
+    for i, ratio in enumerate(ROCK_LODS[1:], start=1):
+        o = lod0.copy()
+        o.data = lod0.data.copy()
+        o.name = f"{name}_LOD{i}"
+        o.data.name = o.name
+        bpy.context.scene.collection.objects.link(o)
+        for mod in list(o.modifiers):
+            o.modifiers.remove(mod)
+        dec = o.modifiers.new("Decimate", "DECIMATE")
+        dec.ratio = ratio
+        dec.use_collapse_triangulate = True
+        wn = o.modifiers.new("WeightedNormal", "WEIGHTED_NORMAL")
+        wn.keep_sharp = True
+        wn.weight = 50
+        o.parent = root
+        lods.append(o)
+    return root, lods
+
+
+def build_rocks(preview=False):
+    built = []
+    for i in range(5):
+        root, lods = build_rock(f"SM_Env_Rock_{i}", i, 1.0)
+        blib.export_fbx(os.path.join(OUT, f"SM_Env_Rock_{i}.fbx"), [root])
+        print(f"ROCK {root.name} tris={[blib.tri_count([o]) for o in lods]}")
+        built.append(lods)
+    for i in range(3):
+        root, lods = build_rock(f"SM_Env_RockBig_{i}", 10 + i, 5.0)
+        blib.export_fbx(os.path.join(OUT, f"SM_Env_RockBig_{i}.fbx"), [root])
+        print(f"ROCK {root.name} tris={[blib.tri_count([o]) for o in lods]}")
+        built.append(lods)
+    if preview:
+        # One still per rock and LOD (LOD0 and LOD2) with everything else hidden.
+        meshes = [o for lods in built for o in lods]
+        for lods in built:
+            for o in (lods[0], lods[2]):
+                for m in meshes:
+                    m.hide_render = m is not o
+                blib.render_preview(os.path.join(blib.PREVIEW_DIR, f"rock_{o.name}.png"), [o], size=(480, 360), view=(1.0, 0.55, 1.1), lens=50, margin=1.05)
+        for m in meshes:
+            m.hide_render = False
 
 
 def main():
     blib.reset_scene()
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "rocks" in args:
+        build_rocks(preview="preview" in args)
+        return
     root = blib.empty("SM_Env_Seabed")
     chunks = []
     cz = Z0
@@ -221,12 +303,7 @@ def main():
     print(f"SEABED chunks={len(chunks)} (far {len(far)}) tris={blib.tri_count(chunks)} height@station={height(0, 0):.2f} @chapel={height(30, 420):.2f} "
           f"@foundry={height(*FOUNDRY):.2f} @cathedral={height(*CATHEDRAL):.2f}")
     blib.export_fbx(os.path.join(OUT, "SM_Env_Seabed.fbx"), [root])
-    rocks = []
-    for i in range(5):
-        r = build_rock(i)
-        blib.export_fbx(os.path.join(OUT, f"SM_Env_Rock_{i}.fbx"), [r])
-        rocks.append(r)
-        print(f"ROCK {r.name} tris={blib.tri_count([r])}")
+    build_rocks()
     blib.save_blend("Seabed")
 
 

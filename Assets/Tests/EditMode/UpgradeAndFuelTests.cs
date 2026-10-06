@@ -139,6 +139,22 @@ namespace SubGame.Tests
             var storage = new MemorySaveStorage();
             storage.Write(SaveSystem.DefaultSlot, "{ not json");
             Assert.IsFalse(new SaveSystem(storage).TryLoad(out _));
+            Assert.AreEqual(LoadResult.Corrupt, new SaveSystem(storage).Load(out _));
+        }
+
+        [Test]
+        public void UnreadableSave_IsSetAsideNotOverwritten()
+        {
+            // CR-16: a save from a newer build used to be replaced by a fresh expedition on the first write.
+            var storage = new MemorySaveStorage();
+            storage.Write(SaveSystem.DefaultSlot, "{\"version\": 999, \"money\": 12345}");
+            var saves = new SaveSystem(storage);
+            Assert.AreEqual(LoadResult.NewerVersion, saves.Load(out ExpeditionState state));
+            Assert.IsNull(state);
+            string backup = saves.SetAside();
+            Assert.IsFalse(storage.Exists(SaveSystem.DefaultSlot));
+            Assert.IsTrue(storage.Exists(backup));
+            StringAssert.Contains("12345", storage.Read(backup));
         }
 
         [Test]
