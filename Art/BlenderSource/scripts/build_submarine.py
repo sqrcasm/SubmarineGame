@@ -1089,7 +1089,7 @@ def wall_cabinet(mb, side, z0, z1, y0, y1, depth, mat, gap=0.012, bevel=0.008):
     return side * xf
 
 
-def breaker_board(mb, side, z0, z1, y0, y1, depth, rng, meter="Amperes", rows=3):
+def breaker_board(mb, side, z0, z1, y0, y1, depth, rng, meter="Amperes", rows=3, label=None):
     """Switchboard: green cabinet, black panel with rows of breakers (most on, a couple tripped red), label strips, a
     meter and a brass isolator handle, cable glands on top."""
     xf = wall_cabinet(mb, side, z0, z1, y0, y1, depth, GREEN)
@@ -1113,7 +1113,8 @@ def breaker_board(mb, side, z0, z1, y0, y1, depth, rng, meter="Amperes", rows=3)
     for k in (-1, 0, 1):
         g = m @ Vector((k * w * 0.25, h / 2, -depth / 2))
         mb.cylinder(tuple(g - Vector((0, 0.01, 0))), tuple(g + Vector((0, 0.03, 0))), 0.016, BRASS, segments=6)
-    parts.placard(mb, m @ trs((0, h / 2 - 0.035, 0.0)), min(0.2, w * 0.5), 0.04, CREAM, BLACK, rng, lines=1, screw_mat=BRASS)
+    parts.placard(mb, m @ trs((0, h / 2 - 0.035, 0.0)), min(0.2, w * 0.5), 0.04, CREAM, BLACK, rng, lines=1, screw_mat=BRASS,
+                  label=label)
     return xf, m
 
 
@@ -1132,7 +1133,7 @@ def phone_box(mb, side, z, y, rng):
     mb.cylinder(tuple(m @ Vector((-w / 2 + 0.004, 0.02, -d / 2))), tuple(m @ Vector((-w / 2 - 0.03, 0.02, -d / 2))), 0.009, BRASS, segments=6)
     mb.box((-w / 2 - 0.034, -0.015, -d / 2), (0.01, 0.08, 0.016), BLACK, m=m)
     mb.cylinder(tuple(m @ Vector((-w / 2 - 0.038, -0.05, -d / 2))), tuple(m @ Vector((-w / 2 - 0.068, -0.05, -d / 2))), 0.011, WOOD, segments=6)
-    parts.placard(mb, m @ trs((0, -0.07, 0.0)), 0.11, 0.05, CREAM, BLACK, rng, lines=2, screw_mat=BRASS)
+    parts.placard(mb, m @ trs((0, -0.07, 0.0)), 0.11, 0.05, CREAM, BLACK, rng, lines=2, screw_mat=BRASS, label="phone")
 
 
 def first_aid(mb, side, z, y):
@@ -1269,8 +1270,8 @@ def airlock_gear(mb, zf, rng):
         mb.box(((x0 + x1) / 2, FLOOR + 1.12 - i * 0.045, zf + d + 0.002), (0.3, 0.012, 0.01), BLACK)
     mb.box((x1 - 0.06, FLOOR + 0.75, zf + d + 0.008), (0.02, 0.16, 0.02), BRASS, bevel=0.004)
     m = parts.frame_matrix(((x0 + x1) / 2, FLOOR + 0.42, zf + d), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0))
-    parts.placard(mb, m, 0.22, 0.12, HAZ, BLACK, rng, lines=0)
-    parts.placard(mb, m @ trs((0, 0.16, 0)), 0.2, 0.07, CREAM, BLACK, rng, lines=2, screw_mat=BRASS)
+    parts.placard(mb, m, 0.22, 0.12, HAZ, BLACK, rng, lines=0, label="gear_hazard")
+    parts.placard(mb, m @ trs((0, 0.16, 0)), 0.2, 0.07, CREAM, BLACK, rng, lines=2, screw_mat=BRASS, label="gear")
     mb.box((-1.02, FLOOR + 1.85, zf + 0.012), (0.62, 0.09, 0.03), WOOD, bevel=0.005)
     for k, x in enumerate((-1.25, -1.02, -0.79)):
         mb.cylinder((x, FLOOR + 1.85, zf + 0.025), (x, FLOOR + 1.85, zf + 0.085), 0.008, BRASS, segments=6)
@@ -1378,9 +1379,11 @@ def detail_crew(mb):
     mb.cylinder((1.1, 1.355, 4.47), (1.1, 1.355, 6.33), 0.01, BRASS, segments=6)
     for k in range(5):
         mb.torus((1.1, 1.355, 4.7 + k * 0.17), (0, 0, 1), 0.013, 0.004, BRASS, seg_major=8, seg_minor=3)
-    parts.placard(mb, parts.frame_matrix((1.47, 0.72, 3.25), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0)), 0.16, 0.06, CREAM, BLACK, rng, 2, BRASS)
-    for z in (2.95, 3.6):
-        parts.placard(mb, parts.frame_matrix((-1.555, 0.72, z), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)), 0.16, 0.06, CREAM, BLACK, rng, 2, BRASS)
+    parts.placard(mb, parts.frame_matrix((1.47, 0.72, 3.25), (0.0, 0.0, 1.0), (0.0, 1.0, 0.0)), 0.16, 0.06, CREAM, BLACK, rng, 2, BRASS,
+                  label="locker_1")
+    for z, label in ((2.95, "locker_2"), (3.6, "locker_3")):
+        parts.placard(mb, parts.frame_matrix((-1.555, 0.72, z), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)), 0.16, 0.06, CREAM, BLACK, rng, 2, BRASS,
+                      label=label)
     floor_edges(mb, f0, f1)
 
 
@@ -1420,12 +1423,13 @@ def detail_mid(mb):
     door_coaming(mb, edge, 0.08, 1, m=wm, lip=0.045, band=0.09, dogs=("L0.6", "L1.6", "R0.6", "R1.6"),
                  bolt_skip=((0.45, 1.0, 0.65, 1.3),))   # keeps clear of Lever_Hatch's sweep
     # sign over the door on the corridor side, above the door track
-    parts.placard(mb, parts.frame_matrix((AIR_X + 0.04, 1.69, 0.75), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)), 0.36, 0.08, RED, CREAM, rng, 1, BRASS)
+    parts.placard(mb, parts.frame_matrix((AIR_X + 0.04, 1.69, 0.75), (0.0, 0.0, -1.0), (0.0, 1.0, 0.0)), 0.36, 0.08, RED, CREAM, rng, 1, BRASS,
+                  label="airlock")
     # corridor, starboard wall: main switchboard and a battery board between the frames, extinguisher, telephone,
     # standoffs under the old fuse box
-    xf, _ = breaker_board(mb, 1, -0.62, -0.13, -0.3, 0.8, 0.115, rng, "Amperes", rows=3)
+    xf, _ = breaker_board(mb, 1, -0.62, -0.13, -0.3, 0.8, 0.115, rng, "Amperes", rows=3, label="switch_main")
     tray_drop(mb, "T1", -0.375, ((xf + wall_x(0.8, -0.375)) / 2, 0.8, -0.375))
-    xf, _ = breaker_board(mb, 1, -1.22, -0.8, -0.15, 0.55, 0.12, rng, "Hull", rows=2)
+    xf, _ = breaker_board(mb, 1, -1.22, -0.8, -0.15, 0.55, 0.12, rng, "Hull", rows=2, label="switch_battery")
     tray_drop(mb, "T1", -1.01, ((xf + wall_x(0.55, -1.01)) / 2, 0.55, -1.01))
     wall_extinguisher(mb, 1, 0.9, -0.5)
     phone_box(mb, 1, 2.33, 0.55, rng)
@@ -1488,7 +1492,8 @@ def detail_cargo(mb):
                 for s2 in (-1, 1):
                     mb.box((x + s2 * 0.253, yt - 0.2, z + dz), (0.006, 0.4, 0.045), OCHRE)
             mb.box((x - sx * 0.258, yt - 0.12, z + 0.12), (0.014, 0.05, 0.055), BRASS, bevel=0.003)
-    parts.placard(mb, parts.frame_matrix((-0.62, 0.8, f1), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), 0.32, 0.16, CREAM, BLACK, rng, 3, BRASS)
+    parts.placard(mb, parts.frame_matrix((-0.62, 0.8, f1), (-1.0, 0.0, 0.0), (0.0, 1.0, 0.0)), 0.32, 0.16, CREAM, BLACK, rng, 3, BRASS,
+                  label="cargo")
     wall_extinguisher(mb, 1, -1.585, 0.25, radius=0.065, height=0.5)
     floor_edges(mb, f0, f1)
 
@@ -1536,7 +1541,7 @@ def detail_engine(mb):
     # cable trays end aft of the engine-room frame; conduit to the generator board and a lighting box
     tray_run(mb, "T1", -7.95, f1, fr, rng, transits=("end", True))
     tray_run(mb, "T2", -7.95, f1, fr, rng, transits=("end", True))
-    xf, _ = breaker_board(mb, 1, -8.38, -7.92, -0.25, 0.75, 0.10, rng, "Amperes", rows=3)
+    xf, _ = breaker_board(mb, 1, -8.38, -7.92, -0.25, 0.75, 0.10, rng, "Amperes", rows=3, label="switch_engine")
     xm = (xf + wall_x(0.75, -8.38)) / 2
     rcd = r_in_at(-8.15) - 0.088
     conduit(mb, [hp(TRAY_RB - 0.03, TRAYS["T1"], -7.92), hp(TRAY_RB - 0.03, TRAYS["T1"], -8.02), hp(rcd, 54.0, -8.12),
@@ -1562,7 +1567,7 @@ def detail_engine(mb):
     parts.stud(mb, tuple(m @ Vector((0.16, 0.2, 0.0))), (1, 0, 0), 0.006, 0.03, BRASS)
     mb.torus(tuple(m @ Vector((0.16, 0.11, 0.02))), (1, 0, 0), 0.08, 0.01, VERD, seg_major=14, seg_minor=4)
     mb.torus(tuple(m @ Vector((0.16, 0.11, 0.032))), (1, 0, 0), 0.07, 0.01, VERD, seg_major=14, seg_minor=4)
-    parts.placard(mb, m @ trs((0, 0.3, 0.0)), 0.2, 0.05, CREAM, BLACK, rng, 1, BRASS)
+    parts.placard(mb, m @ trs((0, 0.3, 0.0)), 0.2, 0.05, CREAM, BLACK, rng, 1, BRASS, label="tools")
     wall_extinguisher(mb, -1, -8.15, -0.5)
     # exhaust: collector over the three cylinder pipes, lagging bands, riser through the hull with a bolted flange
     cz = ez + 0.45
