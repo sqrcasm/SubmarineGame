@@ -70,8 +70,15 @@ namespace SubGame
             }
         }
 
+        /// <summary>Spawned seats, so a diver that spawns later can find the seat it already holds (CR-13).</summary>
+        public static readonly System.Collections.Generic.List<PilotSeat> Spawned = new System.Collections.Generic.List<PilotSeat>();
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        private static void ResetStatics() => Spawned.Clear();
+
         public override void OnNetworkSpawn()
         {
+            Spawned.Add(this);
             occupant.OnValueChanged += OnOccupantChanged;
             if (occupant.Value != NoOccupant) OnOccupantChanged(NoOccupant, occupant.Value);
             if (IsServer) NetworkManager.OnClientDisconnectCallback += OnClientDisconnected;
@@ -79,6 +86,7 @@ namespace SubGame
 
         public override void OnNetworkDespawn()
         {
+            Spawned.Remove(this);
             occupant.OnValueChanged -= OnOccupantChanged;
             if (NetworkManager != null) NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
         }
@@ -113,8 +121,12 @@ namespace SubGame
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (IsOccupied || !DiverController.TryGet(sender, out DiverController diver) || diver.IsDead) return;
+            // CR-14: a client takes the helm only from beside it (latency slack included); the host is trusted.
+            if (sender != NetworkManager.ServerClientId && (diver.transform.position - transform.position).sqrMagnitude > SitReach * SitReach) return;
             occupant.Value = sender;
         }
+
+        private const float SitReach = 3.5f;
 
         public void RequestStandUp() => StandRpc();
 

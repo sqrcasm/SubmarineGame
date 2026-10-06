@@ -11,6 +11,8 @@ namespace SubGame.Core
         string Read(string slot);
         void Write(string slot, string contents);
         void Delete(string slot);
+        /// <summary>Moves the slot's contents to a new slot name (keeps a save we can't read out of harm's way).</summary>
+        void Rename(string slot, string newSlot);
     }
 
     /// <summary>JSON files under Application.persistentDataPath/saves. Writes go to a temp file first so a crash never leaves half a save.</summary>
@@ -44,6 +46,11 @@ namespace SubGame.Core
         {
             if (File.Exists(PathFor(slot))) File.Delete(PathFor(slot));
         }
+
+        public void Rename(string slot, string newSlot)
+        {
+            if (File.Exists(PathFor(slot))) File.Move(PathFor(slot), PathFor(newSlot));
+        }
     }
 
     public sealed class MemorySaveStorage : ISaveStorage
@@ -53,9 +60,26 @@ namespace SubGame.Core
         public string Read(string slot) => data[slot];
         public void Write(string slot, string contents) => data[slot] = contents;
         public void Delete(string slot) => data.Remove(slot);
+
+        public void Rename(string slot, string newSlot)
+        {
+            if (!data.TryGetValue(slot, out string contents)) return;
+            data.Remove(slot);
+            data[newSlot] = contents;
+        }
     }
 
-    /// <summary>Serializes <see cref="ExpeditionState"/> and upgrades old versions when the format changes.</summary>
+    public enum LoadResult
+    {
+        Loaded,
+        NoSave,
+        Corrupt,
+        NewerVersion,
+    }
+
+    /// <summary>Serializes <see cref="ExpeditionState"/> and upgrades old versions when the format changes. A save this
+    /// build can't read (corrupt, or written by a newer version) is never overwritten: <see cref="SetAside"/> moves it to
+    /// a dated backup slot before a fresh expedition is saved over the default one (playtest CR-16).</summary>
     public sealed class SaveSystem
     {
         public const string DefaultSlot = "expedition";
@@ -74,23 +98,40 @@ namespace SubGame.Core
             storage.Write(slot, JsonUtility.ToJson(state, true));
         }
 
-        public bool TryLoad(out ExpeditionState state, string slot = DefaultSlot)
+        public bool TryLoad(out ExpeditionState state, string slot = DefaultSlot) => Load(out state, slot) == LoadResult.Loaded;
+
+        public LoadResult Load(out ExpeditionState state, string slot = DefaultSlot)
         {
             state = null;
-            if (!storage.Exists(slot)) return false;
+            if (!storage.Exists(slot)) return LoadResult.NoSave;
             try
             {
                 state = JsonUtility.FromJson<ExpeditionState>(storage.Read(slot));
             }
             catch (ArgumentException)
             {
-                return false; // corrupt file: caller starts a fresh expedition
+                state = null;
+                return LoadResult.Corrupt;
             }
 
-            if (state == null || state.version > ExpeditionState.CurrentVersion) return false;
+            if (state == null) return LoadResult.Corrupt;
+            if (state.version > ExpeditionState.CurrentVersion)
+            {
+                state = null;
+                return LoadResult.NewerVersion;
+            }
+
             // Future migrations: if (state.version < 2) { ... }
             state.version = ExpeditionState.CurrentVersion;
-            return true;
+            return LoadResult.Loaded;
+        }
+
+        /// <summary>Moves an unreadable save to "slot.unreadable-yyyyMMdd-HHmmss" and returns that slot name.</summary>
+        public string SetAside(string slot = DefaultSlot)
+        {
+            string backup = slot + ".unreadable-" + DateTime.UtcNow.ToString("yyyyMMdd-HHmmss");
+            storage.Rename(slot, backup);
+            return backup;
         }
 
         public void Delete(string slot = DefaultSlot) => storage.Delete(slot);

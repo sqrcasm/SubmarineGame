@@ -1,5 +1,8 @@
-"""Procedural sound design for the station / submarine prototype. Every sound is synthesized here (noise, oscillators,
-FFT-domain filters, convolution reverb from a generated impulse response), so the project ships no third-party audio.
+"""Procedural sound design for the station / submarine prototype. Sounds are synthesized here (noise, oscillators,
+FFT-domain filters, convolution reverb from a generated impulse response). Playtest pass E1 (AU-001) layers recorded CC0
+material under the synthesis where a real contact sells it (boots, metal hits, hatches, clamps, hull knocks): Kenney's
+Impact Sounds, decoded to Art/AudioSource/cc0/ by convert_cc0.py (see Docs/Credits.md). It also adds the diver's
+helmet breathing loops (AU-004).
 
 Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe" Art/AudioSource/make_audio.py
 Outputs: Assets/Audio/Sfx/<SfxId>_NN.wav (one-shots, file prefix = SfxId enum name) and Assets/Audio/Loops/*.wav.
@@ -13,7 +16,22 @@ SR = 44100
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SFX = os.path.join(ROOT, "Assets", "Audio", "Sfx")
 LOOPS = os.path.join(ROOT, "Assets", "Audio", "Loops")
+CC0 = os.path.join(ROOT, "Art", "AudioSource", "cc0", "kenney_impact")
 rng = np.random.default_rng(1234)
+_recorded = {}
+
+
+def rec(group, k, pitch=1.0, gain=1.0):
+    """A recorded CC0 hit (group, take 0-4), pitched by resampling (0.8 = lower and longer, i.e. heavier)."""
+    name = f"{group}_{k % 5:03d}"
+    if name not in _recorded:
+        with wave.open(os.path.join(CC0, name + ".wav"), "rb") as w:
+            raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float64) / 32767.0
+        _recorded[name] = raw
+    x = _recorded[name]
+    if pitch != 1.0:
+        x = np.interp(np.arange(0, len(x) - 1, pitch), np.arange(len(x)), x)
+    return x * gain
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -233,23 +251,31 @@ def underwater(x, cutoff=900):
 
 def make_all():
     # Diver: weighted boots on tread plate / grating
-    sfx("FootstepMetal", 6, lambda i: reverb(mix(thump(jitter(85, 0.1), 0.2, 0.05) * 0.8,
-                                                  metal_hit(jitter(2.2, 0.15), 0.7, 0.05) * 0.35,
-                                                  bandpass(noise(0.06), 2500, 1.5) * env_exp(0.06, 0.012) * 0.3), 0.9, 3500, 0.18))
-    sfx("FootstepGrate", 6, lambda i: reverb(mix(thump(jitter(95, 0.1), 0.18, 0.04) * 0.6,
-                                                  metal_hit(jitter(1.4, 0.15), 1.2, 0.07) * 0.35,
-                                                  at(metal_hit(jitter(1.2, 0.15), 1.3, 0.05) * 0.2, jitter(0.016, 0.3))), 1.0, 4500, 0.2))
-    sfx("LandHeavy", 3, lambda i: reverb(mix(thump(60, 0.5, 0.12), metal_hit(2.6, 0.7, 0.18) * 0.5,
-                                              lowpass(noise(0.2), 1200) * env_exp(0.2, 0.04) * 0.4), 1.4, 3000, 0.25))
+    # Lead boots: a recorded heel strike pitched down (heavier) over the synthesized plate ring.
+    sfx("FootstepMetal", 6, lambda i: reverb(mix(thump(jitter(85, 0.1), 0.2, 0.05) * 0.55,
+                                                  metal_hit(jitter(2.2, 0.15), 0.7, 0.05) * 0.3,
+                                                  bandpass(noise(0.06), 2500, 1.5) * env_exp(0.06, 0.012) * 0.2,
+                                                  lowpass(rec("footstep_concrete", i, 0.78, 0.9), 5000),
+                                                  rec("impactMetal_light", i + 2, 0.72, 0.16)), 0.9, 3500, 0.18))
+    sfx("FootstepGrate", 6, lambda i: reverb(mix(thump(jitter(95, 0.1), 0.18, 0.04) * 0.45,
+                                                  metal_hit(jitter(1.4, 0.15), 1.2, 0.07) * 0.3,
+                                                  at(metal_hit(jitter(1.2, 0.15), 1.3, 0.05) * 0.15, jitter(0.016, 0.3)),
+                                                  lowpass(rec("footstep_concrete", i + 1, 0.82, 0.7), 5500),
+                                                  rec("impactPlate_light", i, 0.85, 0.45)), 1.0, 4500, 0.2))
+    sfx("LandHeavy", 3, lambda i: reverb(mix(thump(60, 0.5, 0.12), metal_hit(2.6, 0.7, 0.18) * 0.4,
+                                              lowpass(noise(0.2), 1200) * env_exp(0.2, 0.04) * 0.3,
+                                              rec("impactMetal_heavy", i, 0.8, 0.55), rec("footstep_concrete", i + 3, 0.7, 0.8)), 1.4, 3000, 0.25))
     sfx("Jump", 3, lambda i: mix(lowpass(noise(0.25), 1800) * env_ad(0.25, 0.05, 0.12, 0.13) * 0.6, thump(110, 0.15, 0.04) * 0.4))
     sfx("Splash", 3, lambda i: mix(spectral(noise(1.2), lambda f: np.exp(-f / 2500.0) * (f > 80)) * env_exp(1.2, 0.25, 0.01),
                                    bubbles(1.0, 30, 250, 1100) * 0.5, thump(55, 0.4, 0.1) * 0.5))
     sfx("SwimStroke", 4, lambda i: mix(underwater(noise(0.7), 700) * env_ad(0.7, 0.2, 0.35, 0.35), bubbles(0.5, 4) * 0.15))
     sfx("SeatCreak", 3, lambda i: reverb(creak(jitter(0.6, 0.2), 1.6, 0.6), 0.8, 3000, 0.15))
-    sfx("PickUp", 4, lambda i: mix(metal_hit(jitter(0.55, 0.2), 1.3, 0.12) * 0.6,
-                                   bandpass(noise(0.25), 3000, 2.0) * env_ad(0.25, 0.02, 0.08, 0.17) * 0.25))
-    sfx("Drop", 3, lambda i: reverb(mix(metal_hit(jitter(0.8, 0.2), 1.0, 0.2), at(metal_hit(jitter(0.75, 0.2), 0.9, 0.12) * 0.4, 0.09),
-                                        thump(140, 0.15, 0.03) * 0.5), 1.2, 3500, 0.25))
+    sfx("PickUp", 4, lambda i: mix(metal_hit(jitter(0.55, 0.2), 1.3, 0.12) * 0.45,
+                                   bandpass(noise(0.25), 3000, 2.0) * env_ad(0.25, 0.02, 0.08, 0.17) * 0.2,
+                                   rec("impactGeneric_light", i, 0.9, 0.7)))
+    sfx("Drop", 3, lambda i: reverb(mix(metal_hit(jitter(0.8, 0.2), 1.0, 0.2) * 0.7, at(metal_hit(jitter(0.75, 0.2), 0.9, 0.12) * 0.3, 0.09),
+                                        thump(140, 0.15, 0.03) * 0.4, rec("impactMetal_medium", i, 0.9, 0.8),
+                                        at(rec("impactMetal_light", i + 1, 1.0, 0.35), 0.09)), 1.2, 3500, 0.25))
 
     # UI: brass instrument-panel clicks and chimes
     sfx("UiHover", 2, lambda i: sine(jitter(2400, 0.03), 0.03) * env_exp(0.03, 0.006) * 0.4)
@@ -274,21 +300,27 @@ def make_all():
                                                   at(metal_hit(1.9, 0.8, 0.3), 0.75), at(thump(70, 0.4, 0.1), 0.75)), 1.5, 3500, 0.3))
 
     # Submarine mechanisms
-    sfx("LeverClunk", 3, lambda i: reverb(mix(thump(jitter(90, 0.1), 0.3, 0.06), metal_hit(jitter(1.3, 0.1), 0.8, 0.12) * 0.7,
-                                              at(click_hard() * 0.4, 0.035)), 0.9, 3000, 0.22))
+    sfx("LeverClunk", 3, lambda i: reverb(mix(thump(jitter(90, 0.1), 0.3, 0.06), metal_hit(jitter(1.3, 0.1), 0.8, 0.12) * 0.5,
+                                              at(click_hard() * 0.4, 0.035), rec("impactMetal_medium", i + 2, 0.75, 0.6)), 0.9, 3000, 0.22))
     sfx("SwitchClick", 3, lambda i: mix(click_hard(), at(click_hard() * 0.4, jitter(0.03, 0.2))))
     sfx("DoorSlideOpen", 2, lambda i: door_slide(1.2, True))
     sfx("DoorSlideClose", 2, lambda i: door_slide(1.1, False))
     sfx("HatchOpen", 2, lambda i: reverb(mix(wheel_squeal(0.9), at(hiss(0.8, 2500, 2.5, 0.01, 0.5) * 0.6, 0.85),
-                                             at(metal_hit(2.4, 0.7, 0.35), 0.95), at(thump(55, 0.5, 0.12), 0.95)), 1.6, 3000, 0.3))
-    sfx("HatchClose", 2, lambda i: reverb(mix(metal_hit(2.6, 0.7, 0.4), thump(50, 0.6, 0.14), at(wheel_squeal(0.6) * 0.7, 0.35),
-                                              at(click_hard() * 0.6, 1.0)), 1.6, 3000, 0.3))
-    sfx("ClampsRelease", 1, lambda i: reverb(mix(hiss(1.6, 1800, 2.5, 0.02, 0.9) * 0.6, at(metal_hit(4.5, 0.5, 0.8), 0.25),
-                                                 at(thump(38, 1.2, 0.35), 0.25), at(creak(1.5, 0.6, 0.6) * 0.4, 0.6)), 2.4, 2000, 0.4))
-    sfx("ClampsEngage", 1, lambda i: reverb(mix(metal_hit(4.0, 0.5, 0.7), thump(42, 1.0, 0.3), at(hiss(0.8, 1800, 2.0, 0.05, 0.5) * 0.4, 0.3)), 2.2, 2000, 0.4))
-    sfx("HullImpactLight", 4, lambda i: reverb(mix(metal_hit(jitter(3.0, 0.15), 0.5, 0.35), thump(jitter(60, 0.1), 0.5, 0.1)), 1.8, 2200, 0.35))
-    sfx("HullImpactHeavy", 3, lambda i: reverb(mix(metal_hit(jitter(5.0, 0.1), 0.4, 1.0), thump(34, 1.6, 0.4) * 1.2,
-                                                   at(creak(2.0, 0.45, 1.0) * 0.6, 0.4), lowpass(noise(0.4), 600) * env_exp(0.4, 0.1)), 3.0, 1600, 0.45))
+                                             at(metal_hit(2.4, 0.7, 0.35) * 0.7, 0.95), at(thump(55, 0.5, 0.12), 0.95),
+                                             at(rec("impactMetal_heavy", i, 0.62, 0.7), 0.95)), 1.6, 3000, 0.3))
+    sfx("HatchClose", 2, lambda i: reverb(mix(metal_hit(2.6, 0.7, 0.4) * 0.7, thump(50, 0.6, 0.14), at(wheel_squeal(0.6) * 0.7, 0.35),
+                                              at(click_hard() * 0.6, 1.0), rec("impactMetal_heavy", i + 2, 0.58, 0.8)), 1.6, 3000, 0.3))
+    sfx("ClampsRelease", 1, lambda i: reverb(mix(hiss(1.6, 1800, 2.5, 0.02, 0.9) * 0.6, at(metal_hit(4.5, 0.5, 0.8) * 0.7, 0.25),
+                                                 at(thump(38, 1.2, 0.35), 0.25), at(creak(1.5, 0.6, 0.6) * 0.4, 0.6),
+                                                 at(rec("impactMetal_heavy", 1, 0.5, 0.8), 0.25)), 2.4, 2000, 0.4))
+    sfx("ClampsEngage", 1, lambda i: reverb(mix(metal_hit(4.0, 0.5, 0.7) * 0.7, thump(42, 1.0, 0.3), at(hiss(0.8, 1800, 2.0, 0.05, 0.5) * 0.4, 0.3),
+                                                rec("impactMetal_heavy", 3, 0.5, 0.85)), 2.2, 2000, 0.4))
+    # Hull knocks are heard from inside: the recorded plate hit lowpassed through the hull, under the synthesized boom.
+    sfx("HullImpactLight", 4, lambda i: reverb(mix(metal_hit(jitter(3.0, 0.15), 0.5, 0.35) * 0.8, thump(jitter(60, 0.1), 0.5, 0.1),
+                                                   lowpass(rec("impactPlate_heavy", i, 0.55, 0.8), 2500)), 1.8, 2200, 0.35))
+    sfx("HullImpactHeavy", 3, lambda i: reverb(mix(metal_hit(jitter(5.0, 0.1), 0.4, 1.0) * 0.8, thump(34, 1.6, 0.4) * 1.2,
+                                                   at(creak(2.0, 0.45, 1.0) * 0.6, 0.4), lowpass(noise(0.4), 600) * env_exp(0.4, 0.1),
+                                                   lowpass(rec("impactMetal_heavy", i + 1, 0.42, 1.0), 1800)), 3.0, 1600, 0.45))
     sfx("MetalCreak", 6, lambda i: reverb(creak(jitter(1.8, 0.3), jitter(0.8, 0.25), 1.0), 2.0, 2500, 0.35), 0.8)
     sfx("MetalGroan", 4, lambda i: reverb(groan(jitter(3.2, 0.2)), 2.8, 1500, 0.45), 0.85)
     sfx("SonarPing", 2, lambda i: reverb(sine(glide(1480, 1440, 1.6), 1.6) * env_exp(1.6, 0.35, 0.003)
@@ -445,6 +477,51 @@ def station_ambience(seconds):
     return reverb(room + machinery, 2.5, 1200, 0.3)[: len(t)] + events
 
 
+def breathing(seconds, per_minute, depth=1.0, fear=0.0, seed=0):
+    """Breathing inside a copper free-flow helmet: inhale through the air supply (bright hiss), exhale lower and softer
+    with a little voice in it, the exhaust valve burbling bubbles outside, all through the helmet's small cavity (a short
+    comb). fear makes the rhythm uneven, adds tremor and the odd catch. Cycle length = 60 / per_minute."""
+    local = np.random.default_rng(seed)
+    n = int(seconds * SR)
+    cycle = 60.0 / per_minute
+    out = np.zeros(n + int(2 * cycle * SR))
+
+    def add(start, x):
+        end = min(len(out), start + len(x))
+        if end > start:
+            out[start:end] += x[: end - start]
+
+    tpos = 0.0
+    k = 0
+    while tpos < seconds:
+        c = cycle * (1 + fear * local.uniform(-0.12, 0.12))       # calm and exertion keep exact cycles (animation sync)
+        tin, tout = c * 0.38, c * 0.48
+        amp = depth * (1 + local.uniform(-0.08, 0.08))
+        inh = bandpass(local.standard_normal(int(tin * SR)), 1900, 2.2) * np.sin(np.pi * np.linspace(0, 1, int(tin * SR))) ** 1.5
+        if fear > 0:
+            inh *= 1 + 0.35 * fear * np.sin(2 * np.pi * 7.0 * np.arange(len(inh)) / SR)
+        exh_n = int(tout * SR)
+        env = np.sin(np.pi * np.linspace(0, 1, exh_n) ** 0.7) ** 1.2
+        voice = sine(glide(118, 96, tout), tout)[:exh_n] * 0.05
+        exh = (bandpass(local.standard_normal(exh_n), 850, 2.6) * 0.75 + lowpass(voice, 600)) * env
+        s0 = int(tpos * SR)
+        add(s0, inh * 0.55 * amp)
+        s1 = s0 + len(inh) + int(0.04 * c * SR)
+        add(s1, exh * 0.45 * amp)
+        add(s1 + int(exh_n * 0.55), lowpass(bubbles(0.45, 9, 180, 650), 1200) * 0.18 * amp)
+        if fear > 0.5 and k % 3 == 2:
+            add(s0 + int(0.6 * len(inh)), bandpass(local.standard_normal(int(0.12 * SR)), 2600, 1.5) * env_exp(0.12, 0.03) * 0.35 * fear)
+        tpos += c
+        k += 1
+    x = out[:n]
+    flow = bandpass(noise(seconds), 3200, 2.0)[:n] * 0.035      # the free-flow supply never stops
+    x = x + flow
+    d = int(0.0023 * SR)                                          # helmet cavity: a 2.3 ms comb
+    y = x.copy()
+    y[d:] += 0.35 * x[:-d]
+    return lowpass(y, 6500)
+
+
 def deep_ambience(seconds):
     t = t_axis(seconds)
     rumble = lowpass(noise(seconds), 90) * 1.5
@@ -461,4 +538,9 @@ if __name__ == "__main__":
     make_loop("Loop_Flow", 8.0, flow_loop)
     make_loop("Amb_Station", 24.0, station_ambience, xfade=2.0, peak=0.7)
     make_loop("Amb_Deep", 24.0, deep_ambience, xfade=2.0, peak=0.7)
+    # Helmet breathing (AU-004): calm 14/min, exertion 26/min, fear 32/min. Whole cycles, so the loops stay in phase
+    # with the BreathingAudio rhythm and the animation's breathing layer.
+    make_loop("Loop_BreathCalm", 60.0 / 14 * 4, lambda s: breathing(s, 14, 0.8, 0.0, 1), xfade=0.3, peak=0.7)
+    make_loop("Loop_BreathExert", 60.0 / 26 * 6, lambda s: breathing(s, 26, 1.0, 0.0, 2), xfade=0.25, peak=0.7)
+    make_loop("Loop_BreathFear", 60.0 / 32 * 8, lambda s: breathing(s, 32, 0.9, 1.0, 3), xfade=0.2, peak=0.7)
     print("sfx:", len(os.listdir(SFX)), "files; loops:", sorted(os.listdir(LOOPS)))

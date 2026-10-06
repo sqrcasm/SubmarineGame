@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!114 &-2263425285837042166
+--- !u!114 &-4572716352069994249
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -16,7 +16,7 @@ MonoBehaviour:
   intensity:
     m_OverrideState: 1
     m_Value: 0.05
---- !u!114 &-2069067157714823932
+--- !u!114 &-639040834769610219
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -25,17 +25,20 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 221518ef91623a7438a71fef23660601, type: 3}
-  m_Name: WhiteBalance
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.WhiteBalance
+  m_Script: {fileID: 11500000, guid: 5485954d14dfb9a4c8ead8edb0ded5b1, type: 3}
+  m_Name: LiftGammaGain
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.LiftGammaGain
   active: 1
-  temperature:
+  lift:
     m_OverrideState: 1
-    m_Value: -8
-  tint:
+    m_Value: {x: 0.95, y: 1, z: 1.04, w: 0.008}
+  gamma:
     m_OverrideState: 1
-    m_Value: -6
---- !u!114 &-1403175472781090463
+    m_Value: {x: 0.95, y: 0.99, z: 1.03, w: 0}
+  gain:
+    m_OverrideState: 1
+    m_Value: {x: 1, y: 0.97, z: 0.93, w: 0}
+--- !u!114 &-597995714258532128
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -85,7 +88,27 @@ MonoBehaviour:
   dirtIntensity:
     m_OverrideState: 1
     m_Value: 0
---- !u!114 &-1082118077410562428
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d7fd9488000d3734a9e00ee676215985, type: 3}
+  m_Name: VP_Deep
+  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.VolumeProfile
+  components:
+  - {fileID: 2653647609243958817}
+  - {fileID: -597995714258532128}
+  - {fileID: 3444860785072431484}
+  - {fileID: 6084971430630747567}
+  - {fileID: -639040834769610219}
+  - {fileID: 2066700650847336170}
+  - {fileID: -4572716352069994249}
+--- !u!114 &2066700650847336170
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -110,27 +133,7 @@ MonoBehaviour:
   texture:
     m_OverrideState: 1
     m_Value: {fileID: 0}
---- !u!114 &11400000
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 0}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: d7fd9488000d3734a9e00ee676215985, type: 3}
-  m_Name: VP_Deep
-  m_EditorClassIdentifier: Unity.RenderPipelines.Core.Runtime::UnityEngine.Rendering.VolumeProfile
-  components:
-  - {fileID: 3835101317952321294}
-  - {fileID: -1403175472781090463}
-  - {fileID: 6883528971137081397}
-  - {fileID: -2069067157714823932}
-  - {fileID: 9151452456687212064}
-  - {fileID: -1082118077410562428}
-  - {fileID: -2263425285837042166}
---- !u!114 &3835101317952321294
+--- !u!114 &2653647609243958817
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -158,7 +161,7 @@ MonoBehaviour:
   saturation:
     m_OverrideState: 1
     m_Value: -14
---- !u!114 &6883528971137081397
+--- !u!114 &3444860785072431484
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -186,7 +189,7 @@ MonoBehaviour:
   rounded:
     m_OverrideState: 1
     m_Value: 0
---- !u!114 &9151452456687212064
+--- !u!114 &6084971430630747567
 MonoBehaviour:
   m_ObjectHideFlags: 3
   m_CorrespondingSourceObject: {fileID: 0}
@@ -195,16 +198,13 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 5485954d14dfb9a4c8ead8edb0ded5b1, type: 3}
-  m_Name: LiftGammaGain
-  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.LiftGammaGain
+  m_Script: {fileID: 11500000, guid: 221518ef91623a7438a71fef23660601, type: 3}
+  m_Name: WhiteBalance
+  m_EditorClassIdentifier: Unity.RenderPipelines.Universal.Runtime::UnityEngine.Rendering.Universal.WhiteBalance
   active: 1
-  lift:
+  temperature:
     m_OverrideState: 1
-    m_Value: {x: 0.95, y: 1, z: 1.04, w: 0.008}
-  gamma:
+    m_Value: -8
+  tint:
     m_OverrideState: 1
-    m_Value: {x: 0.95, y: 0.99, z: 1.03, w: 0}
-  gain:
-    m_OverrideState: 1
-    m_Value: {x: 1, y: 0.97, z: 0.93, w: 0}
+    m_Value: -6

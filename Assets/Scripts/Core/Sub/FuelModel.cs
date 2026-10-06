@@ -2,6 +2,22 @@ using System;
 
 namespace SubGame.Core
 {
+    /// <summary>The Hull Patch Kit (CR-22): one kit is used by the crew when the hull falls below a threshold at sea.</summary>
+    public static class PatchKit
+    {
+        public const string ItemId = "supply_patch_kit";
+        public const float Threshold = 0.3f;   // of max hull
+        public const float Amount = 0.25f;     // of max hull restored
+
+        /// <summary>Uses a kit from the stores if the hull has fallen below the threshold; returns the new hull.</summary>
+        public static float Apply(ExpeditionState state, float maxHull)
+        {
+            if (state == null || state.subHull >= maxHull * Threshold || !state.TryUseStore(ItemId)) return state != null ? state.subHull : 0f;
+            state.subHull = UnityEngine.Mathf.Min(maxHull, state.subHull + maxHull * Amount);
+            return state.subHull;
+        }
+    }
+
     /// <summary>Fuel burn math shared by the submarine, the HUD's range estimate and the tests.</summary>
     public static class FuelModel
     {
@@ -54,7 +70,7 @@ namespace SubGame.Core
         {
             float excess = impactSpeed - safeSpeed;
             if (excess <= 0f) return 0f;
-            float resist = damageResistance < 0f ? 0f : (damageResistance > 0.9f ? 0.9f : damageResistance);
+            float resist = damageResistance < 0f ? 0f : (damageResistance > SubmarineStats.MaxFraction ? SubmarineStats.MaxFraction : damageResistance);
             return (float)Math.Pow(excess, Exponent) * Scale * (1f - resist) * Math.Max(0f, difficultyMultiplier);
         }
     }

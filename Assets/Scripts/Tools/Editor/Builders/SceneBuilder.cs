@@ -248,7 +248,10 @@ namespace SubGame.EditorTools
             // Pool rims sit 1 cm under the deck: only the hazard lip, fenders and pool walls show.
             for (float z = -14f; z <= 10f; z += 4f)
             {
-                Rim(rims, new Vector3(-5f, -0.01f, z), 90f);
+                // The boarding gangway (z -0.35..0.95) crosses the joint of the two port modules either side of z = 0:
+                // those leave their kerb out under it (pass D3: it poked 9.5 cm up through the gangway's deck).
+                string port = Mathf.Approximately(z, -2f) ? "SM_Kit_PoolEdge_4_GapStart.fbx" : Mathf.Approximately(z, 2f) ? "SM_Kit_PoolEdge_4_GapEnd.fbx" : null;
+                Rim(rims, new Vector3(-5f, -0.01f, z), 90f, port);
                 Rim(rims, new Vector3(5f, -0.01f, z), -90f);
             }
 
@@ -302,7 +305,7 @@ namespace SubGame.EditorTools
             for (float z = -20f; z < 16f; z += 4f)
             {
                 Place(Kit + "SM_Kit_PipeBundle_4.fbx", frame, new Vector3(-11.7f, 3.4f, z), -90f, PropFlags);
-                Place(Kit + "SM_Kit_CableRun_4.fbx", frame, new Vector3(7.75f, 6.2f, z + 4f), 90f, PropFlags);
+                Place(Kit + "SM_Kit_CableRun_4.fbx", frame, new Vector3(7.86f, 6.2f, z + 4f), 90f, PropFlags);   // brackets on the wall (they stopped 11 cm short)
             }
 
             // Pendant lamps over the decks (baked) and caged wall lamps (baked).
@@ -356,9 +359,9 @@ namespace SubGame.EditorTools
             pv.size = new Vector3(24f, 12f, 40f);
         }
 
-        private static void Rim(Transform parent, Vector3 pos, float yaw)
+        private static void Rim(Transform parent, Vector3 pos, float yaw, string variant = null)
         {
-            GameObject rim = Place(Kit + "SM_Kit_PoolEdge_4.fbx", parent, pos, yaw, StructureFlags);
+            GameObject rim = Place(Kit + (variant ?? "SM_Kit_PoolEdge_4.fbx"), parent, pos, yaw, StructureFlags);
             MeshColliders(rim);
         }
 
@@ -438,27 +441,31 @@ namespace SubGame.EditorTools
             Place(Props + "SM_Prop_Crane.fbx", services, new Vector3(-6f, 0f, -12f), 0f, PropFlags);
 
             // Signage over every service point, the dock and the station nameplate (wall-mounted, faces into the hall).
-            Sign(services, "Station", new Vector3(-2f, 5.6f, -19.95f), 0f);
-            // Wall-mounted plates sit on the wall face (x = -12 / 8 / z = 16 / -20); they used to float 5 cm off it.
-            Sign(services, "Dock", new Vector3(-11.995f, 4.6f, 0.3f), 90f);
+            // Wall-mounted plates sit on the wall face (x = -12 / 8 / z = 16 / -20). The walls' T-ribs stand 9 cm proud at
+            // each module centre +/- 1 m (+/- 1.25 m on porthole walls): plates up to 1.8 m wide sit flush in a clear span
+            // at a module centre; wider ones are bolted across the rib faces (RibMount), clear of the rub rail too (D3).
+            // The nameplate sits below the upper row's portholes (it used to cover one).
+            Sign(services, "Station", new Vector3(-2f, 4.4f, -19.995f), 0f, RibMount);
+            Sign(services, "Dock", new Vector3(-11.995f, 4.6f, 2f), 90f, RibMount);   // clear of the wall pillar at z 0
             // Port-wall signs sit under the pipe bundle (y 3.1-3.7) and between the caged lamps (z = -12, -4, 4, 12).
-            Sign(services, "Salvage", new Vector3(-11.995f, 2.45f, 6.0f), 90f);
-            Sign(services, "Supplies", new Vector3(-11.995f, 2.55f, -1.5f), 90f);
+            Sign(services, "Salvage", new Vector3(-11.995f, 2.45f, 6.0f), 90f, RibMount);
+            Sign(services, "Supplies", new Vector3(-11.995f, 2.55f, -2f), 90f);
             // Clear of the wall pillar at z -8 (it hid "P" and "F" from an angle: "WORKSHOI", "UEL").
-            Sign(services, "Workshop", new Vector3(-11.995f, 2.55f, -10.2f), 90f);
-            Sign(services, "Fuel", new Vector3(-11.995f, 2.6f, -5.6f), 90f);
-            Sign(services, "Expeditions", new Vector3(-6.5f, 3.3f, 15.995f), 180f);
+            Sign(services, "Workshop", new Vector3(-11.995f, 2.55f, -10f), 90f);
+            Sign(services, "Fuel", new Vector3(-11.995f, 2.6f, -6f), 90f);
+            // Over the expedition board, on the rib faces and under the header conduits.
+            Sign(services, "Expeditions", new Vector3(-6.5f, 2.88f, 15.995f), 180f, RibMount);   // under the header conduits
             Sign(services, "Hazard", new Vector3(7.995f, 1.5f, -6f), -90f);
             Sign(services, "Hazard", new Vector3(7.995f, 1.5f, 6f), -90f);
 
             // Storytelling notices at eye height, in the clear wall spans (pillars at z = 0 and 8, the shelf at z = 2.2):
             // a memorial by the dock, the harbourmaster's warning and a missing-sub poster, Marta's rates by her
             // counter, and the expedition chalkboard beside the board.
-            Notice(services, "Memorial", new Vector3(-11.995f, 1.3f, 1.0f), 90f);
-            Notice(services, "Crews", new Vector3(-11.995f, 1.25f, 3.15f), 90f);
-            Notice(services, "Missing", new Vector3(-11.995f, 1.22f, 3.6f), 90f);
-            Notice(services, "Rates", new Vector3(-11.995f, 1.3f, 4.35f), 90f);
-            Notice(services, "Chalkboard", new Vector3(-9.6f, 1.15f, 15.995f), 180f);
+            Notice(services, "Memorial", new Vector3(-11.995f, 1.3f, 1.0f), 90f, RibMount);   // the brass plaque on the frame
+            Notice(services, "Crews", new Vector3(-11.995f, 1.25f, 3.4f), 90f);
+            Notice(services, "Missing", new Vector3(-11.995f, 1.22f, 3.85f), 90f);
+            Notice(services, "Rates", new Vector3(-11.995f, 1.3f, 4.45f), 90f);
+            Notice(services, "Chalkboard", new Vector3(-9.95f, 1.15f, 15.995f), 180f);
 
             // Each service point has a Company terminal kiosk (CRT + receipt printer, playtest pass C) on free floor
             // beside it, facing the same way; the supply locker is the kiosk itself.
@@ -479,8 +486,12 @@ namespace SubGame.EditorTools
                 new Vector3(-4.8f, 0f, 15.1f), 11);
         }
 
-        private static GameObject Notice(Transform parent, string key, Vector3 pos, float yaw)
+        /// <summary>Stand-off that puts a plate's back on the walls' rib faces (9 cm ribs plus a 5 mm gap).</summary>
+        private const float RibMount = 0.095f;
+
+        private static GameObject Notice(Transform parent, string key, Vector3 pos, float yaw, float standOff = 0f)
         {
+            pos += Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * standOff;
             GameObject notice = Place(Props + "SM_Notice_" + key + ".fbx", parent, pos, yaw, PropFlags, null, "Notice_" + key);
             if (notice == null) return null;
             foreach (MeshRenderer r in notice.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
@@ -503,6 +514,19 @@ namespace SubGame.EditorTools
             EditorSceneManager.MarkSceneDirty(services.scene);
             EditorSceneManager.SaveScene(services.scene);
             return "checklist board at " + ChecklistPosition;
+        }
+
+        /// <summary>Rock LOD switch points (screen height): full mesh up close where the lamps rake it, 30 % past a few
+        /// metres, 10 % in the murk, culled beyond sight.</summary>
+        private static void RockLods(GameObject rock)
+        {
+            LODGroup group = rock.GetComponent<LODGroup>();
+            if (group == null) return;
+            LOD[] lods = group.GetLODs();
+            float[] heights = { 0.3f, 0.08f, 0.012f };
+            for (int i = 0; i < lods.Length && i < heights.Length; i++) lods[i].screenRelativeTransitionHeight = heights[i];
+            group.SetLODs(lods);
+            group.fadeMode = LODFadeMode.None;
         }
 
         /// <summary>The pre-dive checklist board (build_notices.py): its jewel lamps go to a LaunchChecklist (lit at
@@ -535,8 +559,9 @@ namespace SubGame.EditorTools
             board.AddComponent<LaunchChecklist>().Configure(next, done);
         }
 
-        private static GameObject Sign(Transform parent, string key, Vector3 pos, float yaw)
+        private static GameObject Sign(Transform parent, string key, Vector3 pos, float yaw, float standOff = 0f)
         {
+            pos += Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * standOff;
             GameObject sign = Place(Props + "SM_Sign_" + key + ".fbx", parent, pos, yaw, PropFlags, null, "Sign_" + key);
             if (sign == null) return null;
             foreach (MeshRenderer r in sign.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
@@ -629,12 +654,12 @@ namespace SubGame.EditorTools
             }
 
             // Stern deck: salvage drop-off with today's haul (the test scrap spawns around it).
-            P("SM_Prop_ScrapPile", new Vector3(-9.2f, 0f, -17.4f), 20f);
+            P("SM_Prop_ScrapPile", new Vector3(-9.0f, 0f, -17.6f), 20f);
             P("SM_Prop_Crate_Wood", new Vector3(-11f, 0f, -18.6f), 5f);
             P("SM_Prop_Crate_Wood", new Vector3(-10.9f, 0f, -15.0f), -12f);   // clear of the scrap pile and the pillar (LV-009)
             P("SM_Prop_Crate_Metal", new Vector3(-6.4f, 0f, -18.8f), 0f);
             P("SM_Prop_Barrel", new Vector3(-5.4f, 0f, -19.1f), 0f);
-            P("SM_Prop_Barrel", new Vector3(-4.6f, 0f, -18.55f), 40f);
+            P("SM_Prop_Barrel", new Vector3(-4.55f, 0f, -18.45f), 40f);
             P("SM_Prop_GasTank", new Vector3(4.6f, 0f, -19.3f), 0f);
             P("SM_Prop_GasTank", new Vector3(5.2f, 0f, -19.3f), 0f);
 
@@ -653,10 +678,10 @@ namespace SubGame.EditorTools
 
             // Starboard deck: crates waiting for the crane, bollards at the pool edge.
             P("SM_Prop_Crate_Metal", new Vector3(6.6f, 0f, -14.2f), 12f);
-            P("SM_Prop_Crate_Metal", new Vector3(6.4f, 0f, -12.9f), -6f);
+            P("SM_Prop_Crate_Metal", new Vector3(6.4f, 0f, -12.7f), -6f);
             P("SM_Prop_Crate_Wood", new Vector3(6.8f, 0f, -11.6f), 3f);
             P("SM_Prop_Barrel", new Vector3(7.2f, 0f, 3.5f), 0f);
-            P("SM_Prop_Barrel", new Vector3(6.6f, 0f, 4.1f), 70f);
+            P("SM_Prop_Barrel", new Vector3(6.5f, 0f, 4.25f), 70f);
             P("SM_Prop_Bunk", new Vector3(7.4f, 0f, 10.5f), -90f);
             // Bollards at the pool edge, kept clear of the boarding gangway (z -0.4 .. 1.0): one used to sit on it (PT-006).
             foreach (float z in new[] { -9.6f, 3.2f, 11.4f }) P("SM_Prop_Bollard", new Vector3(-4.55f, 0f, z), 0f);
@@ -670,6 +695,10 @@ namespace SubGame.EditorTools
                 if (r1 != null) r1.name = "Railing_Bow";
                 if (r2 != null) r2.name = "Railing_Stern";
             }
+
+            // The rails run on to x = 4, where the next section would stand: end stanchions carry them (pass D3).
+            Place(Kit + "SM_Kit_RailPost.fbx", parent, new Vector3(4f, 0f, 12.15f), 0f, PropFlags);
+            Place(Kit + "SM_Kit_RailPost.fbx", parent, new Vector3(4f, 0f, -16.15f), 0f, PropFlags);
         }
 
         // ------------------------------------------------------------------ exterior
@@ -791,16 +820,23 @@ namespace SubGame.EditorTools
                 if (Mathf.Abs(xz.x) < 10f && xz.y > 14f && xz.y < 140f) continue;       // departure lane
                 if (!Ground(new Vector3(xz.x, 0f, xz.y), out Vector3 ground)) continue;
                 float scale = rockRng.NextDouble() < 0.08 ? 4f + (float)rockRng.NextDouble() * 4f : 0.6f + (float)rockRng.NextDouble() * 2.4f;
-                GameObject rock = Place($"Assets/Art/Environment/SM_Env_Rock_{i % 5}.fbx", rocks, ground + Vector3.down * 0.15f * scale, (float)rockRng.NextDouble() * 360f,
-                    StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic, Vector3.one * scale);
+                // Boulders use the 10 m meshes (built at size, so the scanned rock keeps its texel scale); the rest the
+                // 2 m rocks. Each has three LODs; LOD1 doubles as the collider.
+                bool big = scale >= 4f;
+                string asset = big ? $"Assets/Art/Environment/SM_Env_RockBig_{i % 3}.fbx" : $"Assets/Art/Environment/SM_Env_Rock_{i % 5}.fbx";
+                GameObject rock = Place(asset, rocks, ground + Vector3.down * 0.15f * scale, (float)rockRng.NextDouble() * 360f,
+                    StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic, Vector3.one * (big ? scale / 5f : scale));
                 if (rock == null) continue;
                 foreach (MeshFilter mf in rock.GetComponentsInChildren<MeshFilter>())
                 {
-                    if (scale > 1.5f) mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
+                    bool lod2 = mf.name.EndsWith("_LOD2");
+                    if (scale > 1.5f && mf.name.EndsWith("_LOD1")) mf.gameObject.AddComponent<MeshCollider>().sharedMesh = mf.sharedMesh;
                     var r = mf.GetComponent<MeshRenderer>();
                     r.receiveGI = ReceiveGI.LightProbes;
-                    r.shadowCastingMode = scale > 3f ? ShadowCastingMode.On : ShadowCastingMode.Off;
+                    r.shadowCastingMode = scale > 3f && !lod2 ? ShadowCastingMode.On : ShadowCastingMode.Off;
                 }
+
+                RockLods(rock);
             }
 
             // Fake god rays slanting down through the open water around the station.
@@ -1084,11 +1120,11 @@ namespace SubGame.EditorTools
             Lightmapping.lightingSettings = settings;
         }
 
+        /// <summary>The build ships the station only (CR-36). The team's earlier test scenes stay in the project, out of
+        /// the build: they hold the CC BY-NC Orthoceras model, which a commercial build can't include.</summary>
         private static void AddToBuildSettings()
         {
-            var scenes = EditorBuildSettings.scenes.Where(s => s.path != ScenePath).ToList();
-            scenes.Insert(0, new EditorBuildSettingsScene(ScenePath, true));
-            EditorBuildSettings.scenes = scenes.ToArray();
+            EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         }
     }
 }

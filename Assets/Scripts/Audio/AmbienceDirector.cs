@@ -41,6 +41,7 @@ namespace SubGame
             src.loop = true;
             src.playOnAwake = false;
             src.spatialBlend = 0f;
+            src.bypassReverbZones = true;   // the beds carry their own space
             src.volume = 0f;
             src.outputAudioMixerGroup = output;
             src.priority = 32;

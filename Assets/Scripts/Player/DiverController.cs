@@ -30,6 +30,7 @@ namespace SubGame
         [SerializeField] private CameraRig cameraRig;
         [SerializeField] private DiverAnimator diverAnimator;
         [SerializeField] private DiverInteractor interactor;
+        private BreathingAudio breathing;
 
         [Header("On foot (lead boots)")]
         // Lead-boot gait (playtest pass B2, AN-003): the speeds are the HD diver clips' measured ground speeds, so the
@@ -39,8 +40,10 @@ namespace SubGame
         [SerializeField] private float sprintSpeed = 2.0f;
         [SerializeField] private float backwardFactor = 0.86f;
         [SerializeField] private float strafeFactor = 0.42f;
-        [SerializeField] private float acceleration = 4.5f;
-        [SerializeField] private float deceleration = 6f;
+        // Lead boots get going over about 0.3 s and stop in about 0.2 s (AN weight: 3.6 m/s2 is inside the 2.5-4 m/s2
+        // range the gait research gives for a weighted suit; 4.5 read as light on the first step).
+        [SerializeField] private float acceleration = 3.6f;
+        [SerializeField] private float deceleration = 5f;
         [SerializeField] private float airControl = 0.25f;
         [SerializeField] private float jumpHeight = 0.6f;
         [SerializeField] private float gravity = -20f;
@@ -129,6 +132,9 @@ namespace SubGame
 
         public static bool TryGet(ulong clientId, out DiverController diver) => ByClient.TryGetValue(clientId, out diver) && diver != null;
 
+        /// <summary>Every spawned diver (server checks such as the hatch interlock).</summary>
+        public static Dictionary<ulong, DiverController>.ValueCollection All => ByClient.Values;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
@@ -182,6 +188,8 @@ namespace SubGame
             if (cameraRig == null) cameraRig = GetComponentInChildren<CameraRig>(true);
             if (diverAnimator == null) diverAnimator = GetComponent<DiverAnimator>();
             if (interactor == null) interactor = GetComponent<DiverInteractor>();
+            breathing = GetComponent<BreathingAudio>();
+            if (breathing != null) breathing.enabled = false;   // the owner's helmet only (OnNetworkSpawn)
             eyeHeight = standingEyeHeight;
         }
 
@@ -195,8 +203,15 @@ namespace SubGame
             if (audioListener != null) audioListener.enabled = owner;
             if (cameraRig != null) cameraRig.enabled = owner;
             if (interactor != null) interactor.enabled = owner;
+            if (breathing != null) breathing.enabled = owner;
             worldCC.enabled = owner;
             yaw = transform.eulerAngles.y;
+            // CR-13: a late joiner spawns the pilot's diver after the seat, so the seat's own spawn couldn't seat it.
+            foreach (PilotSeat s in PilotSeat.Spawned)
+            {
+                if (s != null && s.IsOccupied && s.Occupant == OwnerClientId && seat != s) ApplySeat(s);
+            }
+
             if (!owner) return;
 
             Local = this;

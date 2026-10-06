@@ -155,6 +155,23 @@ namespace SubGame.EditorTools
                    $"isEmission={m.IsKeywordEnabled("_EMISSION")} emission={m.GetColor("_EmissionColor")} emap={m.GetTexture("_EmissionMap")} gi={m.globalIlluminationFlags}";
         }
 
+        /// <summary>Components on every transform of an asset (e.g. whether an FBX import made an LODGroup).</summary>
+        public static string AssetComponents(string assetPath)
+        {
+            var go = AssetDatabase.LoadAssetAtPath<GameObject>(assetPath);
+            if (go == null) return "no asset " + assetPath;
+            var sb = new StringBuilder();
+            foreach (Transform t in go.GetComponentsInChildren<Transform>(true))
+            {
+                string comps = string.Join(",", t.GetComponents<Component>().Where(c => c != null && !(c is Transform)).Select(c => c.GetType().Name));
+                sb.AppendLine(Path(t) + " [" + comps + "]");
+                if (t.TryGetComponent(out LODGroup g))
+                    sb.AppendLine("  LODs: " + string.Join(" | ", g.GetLODs().Select(l => $"{l.screenRelativeTransitionHeight:0.###}:{l.renderers.Length}")));
+            }
+
+            return sb.ToString();
+        }
+
         /// <summary>Key settings of every light whose path contains the filter (which light paints what).</summary>
         public static string Lights(string filter)
         {

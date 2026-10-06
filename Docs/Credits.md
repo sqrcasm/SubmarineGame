@@ -24,7 +24,7 @@ there is no license exposure:
 | Diver rig + 17 animation clips (on the team's SCAPH mesh) | Procedural rig/animation | `rig_diver.py`, `anim_diver.py` | Project-owned (mesh: see the SCAPH row above) |
 | FX meshes (beam cones, god rays, leviathan silhouette, bio cards) | Procedural (C#) | `Assets/Scripts/Tools/Editor/Builders/FxBuilder.cs` | Project-owned |
 | Shader Graphs + HLSL (water, light shafts, sonar CRT, bioluminescence, waterline) | Generated | `Art/ShaderSource/make_shadergraphs.py`, `Assets/Shaders/HLSL` | Project-owned |
-| All sound effects, loops and ambience beds (113 clips) | Synthesized (numpy) | `Art/AudioSource/make_audio.py` | Project-owned |
+| All sound effects, loops and ambience beds | Synthesized (numpy); since pass E1 some one-shots also carry recorded CC0 layers (see *Audio* below) | `Art/AudioSource/make_audio.py` | Project-owned (CC0 layers: Kenney) |
 | UI (UI Toolkit, code + USS) | Hand-written | `Assets/Scripts/UI`, `Assets/UI/SubGame.uss` | Project-owned |
 | Station signage atlas + sign plates | Procedural (Blender 5.2 Python + numpy) | `Art/BlenderSource/scripts/build_signs.py` | Project-owned. The lettering is rasterized from Blender's built-in text font ("Bfont Regular"). Blender 5.2 bundles only Inter and Noto (SIL Open Font License 1.1) and DejaVu Sans Mono (Bitstream Vera / Arev licence), per `Blender 5.2/license/license.md`. All of these allow commercial use, and the OFL does not restrict rendered output. No font file ships with the game. |
 | Seabed terrain + rocks | Procedural (Blender 5.2 Python + numpy) | `Art/BlenderSource/scripts/build_seabed.py` | Project-owned |
@@ -84,6 +84,14 @@ smoothness). Some are re-hued (for example, the paint colours come from one gree
 The font files ship unmodified (the OFL permits bundling with software, commercial included); the SDF font assets in
 `Assets/Resources/Fonts` are generated from them by `FontBuilder.cs`. The reserved font names are not used for any
 modified version.
+
+### Audio (playtest pass E1)
+
+| Pack | Author | Source | License | Used for |
+|---|---|---|---|---|
+| Impact Sounds 1.0 (40 of its 130 clips: `footstep_concrete`, `impactMetal_light/medium/heavy`, `impactPlate_light/medium/heavy`, `impactGeneric_light`, takes 000-004) | Kenney (www.kenney.nl) | https://kenney.nl/assets/impact-sounds (downloaded without an account); decoded to WAV by `Art/AudioSource/convert_cc0.py` into `Art/AudioSource/cc0/kenney_impact/` with the pack's `License.txt` | CC0 1.0 | Recorded layers under the synthesized boots, landing, pick-up, drop, levers, hatches, clamps and hull knocks (`make_audio.py`) |
+
+The helmet breathing loops, and everything else in `Assets/Audio`, are synthesized by `make_audio.py` (project-owned).
 
 Engine packages used (Netcode for GameObjects, URP, Shader Graph, Input System, UI Toolkit, Test Framework) are Unity
 packages under the Unity Companion License. UI text uses the two OFL families above (it used Unity's default runtime

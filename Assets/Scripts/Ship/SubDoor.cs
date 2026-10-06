@@ -6,6 +6,8 @@ namespace SubGame
     /// <summary>
     /// A hinged or sliding door/hatch on the submarine. Open state is server-authoritative; every peer animates the
     /// leaf locally (eased) and plays the mechanism sounds. The leaf's collider is mirrored into the interior proxy.
+    /// Interlock (LV-012): the server won't close a door on a diver standing in its doorway; a close asked for while
+    /// someone is there waits until they step clear, and a closing leaf swings back open if someone steps in.
     /// </summary>
     public class SubDoor : NetworkBehaviour, IInteractable
     {
@@ -34,6 +36,10 @@ namespace SubGame
         private Quaternion closedRotation;
         private float t;
         private SubmarineVessel vessel;
+        private Bounds doorway;          // the closed leaf, in the parent's space, grown to the doorway
+        private bool hasDoorway;
+        private bool closeWanted;
+        private float obstructedToastAt = -10f;
 
         public bool IsOpen => t > 0.7f;
         public bool TargetOpen => open.Value;
@@ -45,6 +51,37 @@ namespace SubGame
             closedPosition = transform.localPosition;
             closedRotation = transform.localRotation;
             vessel = GetComponentInParent<SubmarineVessel>();
+            MeshFilter mf = GetComponentInChildren<MeshFilter>();
+            if (mf != null && mf.sharedMesh != null && transform.parent != null)
+            {
+                Matrix4x4 m = transform.parent.worldToLocalMatrix * mf.transform.localToWorldMatrix;
+                Bounds b = mf.sharedMesh.bounds;
+                Vector3 c = m.MultiplyPoint3x4(b.center);
+                Vector3 e = b.extents;
+                Vector3 ax = m.MultiplyVector(new Vector3(e.x, 0f, 0f)), ay = m.MultiplyVector(new Vector3(0f, e.y, 0f)), az = m.MultiplyVector(new Vector3(0f, 0f, e.z));
+                var ext = new Vector3(Mathf.Abs(ax.x) + Mathf.Abs(ay.x) + Mathf.Abs(az.x), Mathf.Abs(ax.y) + Mathf.Abs(ay.y) + Mathf.Abs(az.y),
+                    Mathf.Abs(ax.z) + Mathf.Abs(ay.z) + Mathf.Abs(az.z));
+                doorway = new Bounds(c, ext * 2f);
+                doorway.Expand(new Vector3(0.7f, 0.2f, 0.7f));   // a body's width either side of the leaf's plane
+                hasDoorway = true;
+            }
+        }
+
+        /// <summary>A diver's body is in the doorway (server-side interlock check).</summary>
+        public bool Obstructed
+        {
+            get
+            {
+                if (!hasDoorway || transform.parent == null) return false;
+                foreach (DiverController d in DiverController.All)
+                {
+                    if (d == null || d.IsDead) continue;
+                    Vector3 local = transform.parent.InverseTransformPoint(d.transform.position + Vector3.up * 0.9f);
+                    if (doorway.Contains(local)) return true;
+                }
+
+                return false;
+            }
         }
 
         public override void OnNetworkSpawn()
@@ -67,7 +104,15 @@ namespace SubGame
 
         public void ServerSetOpen(bool value)
         {
-            if (IsServer) open.Value = value;
+            if (!IsServer) return;
+            if (!value && Obstructed)
+            {
+                closeWanted = true;   // closes once the doorway is clear (Update)
+                return;
+            }
+
+            closeWanted = false;
+            open.Value = value;
         }
 
         public string GetPrompt(DiverController diver)
@@ -93,11 +138,42 @@ namespace SubGame
         private void ToggleRpc()
         {
             if (!open.Value && requiresDocked && vessel != null && !vessel.IsDocked) return;
+            if (open.Value && Obstructed)
+            {
+                ObstructedRpc();
+                return;
+            }
+
+            closeWanted = false;
             open.Value = !open.Value;
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void ObstructedRpc()
+        {
+            if (Time.time - obstructedToastAt < 2f) return;
+            obstructedToastAt = Time.time;
+            Toast.Show("Someone is in the hatchway.", 2.5f);
+            AudioDirector.PlayOneShot(SfxId.UiDeny, transform.position, 0.6f);
         }
 
         private void Update()
         {
+            if (IsServer && IsSpawned)
+            {
+                bool obstructed = (closeWanted || (!open.Value && t > 0.02f)) && Obstructed;
+                if (!open.Value && t > 0.02f && obstructed)
+                {
+                    open.Value = true;          // swing back off whoever stepped in
+                    closeWanted = true;
+                }
+                else if (closeWanted && !obstructed)
+                {
+                    closeWanted = false;
+                    open.Value = false;
+                }
+            }
+
             float target = open.Value ? 1f : 0f;
             if (Mathf.Approximately(t, target)) return;
             t = Mathf.MoveTowards(t, target, Time.deltaTime / Mathf.Max(0.05f, duration));

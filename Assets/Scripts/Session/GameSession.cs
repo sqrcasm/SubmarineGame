@@ -30,6 +30,7 @@ namespace SubGame
         [SerializeField] private GameConfig config;
         [SerializeField] private bool persist = true;
         [SerializeField] private string saveSlot = SaveSystem.DefaultSlot;
+        private float saveRetryAt = -1f;
         [SerializeField] private GameObject submarinePrefab;
         [SerializeField] private GameObject genericScrapPrefab;
         [SerializeField] private float stowReach = 4f;
@@ -104,7 +105,16 @@ namespace SubGame
             {
                 bool usePersistence = persist && !DisablePersistence && !RuntimeFlags.DisablePersistence;
                 saves = new SaveSystem(usePersistence ? (ISaveStorage)new FileSaveStorage() : new MemorySaveStorage());
-                if (!usePersistence || !saves.TryLoad(out state, saveSlot) || state == null) state = ExpeditionState.CreateNew(config);
+                LoadResult loaded = usePersistence ? saves.Load(out state, saveSlot) : LoadResult.NoSave;
+                if (loaded == LoadResult.Corrupt || loaded == LoadResult.NewerVersion)
+                {
+                    // Never save over a file we couldn't read (CR-16): keep it beside the new one.
+                    string backup = saves.SetAside(saveSlot);
+                    Debug.LogWarning($"[Save] {saveSlot} could not be read ({loaded}); kept as {backup}.json, starting a new expedition.");
+                    Toast.Show(loaded == LoadResult.NewerVersion ? "Save from a newer version kept aside. New expedition." : "Save damaged: kept aside. New expedition.", 6f);
+                }
+
+                if (loaded != LoadResult.Loaded || state == null) state = ExpeditionState.CreateNew(config);
                 if (config != null && config.FindMap(state.selectedMapId) == null && config.DefaultMap != null) state.selectedMapId = config.DefaultMap.Id;
                 economy = new EconomyService(config, state);
                 quotes = economy;
@@ -189,9 +199,27 @@ namespace SubGame
 
         // ------------------------------------------------------------------ state replication
 
+        /// <summary>Writes the save. A failed write (a locked file, a full disk) never throws into the transaction that
+        /// asked for it (CR-16): it is retried every few seconds until it lands.</summary>
         private void Save()
         {
-            if (saves != null && state != null) saves.Save(state, saveSlot);
+            if (saves == null || state == null) return;
+            try
+            {
+                saves.Save(state, saveSlot);
+                if (saveRetryAt > 0f) Debug.Log("[Save] write recovered");
+                saveRetryAt = -1f;
+            }
+            catch (Exception e) when (e is System.IO.IOException || e is UnauthorizedAccessException)
+            {
+                if (saveRetryAt < 0f) Debug.LogWarning("[Save] write failed, retrying: " + e.Message);
+                saveRetryAt = Time.unscaledTime + 3f;
+            }
+        }
+
+        private void Update()
+        {
+            if (saveRetryAt > 0f && Time.unscaledTime >= saveRetryAt && IsServer) Save();
         }
 
         private void RaiseChanged()
@@ -251,6 +279,23 @@ namespace SubGame
 
         private static TransactionResult Fail(TransactionStatus status, string message) => TransactionResult.Fail(status, message);
 
+        // CR-14: a client's transaction must come from a diver standing at a terminal of the right kind (with slack
+        // for latency). The host owns the save anyway, so its own requests (and the capture tools') are trusted.
+        private const float TerminalReach = 4.5f;
+
+        private bool AtTerminal(ulong sender, TerminalKind kind)
+        {
+            if (sender == NetworkManager.ServerClientId) return true;
+            return DiverController.TryGet(sender, out DiverController diver) && StationTerminal.AnyWithin(kind, diver.transform.position, TerminalReach);
+        }
+
+        private bool RefuseAway(ulong sender, TerminalKind kind)
+        {
+            if (AtTerminal(sender, kind)) return false;
+            Reply(sender, Fail(TransactionStatus.Invalid, "Step up to the terminal."), SfxId.None);
+            return true;
+        }
+
         // ------------------------------------------------------------------ transactions (any peer → server)
 
         public void RequestBuyFuel(float liters) => BuyFuelRpc(liters);
@@ -279,6 +324,7 @@ namespace SubGame
         private void BuyFuelRpc(float liters, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
+            if (RefuseAway(sender, TerminalKind.FuelPump)) return;
             if (!SubDocked())
             {
                 Reply(sender, Fail(TransactionStatus.Locked, "Dock the submarine to take on fuel."), SfxId.None);
@@ -292,6 +338,7 @@ namespace SubGame
         private void RepairRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
+            if (RefuseAway(sender, TerminalKind.Workshop)) return;
             if (!SubDocked())
             {
                 Reply(sender, Fail(TransactionStatus.Locked, "Dock the submarine to patch the hull."), SfxId.None);
@@ -311,6 +358,8 @@ namespace SubGame
                 return;
             }
 
+            if (RefuseAway(sender, TerminalKind.Workshop)) return;
+
             if (!SubDocked())
             {
                 Reply(sender, Fail(TransactionStatus.Locked, "Upgrades are fitted in the dock."), SfxId.None);
@@ -324,6 +373,7 @@ namespace SubGame
         private void SupplyRpc(int index, RpcParams rpcParams = default)
         {
             ItemDefinition item = index >= 0 && index < config.Items.Count ? config.Items[index] : null;
+            if (RefuseAway(rpcParams.Receive.SenderClientId, TerminalKind.Supplies)) return;
             Complete(economy.BuySupply(item), rpcParams.Receive.SenderClientId, SfxId.UiBuy);
         }
 
@@ -332,6 +382,7 @@ namespace SubGame
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (!DiverController.TryGet(sender, out DiverController diver) || diver.Inventory == null) return;
+            if (RefuseAway(sender, TerminalKind.Salvage)) return;
             carriedScratch.Clear();
             diver.Inventory.ServerTakeAll(carriedScratch);
             scrapScratch.Clear();
@@ -349,6 +400,7 @@ namespace SubGame
         private void SellHoldRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
+            if (RefuseAway(sender, TerminalKind.Salvage)) return;
             if (!SubDocked())
             {
                 Reply(sender, Fail(TransactionStatus.Locked, "The cargo hold can only be unloaded in the dock."), SfxId.None);
@@ -407,6 +459,7 @@ namespace SubGame
         private void SelectMapRpc(int index, RpcParams rpcParams = default)
         {
             MapDefinition map = index >= 0 && index < config.Maps.Count ? config.Maps[index] : null;
+            if (RefuseAway(rpcParams.Receive.SenderClientId, TerminalKind.ExpeditionBoard)) return;
             Complete(economy.SelectMap(map), rpcParams.Receive.SenderClientId, SfxId.UiClick);
         }
 
