@@ -299,7 +299,8 @@ namespace SubGame.EditorTools
             Transform airlockT = BuildUtil.Require(root, "Door_AirlockInner");
             BoxCollider airlockBox = BuildUtil.FitBox(airlockT.gameObject);
             var airlock = airlockT.gameObject.AddComponent<SubDoor>();
-            ConfigureDoor(airlock, SubDoor.Motion.Slide, Vector3.forward, 1.62f, 1.1f, "Open the airlock door", "Close the airlock door", false, true, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
+            // Slides 1.5 m: the 1.54 m leaf clears the opening and stops at bulkhead B2 (1.62 drove it 18 cm into it).
+            ConfigureDoor(airlock, SubDoor.Motion.Slide, Vector3.forward, 1.5f, 1.1f, "Open the airlock door", "Close the airlock door", false, true, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
 
             Transform engineT = BuildUtil.Require(root, "Door_Engine");
             BoxCollider engineBox = BuildUtil.FitBox(engineT.gameObject);

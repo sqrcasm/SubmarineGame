@@ -23,6 +23,12 @@ OUT = os.path.join(blib.ROOT, "Assets", "Art", "Environment")
 X0, X1, Z0, Z1 = -480.0, 320.0, -260.0, 740.0
 CHUNK = 100.0
 STEP = 4.0
+# Far seabed (playtest LV-004): coarse 200 m chunks at a 16 m grid round the detailed area, out to the foundry and the
+# trench cathedral (20 m grid), with skirts that hide the cracks where they meet the 4 m chunks.
+FX0, FX1, FZ0, FZ1 = X0 - 400.0, X1 + 800.0, Z0 - 200.0, Z1 + 1400.0
+FAR_CHUNK = 200.0
+FAR_STEP = 20.0   # divides FAR_CHUNK: no gaps between far chunks
+FOUNDRY, CATHEDRAL = (-520.0, 780.0), (900.0, 1850.0)
 SILT, ROCK = "M_Env_Silt", "M_Env_Rock"
 
 # Noise fields sampled bilinearly (periodic, so no seams anywhere).
@@ -60,6 +66,9 @@ def height(x, z):
     # chapel bowl at (30, 420)
     d = math.hypot(x - 30.0, z - 420.0)
     y -= 6.0 * (1.0 - smoothstep(0.0, 70.0, d))
+    # the foundry's basin (about 260 m down) and the cathedral's trench (about 640 m down)
+    y -= 55.0 * (1.0 - smoothstep(0.0, 160.0, math.hypot(x - FOUNDRY[0], z - FOUNDRY[1])))
+    y -= 350.0 * (1.0 - smoothstep(0.0, 260.0, math.hypot(x - CATHEDRAL[0], z - CATHEDRAL[1])))
     rough = 0.25 + 0.75 * (1.0 - flat)
     y += sample(_large, x, z, 520.0) * 9.0 * rough
     y += sample(_mid, x, z, 160.0) * 2.5 * rough
@@ -97,6 +106,53 @@ def build_chunk(cx, cz):
     mesh.update()
     # Ensure the surface faces up (Blender +Z == Unity +Y).
     if sum(p.normal.z for p in mesh.polygons) < 0:
+        for poly in mesh.polygons:
+            poly.flip()
+        mesh.update()
+    mesh.materials.append(blib.material(SILT))
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def build_far_chunk(cx, cz):
+    """Coarse chunk (cx, cz) covering [cx, cx+FAR_CHUNK) x [cz, cz+FAR_CHUNK), plus 4 m skirts on its edges."""
+    n = int(FAR_CHUNK / FAR_STEP)
+    verts, uvs, faces = [], [], []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            x, z = cx + i * FAR_STEP, cz + j * FAR_STEP
+            verts.append((x, height(x, z), z))
+            uvs.append((x / 8.0, z / 8.0))
+    for j in range(n):
+        for i in range(n):
+            a = j * (n + 1) + i
+            faces.append((a, a + n + 1, a + n + 2, a + 1))
+    # skirts: each border edge drops a 4 m curtain
+    border = ([(i, 0) for i in range(n + 1)], [(n, j) for j in range(n + 1)], [(i, n) for i in range(n, -1, -1)], [(0, j) for j in range(n, -1, -1)])
+    for edge in border:
+        base = len(verts)
+        for (i, j) in edge:
+            x, y, z = verts[j * (n + 1) + i]
+            verts.append((x, y - 4.0, z))
+            uvs.append((x / 8.0, (z - 4.0) / 8.0))
+        for k in range(len(edge) - 1):
+            (i0, j0), (i1, j1) = edge[k], edge[k + 1]
+            a, b = j0 * (n + 1) + i0, j1 * (n + 1) + i1
+            faces.append((a, b, base + k + 1, base + k))
+    name = f"SeabedFar_{int((cx - FX0) // FAR_CHUNK)}_{int((cz - FZ0) // FAR_CHUNK)}"
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata([blib.u2b(v) for v in verts], [], faces)
+    mesh.validate()
+    uv = mesh.uv_layers.new(name="UVMap")
+    for poly in mesh.polygons:
+        for li in poly.loop_indices:
+            uv.data[li].uv = uvs[mesh.loops[li].vertex_index]
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    mesh.update()
+    top = [p for p in mesh.polygons if abs(p.normal.z) > 0.2]
+    if sum(p.normal.z for p in top) < 0:
         for poly in mesh.polygons:
             poly.flip()
         mesh.update()
@@ -149,7 +205,21 @@ def main():
             chunks.append(o)
             cx += CHUNK
         cz += CHUNK
-    print(f"SEABED chunks={len(chunks)} tris={blib.tri_count(chunks)} height@station={height(0, 0):.2f} @chapel={height(30, 420):.2f}")
+    far = []
+    cz = FZ0
+    while cz < FZ1 - 1e-3:
+        cx = FX0
+        while cx < FX1 - 1e-3:
+            inside = X0 <= cx and cx + FAR_CHUNK <= X1 and Z0 <= cz and cz + FAR_CHUNK <= Z1
+            if not inside:
+                o = build_far_chunk(cx, cz)
+                o.parent = root
+                far.append(o)
+            cx += FAR_CHUNK
+        cz += FAR_CHUNK
+    chunks += far
+    print(f"SEABED chunks={len(chunks)} (far {len(far)}) tris={blib.tri_count(chunks)} height@station={height(0, 0):.2f} @chapel={height(30, 420):.2f} "
+          f"@foundry={height(*FOUNDRY):.2f} @cathedral={height(*CATHEDRAL):.2f}")
     blib.export_fbx(os.path.join(OUT, "SM_Env_Seabed.fbx"), [root])
     rocks = []
     for i in range(5):

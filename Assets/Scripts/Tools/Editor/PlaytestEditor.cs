@@ -126,6 +126,17 @@ namespace SubGame.EditorTools
             return sb.ToString();
         }
 
+        /// <summary>Moves a named object in the open scene and saves it (small layout fixes without a scene rebuild).</summary>
+        public static string MoveObject(string name, float x, float y, float z)
+        {
+            GameObject go = GameObject.Find(name);
+            if (go == null) return "not found: " + name;
+            go.transform.position = new Vector3(x, y, z);
+            UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(go.scene);
+            UnityEditor.SceneManagement.EditorSceneManager.SaveScene(go.scene);
+            return name + " -> " + go.transform.position;
+        }
+
         /// <summary>Sets a string PlayerPref (e.g. subgame.herotag for the hero shots' file suffix).</summary>
         public static string SetPref(string key, string value)
         {
@@ -142,6 +153,21 @@ namespace SubGame.EditorTools
             string kws = string.Join(",", m.enabledKeywords.Select(k => k.name));
             return $"{m.name} shader={m.shader.name} keywords=[{kws}] shaderKeywords=[{string.Join(",", m.shaderKeywords)}] " +
                    $"isEmission={m.IsKeywordEnabled("_EMISSION")} emission={m.GetColor("_EmissionColor")} emap={m.GetTexture("_EmissionMap")} gi={m.globalIlluminationFlags}";
+        }
+
+        /// <summary>Key settings of every light whose path contains the filter (which light paints what).</summary>
+        public static string Lights(string filter)
+        {
+            var sb = new StringBuilder();
+            foreach (Light l in Object.FindObjectsByType<Light>(FindObjectsInactive.Include))
+            {
+                if (!Path(l.transform).Contains(filter)) continue;
+                sb.AppendLine($"{Path(l.transform)} {l.type} {l.lightmapBakeType} int={l.intensity:0.##} col={l.color} range={l.range:0.#} " +
+                              $"angle={l.spotAngle:0} shadows={l.shadows} mask={l.cullingMask} layers={l.renderingLayerMask} " +
+                              $"cookie={(l.cookie != null ? l.cookie.name : "-")} pos={l.transform.position:F1} rot={l.transform.eulerAngles:F0} on={l.isActiveAndEnabled}");
+            }
+
+            return sb.ToString();
         }
 
         /// <summary>Lists the open scene's hierarchy down to a depth, with child counts and components.</summary>

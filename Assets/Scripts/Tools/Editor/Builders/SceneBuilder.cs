@@ -164,7 +164,7 @@ namespace SubGame.EditorTools
         /// <summary>Raycasts the generated seabed straight down at (x, z).</summary>
         private static bool Ground(Vector3 xz, out Vector3 point)
         {
-            if (Physics.Raycast(new Vector3(xz.x, -3f, xz.z), Vector3.down, out RaycastHit hit, 400f, ~0, QueryTriggerInteraction.Ignore))
+            if (Physics.Raycast(new Vector3(xz.x, -3f, xz.z), Vector3.down, out RaycastHit hit, 900f, ~0, QueryTriggerInteraction.Ignore))   // the trench floor is 600 m down
             {
                 point = hit.point;
                 return true;
@@ -419,6 +419,9 @@ namespace SubGame.EditorTools
             // Boarding gangway from the port deck to the sub's outer hatch (deck slightly proud of the floor).
             GameObject gangway = Place(Kit + "SM_Kit_Gangway.fbx", services, new Vector3(-5.15f, 0.015f, 0.3f), 90f, PropFlags, null, "Gangway_Hatch");
             if (gangway != null) SetFlags(gangway, PropFlags);
+            // Pre-dive checklist board beside the gangway head (PT-008), facing the spawn points: the first open step's
+            // lamp blinks in the opening view, left of the hatch so it never hides it.
+            Checklist(services, ChecklistPosition, ChecklistYaw);
 
             // Docking clamps either side of the pool; arms swing up when the sub releases.
             foreach (float z in new[] { -8f, 7f })
@@ -441,8 +444,9 @@ namespace SubGame.EditorTools
             // Port-wall signs sit under the pipe bundle (y 3.1-3.7) and between the caged lamps (z = -12, -4, 4, 12).
             Sign(services, "Salvage", new Vector3(-11.995f, 2.45f, 6.0f), 90f);
             Sign(services, "Supplies", new Vector3(-11.995f, 2.55f, -1.5f), 90f);
-            Sign(services, "Workshop", new Vector3(-11.995f, 2.55f, -9.5f), 90f);
-            Sign(services, "Fuel", new Vector3(-11.995f, 2.6f, -6.8f), 90f);
+            // Clear of the wall pillar at z -8 (it hid "P" and "F" from an angle: "WORKSHOI", "UEL").
+            Sign(services, "Workshop", new Vector3(-11.995f, 2.55f, -10.2f), 90f);
+            Sign(services, "Fuel", new Vector3(-11.995f, 2.6f, -5.6f), 90f);
             Sign(services, "Expeditions", new Vector3(-6.5f, 3.3f, 15.995f), 180f);
             Sign(services, "Hazard", new Vector3(7.995f, 1.5f, -6f), -90f);
             Sign(services, "Hazard", new Vector3(7.995f, 1.5f, 6f), -90f);
@@ -481,6 +485,54 @@ namespace SubGame.EditorTools
             if (notice == null) return null;
             foreach (MeshRenderer r in notice.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
             return notice;
+        }
+
+        private static readonly Vector3 ChecklistPosition = new Vector3(-5.0f, 0f, 2.2f);
+        private const float ChecklistYaw = -95f;
+
+        /// <summary>Adds or replaces the checklist board in the open station scene without a rebuild (probe-lit: no
+        /// re-bake needed).</summary>
+        [MenuItem("SubGame/Build/Upgrade Checklist Board")]
+        public static string UpgradeChecklist()
+        {
+            GameObject services = GameObject.Find("Station/Services");
+            if (services == null) return "no Station/Services in the open scene";
+            Transform old = services.transform.Find("Notice_Checklist");
+            if (old != null) Object.DestroyImmediate(old.gameObject);
+            Checklist(services.transform, ChecklistPosition, ChecklistYaw);
+            EditorSceneManager.MarkSceneDirty(services.scene);
+            EditorSceneManager.SaveScene(services.scene);
+            return "checklist board at " + ChecklistPosition;
+        }
+
+        /// <summary>The pre-dive checklist board (build_notices.py): its jewel lamps go to a LaunchChecklist (lit at
+        /// runtime, so not static), plus colliders for the post and the plate.</summary>
+        private static void Checklist(Transform parent, Vector3 pos, float yaw)
+        {
+            GameObject board = Notice(parent, "Checklist", pos, yaw);
+            if (board == null) return;
+            var next = new Renderer[LaunchChecklist.StepCount];
+            var done = new Renderer[LaunchChecklist.StepCount];
+            foreach (MeshRenderer r in board.GetComponentsInChildren<MeshRenderer>(true))
+            {
+                string n = r.gameObject.name;
+                bool isNext = n.StartsWith("Lamp_Next_"), isDone = n.StartsWith("Lamp_Done_");
+                if (!isNext && !isDone) continue;
+                int i = n[n.Length - 1] - '0';
+                if (i < 0 || i >= LaunchChecklist.StepCount) continue;
+                if (isNext) next[i] = r;
+                else done[i] = r;
+                GameObjectUtility.SetStaticEditorFlags(r.gameObject, 0);
+                r.shadowCastingMode = ShadowCastingMode.Off;
+            }
+
+            var post = board.AddComponent<BoxCollider>();
+            post.center = new Vector3(0f, 0.6f, 0f);
+            post.size = new Vector3(0.14f, 1.2f, 0.14f);
+            var plate = board.AddComponent<BoxCollider>();
+            plate.center = new Vector3(0f, 1.42f, 0.03f);
+            plate.size = new Vector3(0.86f, 0.46f, 0.08f);
+            board.AddComponent<LaunchChecklist>().Configure(next, done);
         }
 
         private static GameObject Sign(Transform parent, string key, Vector3 pos, float yaw)
@@ -841,6 +893,10 @@ namespace SubGame.EditorTools
             sunGo.AddComponent<UniversalAdditionalLightData>();
             sun.cookie = AssetDatabase.LoadAssetAtPath<Texture>("Assets/Art/Textures/FX/Caustics/T_FX_Caustics_00.png");
             RenderSettings.sun = sun;
+            // Saved off: play starts in the hangar, where UnderwaterEnvironment keeps it off, and ramps it up in open
+            // water. Left on (it has no shadows), it painted its caustic cookie over the docked sub in edit-mode shots.
+            sun.intensity = 0f;
+            sun.enabled = false;
         }
 
         private static void BuildSystems(Transform parent)

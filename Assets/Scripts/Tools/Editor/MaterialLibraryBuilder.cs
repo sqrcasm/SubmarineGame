@@ -213,6 +213,11 @@ namespace SubGame.EditorTools
             lamp.enableInstancing = true;
             EditorUtility.SetDirty(lamp);
 
+            // Jewel lamps on the pre-dive checklist board (PT-008): tinted glass, dark until LaunchChecklist lights one
+            // through a property block. Same emission rule as the annunciators.
+            Jewel(lit, "M_Lamp_JewelAmber", new Color(0.42f, 0.2f, 0.03f));
+            Jewel(lit, "M_Lamp_JewelGreen", new Color(0.09f, 0.24f, 0.12f));
+
             // Mesh decals (build_decals.py atlas, pass D2): rust streaks, grime washes, rust blooms, hull numbers. Alpha
             // blended but drawn in the opaque queue (2450) so the underwater pass absorbs them with the hull; no shadows.
             Material decal = GetOrCreate("M_Decal_Grime", lit);
@@ -243,6 +248,21 @@ namespace SubGame.EditorTools
             m.SetColor("_EmissionColor", color * intensity);
             // Bulbs/strips feed baked GI in the static station; on the moving sub they are just bloom sources.
             m.globalIlluminationFlags = bakedGI ? MaterialGlobalIlluminationFlags.BakedEmissive : MaterialGlobalIlluminationFlags.None;
+            m.enableInstancing = true;
+            EditorUtility.SetDirty(m);
+        }
+
+        /// <summary>A switched jewel lamp: glossy tinted glass, emission on but near black until a property block lights it.</summary>
+        private static void Jewel(Shader lit, string name, Color glass)
+        {
+            Material m = GetOrCreate(name, lit);
+            m.SetColor("_BaseColor", glass);
+            m.SetFloat("_Smoothness", 0.88f);
+            m.SetFloat("_Metallic", 0f);
+            m.SetTexture("_EmissionMap", null);
+            m.SetColor("_EmissionColor", new Color(0.002f, 0.002f, 0.002f));
+            m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
+            SetKeyword(m, "_EMISSION", true);
             m.enableInstancing = true;
             EditorUtility.SetDirty(m);
         }

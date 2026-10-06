@@ -66,6 +66,7 @@ namespace SubGame
 
         private Vector3 lastPosition;
         private Vector3 smoothedVelocity;
+        private PilotSeat pilotSeat;
 
         /// <summary>Raised on every peer when the hull takes a hit (intensity 0..1, world point).</summary>
         public event Action<float, Vector3> Impacted;
@@ -90,6 +91,9 @@ namespace SubGame
         public SubmarineStatsDefinition Definition => definition;
         public SubmarineInterior Interior => interior;
         public SubDoor OuterHatch => outerHatch;
+        public PilotSeat Seat => pilotSeat != null ? pilotSeat : pilotSeat = GetComponentInChildren<PilotSeat>(true);
+        /// <summary>How far from every cradle the sub must get before a cradle will take it back ("clear of the pool").</summary>
+        public float RecoveryArmDistance => recoveryArmDistance;
         public float ThrottleVisual => throttleVisual.Value / 100f;
         public float VerticalVisual => verticalVisual.Value / 100f;
         public float YawVisual => yawVisual.Value / 100f;
