@@ -144,13 +144,86 @@ Same machine and settings, Pass 2 development build. Changes since Pass 1:
     `SubmarineGame.exe -perfcapture -screen-width 1920 -screen-height 1080 -screen-fullscreen 0`, which writes
     `perf_results.md` next to the executable.
 
+### Playtest pass (E4), 2026-10-06
+
+Same machine and settings, development build of the playtest branch after passes A–E: the HD diver with foot and hand
+IK, the underwater volume pass, the rebuilt sub (exterior and interior), station kit, props and rocks (with LODs), the
+station's exterior lamps, CRT terminals and SSAO on Medium and High.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.69 / 2.31 | 1.25 | 0.52 | 0.64 | 96 | 1,136 (1,088 / 0 / 47) | 0 | 403,977 | 448 |
+| Low | Dock (sub + services) | 1.70 / 2.34 | 1.25 | 0.50 | 0.61 | 81 | 724 (680 / 0 / 43) | 0 | 268,622 | 445 |
+| Low | Sub interior (mid deck) | 1.61 / 2.24 | 1.14 | 0.48 | 0.73 | 76 | 606 (574 / 0 / 31) | 0 | 229,016 | 433 |
+| Low | Open water under station | 1.69 / 2.22 | 1.34 | 0.52 | 0.54 | 118 | 1,367 (1,318 / 0 / 48) | 0 | 374,449 | 443 |
+| Medium | Hangar overview | 1.85 / 2.57 | 1.30 | 0.59 | 0.90 | 115 | 2,220 (2,151 / 0 / 68) | 0 | 834,535 | 465 |
+| Medium | Dock (sub + services) | 1.81 / 2.58 | 1.23 | 0.54 | 0.89 | 92 | 1,410 (1,350 / 0 / 59) | 0 | 588,091 | 459 |
+| Medium | Sub interior (mid deck) | 1.82 / 2.47 | 1.17 | 0.55 | 1.12 | 83 | 1,159 (1,123 / 0 / 35) | 0 | 530,337 | 461 |
+| Medium | Open water under station | 1.82 / 2.45 | 1.39 | 0.60 | 0.67 | 133 | 2,673 (2,604 / 0 / 68) | 0 | 743,250 | 461 |
+| High | Hangar overview | 2.09 / 2.86 | 1.35 | 0.67 | 1.29 | 131 | 2,247 (2,178 / 0 / 68) | 0 | 913,432 | 495 |
+| High | Dock (sub + services) | 2.03 / 2.72 | 1.24 | 0.61 | 1.28 | 108 | 1,416 (1,356 / 0 / 59) | 0 | 642,830 | 488 |
+| High | Sub interior (mid deck) | 2.10 / 2.51 | 1.19 | 0.69 | 1.62 | 99 | 1,167 (1,131 / 0 / 35) | 0 | 561,996 | 497 |
+| High | Open water under station | 2.00 / 2.72 | 1.46 | 0.68 | 0.90 | 145 | 2,681 (2,612 / 0 / 68) | 0 | 774,841 | 484 |
+
+**Allocations.** The first capture of this pass showed about 1,045 B/frame. `ProfileAllocReport` put 605 B of it in
+`DiverIK` (scratch arrays made per foot per frame in the IK pass, and a tuple array in the review counters). Both now
+reuse buffers (FixLog 61). Profiled again (dock view, 231 frames):
+- **Low 263 B/frame, Medium 276 B/frame.**
+- **Project code: 0 B per frame.** The only script entry is the dash page rebuild (`HelmDisplay`, about 45 B four times
+  a second).
+- **Unity's `EventSystem.Update`: 224 B/frame in 7 allocations**, one per world-space CRT panel (five terminals, the dash
+  and its sonar scope). Pass 2 measured 32 B with no CRTs. This is package code, so it is left alone. The next step, if
+  it ever matters, is to enable the panels' event handling only while a terminal is in use.
+- UI Toolkit layout and repaint, and URP light-cookie setup, add a few bytes.
+
+**Budgets on Low (worst view):**
+
+| Budget | Measured | Limit |
+|---|---|---|
+| SetPass calls | 118 | 400 |
+| Triangles | 404k (hangar) | 300–500k |
+| Frame here | 1.70 ms | — |
+
+**Estimated frame on the target hardware.** Per the brief, each tier is meant for one class of machine. The GPU
+ratios are the same as above. The CPU estimate assumes a laptop i5 at 2–2.5× slower single-thread.
+
+| Tier | Target machine | GPU here | GPU estimate | CPU main estimate | Estimated frame |
+|---|---|---|---|---|---|
+| Low | Iris Xe | 0.54–0.73 ms | ×11 → 5.9–8.0 ms | 2.3–3.4 ms | GPU-bound, about 8 ms or less (60 fps with about 4 ms to spare) |
+| Medium | GTX 1650 | 0.67–1.12 ms | ×6 → 4.0–6.7 ms | 2.5–3.5 ms | about 7 ms or less |
+| High | RTX 3060 | 0.90–1.62 ms | ×2 → 1.8–3.2 ms | 2.5–3.7 ms | CPU-bound, about 4 ms |
+
+The heaviest view on the GPU is now the sub interior (78k-triangle interior, many lamps), not the hangar. These are
+still estimates: confirm them on real laptops (*Manual steps*).
+
+**Draw calls.** The kit and props went from boxes to detailed meshes with several materials each, so draws rose. On
+Low they went from 931 to 1,367, and on High from 1,799 to 2,681. Kit LODs and rock LODs held the triangles down:
+the editor hangar view went from 1,046k to 890k when they went in. The draws are SRP-Batched and cost 0.5–0.7 ms of
+render thread here, which is not where any tier is bound. Static batching of the station kit is the next lever if a
+CPU-bound machine shows up. It is not switched on, because it would cost memory and build time for no frame-time gain on
+the GPU-bound tiers.
+
 ## Summary across passes (Low tier, worst view)
 
-| | Baseline | Pass 1 | Pass 2 |
-|---|---|---|---|
-| Frame ms (this machine) | 1.26 | 1.24 | 1.08 |
-| GPU ms | 0.52 | 0.58 | 0.53 |
-| SetPass | 85 | 84 | 83 |
-| Triangles | 217k | 235k | 166k |
-| Lit fragment variants | 2,496 | 480 | 256 |
-| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 |
+| | Baseline | Pass 1 | Pass 2 | Playtest E4 |
+|---|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 |
+| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 |
+| SetPass | 85 | 84 | 83 | 118 |
+| Triangles | 217k | 235k | 166k | 404k |
+| Lit fragment variants | 2,496 | 480 | 256 | — |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) |
+
+## Manual steps
+
+These need a person and a target machine:
+
+1. Build with *SubGame > Build Windows Player* (development, so the allocation profiles are written), or use the
+   build in `Builds/Win64`.
+2. On each target laptop (Iris Xe for Low, GTX 1650 for Medium, RTX 3060 for High), plugged in and in the
+   performance power mode, run:
+   `SubmarineGame.exe -perfcapture -screen-width 1920 -screen-height 1080 -screen-fullscreen 0`
+3. Each run writes `perf_results.md` (every tier, four views) and `perf_alloc_low.raw` / `perf_alloc_medium.raw` next
+   to the executable, then quits after about two minutes.
+4. Paste the tables into this report in place of the estimates. If a tier misses 16.6 ms, the cheapest levers in order:
+   SSAO off on that tier, lower render scale, fewer marine-snow particles, then static batching of the station kit.

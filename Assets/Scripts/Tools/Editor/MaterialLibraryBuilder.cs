@@ -152,6 +152,17 @@ namespace SubGame.EditorTools
             // the volume pass leaves about 5 % of green and nothing of red.
             Emissive(lit, "M_Emit_Marker", new Color(1f, 0.82f, 0.62f), 28f, bakedGI: false);
             Jewel(lit, "M_Emit_StrobeLens", new Color(0.62f, 0.68f, 0.72f, 1f));
+            // Gauge glass (ART-006): nearly clear, very smooth, so the dials keep their reading and catch the cabin lamps.
+            Material gaugeGlass = GetOrCreate("M_Sub_GaugeGlass", lit);
+            gaugeGlass.SetColor("_BaseColor", new Color(0.78f, 0.84f, 0.84f, 0.07f));
+            gaugeGlass.SetFloat("_Metallic", 0f);
+            gaugeGlass.SetFloat("_Smoothness", 0.97f);
+            gaugeGlass.SetTexture("_MetallicGlossMap", null);
+            gaugeGlass.SetFloat("_Surface", 1f);
+            gaugeGlass.SetFloat("_Blend", 0f);
+            BaseShaderGUI.SetMaterialKeywords(gaugeGlass, LitGUI.SetMaterialKeywords);
+            gaugeGlass.enableInstancing = true;
+            EditorUtility.SetDirty(gaugeGlass);
             // Lettered enamel placards in the sub (build_placards.py atlas; they were bars standing in for text).
             Material placards = GetOrCreate("M_Sub_Placards", lit);
             placards.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture>("Assets/Art/Textures/Props/T_Sub_Placards_BC.png"));

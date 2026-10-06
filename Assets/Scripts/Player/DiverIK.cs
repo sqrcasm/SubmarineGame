@@ -56,6 +56,8 @@ namespace SubGame
 
         private Animator animator;
         private Foot left, right;
+        private readonly Vector3[] solePoints = new Vector3[3];
+        private readonly float[] soleHeights = new float[3];
         private float pelvisOffset;
         private float lookWeight;
         private float handWeightL, handWeightR;
@@ -173,7 +175,7 @@ namespace SubGame
             // The animated sole's lift above the model's own floor plane (keeps steps and swings intact).
             float lift = Vector3.Dot(goal - transform.position, up) - bottom;
             Vector3 origin = goal + up * rayAbove;
-            if (!CastDown(origin, -up, rayAbove + rayBelow, interior, out Vector3 point, out Vector3 normal)) return;
+            if (!CastDown(origin, -up, rayAbove + rayBelow, footRadius, interior, out Vector3 point, out Vector3 normal)) return;
             Vector3 sole = point + up * Mathf.Max(lift, 0f);
             f.Target = sole + up * bottom;
             f.GroundDelta = Vector3.Dot(f.Target - goal, up);
@@ -202,8 +204,8 @@ namespace SubGame
                 Vector3 shift = up * f.GroundDelta;
                 Vector3 acc = Vector3.zero;
                 float wsum = 0f;
-                var pts = new Vector3[3];
-                var hs = new float[3];
+                Vector3[] pts = solePoints;     // reused scratch: this ran 4 allocations a frame (pass E perf capture)
+                float[] hs = soleHeights;
                 for (int k = 0; k < 3; k++)
                 {
                     pts[k] = f.AnimGoal + f.AnimRot * f.Sole[k] + shift;
@@ -329,27 +331,31 @@ namespace SubGame
             if (calibrated)
             {
                 Transform support = diverAnimator != null ? diverAnimator.transform.parent : null;
-                foreach ((Foot f, HumanBodyBones toe) in new[] { (left, HumanBodyBones.LeftToes), (right, HumanBodyBones.RightToes) })
-                {
-                    if (!f.Locked || !f.PointLocked[1] || f.Weight < 0.99f) continue;
-                    Transform t = animator.GetBoneTransform(toe);
-                    float dd = Vector3.ProjectOnPlane(FromSupport(support, f.PointLock[1]) - t.position, transform.up).magnitude;
-                    lockDriftSum += dd;
-                    lockDriftN++;
-                    LockDriftMax = Mathf.Max(LockDriftMax, dd);
-                    Transform ft = animator.GetBoneTransform(toe == HumanBodyBones.LeftToes ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
-                    TargetMissSum += (ft.position - f.LastTarget).magnitude;
-                    // Model check: the ball predicted from the goal frame vs the real toes joint (horizontal).
-                    Vector3 predicted = f.LastTarget + f.AnimRot * f.BallJoint;
-                    ModelErrSum += Vector3.ProjectOnPlane(predicted - t.position, transform.up).magnitude;
-                    RotErrSum += Quaternion.Angle(f.AnimRot, ft.rotation * Quaternion.Inverse(CalFootToGoal(toe)));
-                }
+                MeasureLock(ref left, HumanBodyBones.LeftToes, support);
+                MeasureLock(ref right, HumanBodyBones.RightToes, support);
             }
 
             if (calibrated || !goalsSampled || left.Weight > 0.001f || right.Weight > 0.001f) return;
             if (!Calibrate(ref left, HumanBodyBones.LeftFoot, HumanBodyBones.LeftToes)) return;
             if (!Calibrate(ref right, HumanBodyBones.RightFoot, HumanBodyBones.RightToes)) return;
             calibrated = true;
+        }
+
+        /// <summary>Review counters for one foot (no allocation: the tuple array this replaced cost 380 B a frame).</summary>
+        private void MeasureLock(ref Foot f, HumanBodyBones toe, Transform support)
+        {
+            if (!f.Locked || !f.PointLocked[1] || f.Weight < 0.99f) return;
+            Transform t = animator.GetBoneTransform(toe);
+            float dd = Vector3.ProjectOnPlane(FromSupport(support, f.PointLock[1]) - t.position, transform.up).magnitude;
+            lockDriftSum += dd;
+            lockDriftN++;
+            LockDriftMax = Mathf.Max(LockDriftMax, dd);
+            Transform ft = animator.GetBoneTransform(toe == HumanBodyBones.LeftToes ? HumanBodyBones.LeftFoot : HumanBodyBones.RightFoot);
+            TargetMissSum += (ft.position - f.LastTarget).magnitude;
+            // Model check: the ball predicted from the goal frame vs the real toes joint (horizontal).
+            Vector3 predicted = f.LastTarget + f.AnimRot * f.BallJoint;
+            ModelErrSum += Vector3.ProjectOnPlane(predicted - t.position, transform.up).magnitude;
+            RotErrSum += Quaternion.Angle(f.AnimRot, ft.rotation * Quaternion.Inverse(CalFootToGoal(toe)));
         }
 
         private bool Calibrate(ref Foot f, HumanBodyBones footBone, HumanBodyBones toeBone)
@@ -371,7 +377,7 @@ namespace SubGame
             return true;
         }
 
-        private static bool CastDown(Vector3 origin, Vector3 dir, float distance, SubmarineInterior interior, out Vector3 point, out Vector3 normal)
+        private static bool CastDown(Vector3 origin, Vector3 dir, float distance, float radius, SubmarineInterior interior, out Vector3 point, out Vector3 normal)
         {
             point = default;
             normal = Vector3.up;
@@ -382,7 +388,7 @@ namespace SubGame
                 Vector3 localDir = interior.transform.InverseTransformDirection(dir);
                 Vector3 proxyOrigin = interior.LocalToProxy(localOrigin);
                 if (!Physics.Raycast(proxyOrigin, localDir, out RaycastHit ph, distance, ProxyMask, QueryTriggerInteraction.Ignore)
-                    && !Physics.SphereCast(proxyOrigin, 0.05f, localDir, out ph, distance, ProxyMask, QueryTriggerInteraction.Ignore))
+                    && !Physics.SphereCast(proxyOrigin, radius, localDir, out ph, distance, ProxyMask, QueryTriggerInteraction.Ignore))
                     return false;
                 Vector3 proxyPoint = proxyOrigin + localDir * Vector3.Dot(ph.point - proxyOrigin, localDir);
                 point = interior.LocalToWorld(interior.ProxyToLocal(proxyPoint));
@@ -392,7 +398,7 @@ namespace SubGame
 
             // A ray gives the floor right under the foot and its face normal; the sphere is only the fallback for gaps.
             if (!Physics.Raycast(origin, dir, out RaycastHit hit, distance, GroundMask, QueryTriggerInteraction.Ignore)
-                && !Physics.SphereCast(origin, 0.05f, dir, out hit, distance, GroundMask, QueryTriggerInteraction.Ignore)) return false;
+                && !Physics.SphereCast(origin, radius, dir, out hit, distance, GroundMask, QueryTriggerInteraction.Ignore)) return false;
             point = origin + dir * Vector3.Dot(hit.point - origin, dir);
             normal = hit.normal;
             return true;
