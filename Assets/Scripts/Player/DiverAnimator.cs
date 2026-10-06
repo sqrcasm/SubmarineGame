@@ -12,6 +12,8 @@ namespace SubGame
         Flinch = 4,
         InteractHeavy = 5,
         Climb = 6,
+        IdleLook = 7,
+        IdleGauge = 8,
     }
 
     /// <summary>
@@ -46,6 +48,8 @@ namespace SubGame
         private static readonly int InteractHeavyId = Animator.StringToHash("InteractHeavy");
         private static readonly int PickUpId = Animator.StringToHash("PickUp");
         private static readonly int FlinchId = Animator.StringToHash("Flinch");
+        private static readonly int IdleLookId = Animator.StringToHash("IdleLook");
+        private static readonly int IdleGaugeId = Animator.StringToHash("IdleGauge");
         private static readonly int BreathPhaseId = Animator.StringToHash("BreathPhase");
         private static readonly int EmptyStateId = Animator.StringToHash("Empty");
         private static readonly int TurnLeftStateId = Animator.StringToHash("TurnLeft");
@@ -153,6 +157,13 @@ namespace SubGame
         /// <summary>True while the body renders shadow-only (the owner's first-person view).</summary>
         public bool OwnerView => ownerView;
 
+        /// <summary>Review tooling (PlaytestBot "diver"): the next idle variation starts after this many seconds still.</summary>
+        public void DebugIdleSoon(float seconds)
+        {
+            idleFor = 0f;
+            nextIdleVariation = seconds;
+        }
+
         /// <summary>Local trigger plus replication to everyone else. Call on the owner.</summary>
         public void PlayAction(DiverAction action)
         {
@@ -216,6 +227,8 @@ namespace SubGame
                 case DiverAction.InteractHeavy: Action(InteractHeavyId); break;
                 case DiverAction.PickUp: Action(PickUpId); break;
                 case DiverAction.Flinch: Action(FlinchId); break;
+                case DiverAction.IdleLook: Action(IdleLookId); break;
+                case DiverAction.IdleGauge: Action(IdleGaugeId); break;
             }
         }
 
@@ -268,6 +281,7 @@ namespace SubGame
             UpdateActionLayer(dt);
             UpdateGait(grounded && !swimming && !seated && !dead, speed);
             UpdateBreath(owner, speed, dead, dt);
+            UpdateIdleVariation(owner, grounded && !swimming && !seated && !dead, speed, dt);
             UpdateLean(body, grounded && !swimming && !seated && !dead, dt);
         }
 
@@ -386,6 +400,27 @@ namespace SubGame
         }
 
         private int breathLayer = -1;
+        private float idleFor;
+        private float nextIdleVariation = 12f;
+        private bool lastIdleWasLook;
+
+        /// <summary>Idle variations (believability): after 10-18 s standing still, with no menu open, the owner's diver
+        /// looks around or checks the wrist gauge (upper body; replicated like any action). Moving off fades it out.</summary>
+        private void UpdateIdleVariation(bool owner, bool onFoot, float speed, float dt)
+        {
+            if (animator.layerCount < 2) return;
+            AnimatorStateInfo st = animator.GetCurrentAnimatorStateInfo(1);
+            bool inVariation = st.shortNameHash == IdleLookId || st.shortNameHash == IdleGaugeId;
+            if (inVariation && (speed > 0.25f || !onFoot) && !animator.IsInTransition(1)) animator.CrossFadeInFixedTime(EmptyStateId, 0.3f, 1);
+            if (!owner) return;
+            bool still = onFoot && speed < 0.05f && actionWeight < 0.01f && !(carry != null && carry.Carrying) && !UIState.InputBlocked;
+            idleFor = still ? idleFor + dt : 0f;
+            if (idleFor < nextIdleVariation) return;
+            lastIdleWasLook = !lastIdleWasLook;
+            PlayAction(lastIdleWasLook ? DiverAction.IdleLook : DiverAction.IdleGauge);
+            idleFor = 0f;
+            nextIdleVariation = Random.Range(10f, 18f);
+        }
         private float lean;
         private float lastForward;
         private Transform leanChest, leanUpper;

@@ -4,7 +4,7 @@ using System.IO;
 using System.Linq;
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
+using UnityEditor.Rendering.Universal.ShaderGUI;
 
 namespace SubGame.EditorTools
 {
@@ -256,12 +256,9 @@ namespace SubGame.EditorTools
             glass.SetFloat("_Smoothness", 0.96f);
             glass.SetFloat("_Surface", 1f);
             glass.SetFloat("_Blend", 0f);
-            glass.SetFloat("_ZWrite", 0f);
-            glass.SetFloat("_SrcBlend", (float)BlendMode.SrcAlpha);
-            glass.SetFloat("_DstBlend", (float)BlendMode.OneMinusSrcAlpha);
-            glass.renderQueue = (int)RenderQueue.Transparent;
-            glass.SetOverrideTag("RenderType", "Transparent");
-            glass.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            // Blend state and keywords exactly as URP's material inspector sets them (premultiplied, specular kept), so
+            // touching the material in the editor no longer flips _SrcBlend between imports.
+            BaseShaderGUI.SetMaterialKeywords(glass, LitGUI.SetMaterialKeywords);
             EditorUtility.SetDirty(glass);
             AssetDatabase.SaveAssets();
         }
