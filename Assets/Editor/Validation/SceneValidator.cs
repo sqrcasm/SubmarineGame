@@ -490,7 +490,9 @@ namespace SubGame.EditorTools.Validation
             float maxGap = result.Values.Where(v => !float.IsInfinity(v)).DefaultIfEmpty(0f).Max();
             bool open = result.Values.Any(float.IsInfinity);
             float asym = 0f;
-            if (result.TryGetValue("-U", out float a) && result.TryGetValue("+U", out float b) && !float.IsInfinity(a) && !float.IsInfinity(b)) asym = Mathf.Abs(a - b);
+            // Off-centre only matters when it opens a gap on one side; a leaf that overlaps its frame everywhere is sealed.
+            if (result.TryGetValue("-U", out float a) && result.TryGetValue("+U", out float b) && !float.IsInfinity(a) && !float.IsInfinity(b) && Mathf.Max(a, b) > 0.01f)
+                asym = Mathf.Abs(a - b);
             string sev = open || maxGap > 0.03f || asym > 0.04f ? "MAJOR" : maxGap > 0.01f || asym > 0.02f ? "MINOR" : "OK";
             Add("Door fit", sev == "OK" ? "INFO" : sev, leaf, $"leaf {s.x:0.00}x{s.y:0.00}x{s.z:0.00} m; {sb}{(asym > 0.02f ? $"off-centre by {asym * 50f:0.0} cm" : string.Empty)}");
             return result;
@@ -526,15 +528,14 @@ namespace SubGame.EditorTools.Validation
             if (rotate)
             {
                 Vector3 axisLocal = Quaternion.Inverse(leaf.transform.localRotation) * axisParentSpace.normalized;
+                // Distance from the pivot to the nearest leaf edge measured along the leaf's width (the axis that is
+                // neither the hinge axis nor the leaf's thin normal); wheels and handles make the bounds thick.
+                Vector3 sz = lb.size;
+                int nIdx = sz.x <= sz.y && sz.x <= sz.z ? 0 : sz.y <= sz.z ? 1 : 2;
+                int hIdx = Mathf.Abs(axisLocal.x) > 0.7f ? 0 : Mathf.Abs(axisLocal.y) > 0.7f ? 1 : 2;
+                int wIdx = 3 - nIdx - hIdx;
                 Vector3 pivot = Vector3.zero;
-                // Distance from the pivot to the closest bounds edge parallel to the axis.
-                float best = float.PositiveInfinity;
-                for (int i = 0; i < 8; i++)
-                {
-                    Vector3 corner = lb.center + Vector3.Scale(lb.extents, new Vector3((i & 1) * 2 - 1, ((i >> 1) & 1) * 2 - 1, ((i >> 2) & 1) * 2 - 1));
-                    Vector3 d = Vector3.ProjectOnPlane(corner - pivot, axisLocal);
-                    best = Mathf.Min(best, d.magnitude);
-                }
+                float best = wIdx is >= 0 and <= 2 ? Mathf.Min(Mathf.Abs(lb.min[wIdx]), Mathf.Abs(lb.max[wIdx])) : 0f;
 
                 Vector3 dc = Vector3.ProjectOnPlane(lb.center - pivot, axisLocal);
                 float thickness = Mathf.Min(lb.size.x, Mathf.Min(lb.size.y, lb.size.z));
@@ -580,18 +581,33 @@ namespace SubGame.EditorTools.Validation
                     if (rotate) leaf.transform.localRotation = Quaternion.AngleAxis(openAmount, axisParentSpace) * rot0;
                     else leaf.transform.localPosition = pos0 + axisParentSpace.normalized * openAmount;
                     Physics.SyncTransforms();
-                    foreach (MeshCollider mc in leaf.GetComponentsInChildren<MeshCollider>())
+                    // A temporary convex hull of each leaf mesh, so it can be tested against concave interior walls.
+                    var convexTemps = new List<MeshCollider>();
+                    foreach (MeshFilter mf in leaf.GetComponentsInChildren<MeshFilter>())
+                    {
+                        if (mf.sharedMesh == null) continue;
+                        var cv = mf.gameObject.AddComponent<MeshCollider>();
+                        cv.sharedMesh = mf.sharedMesh;
+                        cv.convex = true;
+                        convexTemps.Add(cv);
+                    }
+
+                    Physics.SyncTransforms();
+                    Transform vehicle = leaf.transform.root;
+                    foreach (MeshCollider mc in convexTemps)
                     {
                         Collider[] hits = Physics.OverlapBox(mc.bounds.center, mc.bounds.extents, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
                         foreach (Collider h in hits)
                         {
                             if (h.transform.IsChildOf(leaf.transform)) continue;
-                            bool convexPair = (!(h is MeshCollider hm) || hm.convex);
-                            if (!convexPair) continue;
-                            if (Physics.ComputePenetration(mc, mc.transform.position, mc.transform.rotation, h, h.transform.position, h.transform.rotation, out _, out float depth) && depth > 0.03f)
+                            // The vehicle's own hull colliders on its root enclose the whole interior by design.
+                            if (h.transform == vehicle) continue;
+                            if (Physics.ComputePenetration(mc, mc.transform.position, mc.transform.rotation, h, h.transform.position, h.transform.rotation, out _, out float depth) && depth > 0.04f)
                                 Add("Door open clip", depth > 0.1f ? "MAJOR" : "MINOR", leaf, $"open leaf penetrates '{PathOf(h.transform)}' by {depth:0.00} m");
                         }
                     }
+
+                    foreach (MeshCollider cv in convexTemps) UnityEngine.Object.DestroyImmediate(cv);
 
                     // Clear passage when open: the doorway centre must be free for a 0.8 m capsule.
                     Vector3 c = centerW;

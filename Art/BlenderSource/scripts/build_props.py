@@ -200,7 +200,8 @@ def SM_Prop_UpgradeBench():
         rr = 0.17 if (k // 2) % 2 == 0 else 0.14
         gear_poly.append((rr * math.cos(a), rr * math.sin(a)))
     mb.prism(gear_poly, 0.04, BRASS, m=trs((ex - 0.02, Hb + 0.2, 0.05), (0, 90, 0)))
-    mb.tube([(ex + 0.1, Hb + 0.3, 0.05), (ex + 0.3, Hb + 0.45, 0.05), (ex + 0.45, Hb + 0.2, 0.2)], 0.03, BRASS, segments=8, bend=0.08)
+    # Feed pipe from the housing over to the bench top (it floated in the air beside the housing: static scan).
+    mb.tube([(ex - 0.15, Hb + 0.2, 0.05), (ex + 0.05, Hb + 0.42, 0.08), (ex + 0.3, Hb + 0.03, 0.2)], 0.03, BRASS, segments=8, bend=0.08)
     col = MB("SM_Prop_UpgradeBench_COL")
     col.box((0, Hb / 2, 0), (L, Hb, D), IRON)
     return [mb.build(), col.build(weighted=False)]
@@ -279,7 +280,7 @@ def SM_Prop_Crane():
     hk = MB("Hook")
     hk.cylinder((0, 0, 0), (0, -3.0, 0), 0.02, IRON, segments=5, caps=False)
     hk.box((0, -3.1, 0), (0.22, 0.25, 0.12), OCHRE, bevel=0.02)
-    hk.torus((0, -3.38, 0.04), (0, 0, 1), 0.11, 0.03, IRON, seg_major=14, seg_minor=5)
+    hk.torus((0, -3.33, 0.0), (0, 0, 1), 0.11, 0.03, IRON, seg_major=14, seg_minor=5)   # hangs from the block (was 1.5 cm below it)
     h = hk.build()
     h.location = blib.u2b((0, -0.4, 0))
     h.parent = t
@@ -317,7 +318,10 @@ def SM_Prop_Crate_Metal():
     for x in (-0.4, 0.0, 0.4):
         mb.box((x, h / 2, 0), (0.06, h + 0.02, d + 0.02), IRON, bevel=0.01)
     for sx in (-1, 1):
-        mb.tube([(sx * (w / 2 + 0.03), h * 0.6, -0.12), (sx * (w / 2 + 0.09), h * 0.62, 0.0), (sx * (w / 2 + 0.03), h * 0.6, 0.12)], 0.015, BRASS, segments=5)
+        # Side handle on two welded brackets (it used to float 1.5 cm off the face: playtest LV-002).
+        for zz in (-0.13, 0.13):
+            mb.box((sx * (w / 2 + 0.012), h * 0.6, zz), (0.03, 0.06, 0.04), IRON, bevel=0.004)
+        mb.tube([(sx * (w / 2 + 0.02), h * 0.6, -0.13), (sx * (w / 2 + 0.09), h * 0.62, 0.0), (sx * (w / 2 + 0.02), h * 0.6, 0.13)], 0.015, BRASS, segments=8)
     mb.box((0, h * 0.5, d / 2 + 0.011), (0.5, 0.18, 0.004), HAZ)
     return [mb.build()]
 
@@ -339,7 +343,12 @@ def SM_Prop_GasTank():
     mb.lathe([(0, 0.0), (0.2, 0.0), (0.24, 0.05), (0.24, 1.2), (0.2, 1.32), (0.1, 1.38), (0, 1.39)], GREEN, segments=18)
     mb.lathe([(0.24, 1.0), (0.25, 1.0), (0.25, 1.06), (0.24, 1.06)], BRASS, segments=18)
     mb.cylinder((0, 1.38, 0), (0, 1.5, 0), 0.04, BRASS, segments=8)
-    mb.torus((0, 1.52, 0), (0, 1, 0), 0.06, 0.012, RED, seg_major=12, seg_minor=4)
+    # Handwheel on a hub with three spokes (the ring used to float above the stem: LV-006).
+    mb.cylinder((0, 1.49, 0), (0, 1.54, 0), 0.022, BRASS, segments=8)
+    for k in range(3):
+        a = k * 2 * math.pi / 3
+        mb.cylinder((0, 1.52, 0), (0.058 * math.cos(a), 1.52, 0.058 * math.sin(a)), 0.007, RED, segments=4)
+    mb.torus((0, 1.52, 0), (0, 1, 0), 0.06, 0.012, RED, seg_major=16, seg_minor=5)
     mb.cylinder((0, 1.45, 0), (0.12, 1.45, 0), 0.02, BRASS, segments=6)
     return [mb.build()]
 
@@ -384,7 +393,8 @@ def SM_Prop_Shelf():
         mb.box((0, y, 0), (w, 0.03, d), IRON, bevel=0.005)
         mb.box((0, y + 0.02, d / 2 - 0.01), (w, 0.04, 0.01), BRASS)
     rng = random.Random(4)
-    for y in (0.12, 0.67, 1.22):
+    # Stock stands on the plank tops (plank centre + half thickness); it hovered 2 cm above them (LV-007).
+    for y in (0.1, 0.65, 1.2):
         x = -w / 2 + 0.1
         while x < w / 2 - 0.15:
             bw = 0.12 + rng.random() * 0.18

@@ -40,6 +40,7 @@ namespace SubGame.EditorTools
 
         public static string Build()
         {
+            if (FxBuilder.Water == null || FxBuilder.GodRay == null) FxBuilder.Build();   // same guard as PrefabBuilder
             poolLights.Clear();
             Scene scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
@@ -100,6 +101,35 @@ namespace SubGame.EditorTools
         private static void SetFlags(GameObject go, StaticEditorFlags flags)
         {
             foreach (Transform t in go.GetComponentsInChildren<Transform>(true)) GameObjectUtility.SetStaticEditorFlags(t.gameObject, flags);
+        }
+
+        /// <summary>
+        /// Drops a placed prop onto whatever is below it (bench, table, floor) so set dressing never floats (LV-001).
+        /// The prop is placed above its intended spot and lowered until its renderer bounds touch the first collider below.
+        /// </summary>
+        private static GameObject Snap(GameObject go)
+        {
+            if (go == null) return null;
+            Physics.SyncTransforms();
+            Renderer[] rs = go.GetComponentsInChildren<Renderer>();
+            if (rs.Length == 0) return go;
+            Bounds b = rs[0].bounds;
+            foreach (Renderer r in rs) b.Encapsulate(r.bounds);
+            var own = new HashSet<Collider>(go.GetComponentsInChildren<Collider>(true));
+            float best = float.PositiveInfinity;
+            // Five probes (centre and inset corners) so a prop on an edge lands on the support, not past it.
+            Vector3 e = b.extents * 0.6f;
+            foreach (Vector3 o in new[] { Vector3.zero, new Vector3(e.x, 0f, e.z), new Vector3(-e.x, 0f, e.z), new Vector3(e.x, 0f, -e.z), new Vector3(-e.x, 0f, -e.z) })
+            {
+                foreach (RaycastHit h in Physics.RaycastAll(new Vector3(b.center.x + o.x, b.min.y + 0.01f, b.center.z + o.z), Vector3.down, 5f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (!own.Contains(h.collider) && h.distance < best) best = h.distance;
+                }
+            }
+
+            if (float.IsPositiveInfinity(best)) return go;
+            go.transform.position += Vector3.down * (best - 0.01f);
+            return go;
         }
 
         /// <summary>Adds a box collider fitted to the renderers when the object has no collider of its own.</summary>
@@ -234,14 +264,14 @@ namespace SubGame.EditorTools
                 float y = row * 4f;
                 for (float z = -18f; z <= 14f; z += 4f)
                 {
-                    WallPiece(walls, new Vector3(-12f, y, z), 90f, row, z, true);
-                    WallPiece(walls, new Vector3(8f, y, z), -90f, row, z, false);
+                    WallPiece(walls, new Vector3(-12f, y, z), 90f, row, z, "port");
+                    WallPiece(walls, new Vector3(8f, y, z), -90f, row, z, "starboard");
                 }
 
                 for (float x = -10f; x <= 6f; x += 4f)
                 {
-                    WallPiece(walls, new Vector3(x, y, 16f), 180f, row, x, false);
-                    WallPiece(walls, new Vector3(x, y, -20f), 0f, row, x, false);
+                    WallPiece(walls, new Vector3(x, y, 16f), 180f, row, x, "bow");
+                    WallPiece(walls, new Vector3(x, y, -20f), 0f, row, x, "stern");
                 }
             }
 
@@ -263,8 +293,8 @@ namespace SubGame.EditorTools
 
                 foreach (float x in new[] { -11.65f, 7.65f })
                 {
-                    Place(Kit + "SM_Kit_Pillar.fbx", frame, new Vector3(x, 0f, z), 0f, StructureFlags);
-                    Place(Kit + "SM_Kit_Pillar.fbx", frame, new Vector3(x, 4f, z), 0f, StructureFlags);
+                    EnsureCollider(Place(Kit + "SM_Kit_Pillar.fbx", frame, new Vector3(x, 0f, z), 0f, StructureFlags));
+                    EnsureCollider(Place(Kit + "SM_Kit_Pillar.fbx", frame, new Vector3(x, 4f, z), 0f, StructureFlags));
                 }
             }
 
@@ -290,9 +320,9 @@ namespace SubGame.EditorTools
 
             foreach (float z in new[] { -12f, -4f, 4f, 12f })
             {
-                Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(-11.97f, 2.7f, z), 90f, PropFlags);
+                Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(-12.0f, 2.7f, z), 90f, PropFlags);   // back plate on the wall (was 3 cm off)
                 PointLight(lamps, "Light_WallCage", new Vector3(-11.6f, 2.5f, z), Tungsten, 8f, 9f, LightmapBakeType.Baked);
-                Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(7.97f, 2.7f, z - 2f), -90f, PropFlags);
+                Place(Kit + "SM_Kit_Lamp_Cage.fbx", lamps, new Vector3(8.0f, 2.7f, z - 2f), -90f, PropFlags);
                 PointLight(lamps, "Light_WallCage", new Vector3(7.6f, 2.5f, z - 2f), Tungsten, 8f, 9f, LightmapBakeType.Baked);
             }
 
@@ -332,26 +362,38 @@ namespace SubGame.EditorTools
             MeshColliders(rim);
         }
 
-        private static void WallPiece(Transform parent, Vector3 pos, float yaw, int row, float along, bool portWall)
+        private static void WallPiece(Transform parent, Vector3 pos, float yaw, int row, float along, string wall)
         {
+            // Explicit layout (playtest LV-013): the old rule used Mathf.RoundToInt(along / 4), but every module centre is
+            // at x.5 modules, banker's rounding never produced k == -1, and the sealed bulkhead doors were never built.
             string piece = "SM_Kit_Wall_4x4.fbx";
-            int k = Mathf.RoundToInt(along / 4f);
-            if (row == 1 && (k & 1) == 0) piece = "SM_Kit_WallPorthole_4x4.fbx";
-            if (row == 0 && portWall && (k == -4 || k == 3)) piece = "SM_Kit_WallPorthole_4x4.fbx";
-            if (row == 0 && portWall && k == -1) piece = "SM_Kit_WallDoor_4x4.fbx";
-            GameObject wall = Place(Kit + piece, parent, pos, yaw, StructureFlags);
-            if (wall == null) return;
-            var box = wall.AddComponent<BoxCollider>();
-            box.center = new Vector3(0f, 2f, -0.15f);
-            box.size = new Vector3(4f, 4f, 0.3f);
+            if (row == 1) piece = "SM_Kit_WallPorthole_4x4.fbx";
+            if (row == 0 && wall == "port" && along <= -14f) piece = "SM_Kit_WallPorthole_4x4.fbx";
+            bool isDoor = row == 0 && ((wall == "port" && Mathf.Approximately(along, 14f)) || (wall == "stern" && Mathf.Approximately(along, 2f)));
+            if (isDoor) piece = "SM_Kit_WallDoor_4x4.fbx";
+            GameObject wallGo = Place(Kit + piece, parent, pos, yaw, StructureFlags);
+            if (wallGo == null) return;
+            if (piece == "SM_Kit_WallDoor_4x4.fbx")
+            {
+                // Door walls collide with their own mesh (the opening is filled by the sealed door's collider).
+                MeshColliders(wallGo);
+            }
+            else
+            {
+                var box = wallGo.AddComponent<BoxCollider>();
+                box.center = new Vector3(0f, 2f, -0.15f);
+                box.size = new Vector3(4f, 4f, 0.3f);
+            }
+
             if (piece == "SM_Kit_WallDoor_4x4.fbx")
             {
                 // Sealed bulkhead door to the (unbuilt) crew quarters.
-                GameObject door = Place(Kit + "SM_Kit_BulkheadDoor.fbx", wall.transform, Vector3.zero, 0f, PropFlags);
+                GameObject door = Place(Kit + "SM_Kit_BulkheadDoor.fbx", wallGo.transform, Vector3.zero, 0f, PropFlags);
                 if (door != null)
                 {
-                    door.transform.localPosition = new Vector3(-0.85f, 0.01f, -0.15f);
+                    door.transform.localPosition = new Vector3(-0.9f, 0f, 0.15f);   // in front of the coaming, 5 cm overlap
                     door.transform.localRotation = Quaternion.identity;
+                    EnsureCollider(door);
                 }
             }
         }
@@ -394,24 +436,25 @@ namespace SubGame.EditorTools
 
             // Signage over every service point, the dock and the station nameplate (wall-mounted, faces into the hall).
             Sign(services, "Station", new Vector3(-2f, 5.6f, -19.95f), 0f);
-            Sign(services, "Dock", new Vector3(-11.95f, 4.6f, 0.3f), 90f);
+            // Wall-mounted plates sit on the wall face (x = -12 / 8 / z = 16 / -20); they used to float 5 cm off it.
+            Sign(services, "Dock", new Vector3(-11.995f, 4.6f, 0.3f), 90f);
             // Port-wall signs sit under the pipe bundle (y 3.1-3.7) and between the caged lamps (z = -12, -4, 4, 12).
-            Sign(services, "Salvage", new Vector3(-11.95f, 2.45f, 6.0f), 90f);
-            Sign(services, "Supplies", new Vector3(-11.95f, 2.55f, -1.5f), 90f);
-            Sign(services, "Workshop", new Vector3(-11.95f, 2.55f, -9.5f), 90f);
-            Sign(services, "Fuel", new Vector3(-11.95f, 2.6f, -6.8f), 90f);
-            Sign(services, "Expeditions", new Vector3(-6.5f, 3.3f, 15.95f), 180f);
-            Sign(services, "Hazard", new Vector3(7.95f, 1.5f, -6f), -90f);
-            Sign(services, "Hazard", new Vector3(7.95f, 1.5f, 6f), -90f);
+            Sign(services, "Salvage", new Vector3(-11.995f, 2.45f, 6.0f), 90f);
+            Sign(services, "Supplies", new Vector3(-11.995f, 2.55f, -1.5f), 90f);
+            Sign(services, "Workshop", new Vector3(-11.995f, 2.55f, -9.5f), 90f);
+            Sign(services, "Fuel", new Vector3(-11.995f, 2.6f, -6.8f), 90f);
+            Sign(services, "Expeditions", new Vector3(-6.5f, 3.3f, 15.995f), 180f);
+            Sign(services, "Hazard", new Vector3(7.995f, 1.5f, -6f), -90f);
+            Sign(services, "Hazard", new Vector3(7.995f, 1.5f, 6f), -90f);
 
             // Storytelling notices at eye height, in the clear wall spans (pillars at z = 0 and 8, the shelf at z = 2.2):
             // a memorial by the dock, the harbourmaster's warning and a missing-sub poster, Marta's rates by her
             // counter, and the expedition chalkboard beside the board.
-            Notice(services, "Memorial", new Vector3(-11.95f, 1.3f, 1.0f), 90f);
-            Notice(services, "Crews", new Vector3(-11.95f, 1.25f, 3.15f), 90f);
-            Notice(services, "Missing", new Vector3(-11.95f, 1.22f, 3.6f), 90f);
-            Notice(services, "Rates", new Vector3(-11.95f, 1.3f, 4.35f), 90f);
-            Notice(services, "Chalkboard", new Vector3(-9.6f, 1.15f, 15.95f), 180f);
+            Notice(services, "Memorial", new Vector3(-11.995f, 1.3f, 1.0f), 90f);
+            Notice(services, "Crews", new Vector3(-11.995f, 1.25f, 3.15f), 90f);
+            Notice(services, "Missing", new Vector3(-11.995f, 1.22f, 3.6f), 90f);
+            Notice(services, "Rates", new Vector3(-11.995f, 1.3f, 4.35f), 90f);
+            Notice(services, "Chalkboard", new Vector3(-9.6f, 1.15f, 15.995f), 180f);
 
             Terminal(services, Props + "SM_Prop_FuelPump.fbx", new Vector3(-4.75f, 0f, -4.2f), -90f, TerminalKind.FuelPump, "Fuel Pump No. 2",
                 "Diesel-electric blend, metered by the litre. Payment up front.", "Use the fuel pump", new Color(1f, 0.6f, 0.25f), new Vector3(0f, 1.0f, 0.1f));
@@ -477,7 +520,7 @@ namespace SubGame.EditorTools
 
         private static void BuildClutter(Transform parent)
         {
-            void P(string name, Vector3 pos, float yaw, bool collide = true)
+            GameObject P(string name, Vector3 pos, float yaw, bool collide = true)
             {
                 GameObject go = Place(Props + name + ".fbx", parent, pos, yaw, PropFlags);
                 if (collide) EnsureCollider(go);
@@ -485,15 +528,17 @@ namespace SubGame.EditorTools
                 {
                     foreach (MeshRenderer r in go.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
                 }
+
+                return go;
             }
 
             // Stern deck: salvage drop-off with today's haul (the test scrap spawns around it).
             P("SM_Prop_ScrapPile", new Vector3(-9.2f, 0f, -17.4f), 20f);
             P("SM_Prop_Crate_Wood", new Vector3(-11f, 0f, -18.6f), 5f);
-            P("SM_Prop_Crate_Wood", new Vector3(-11.1f, 0f, -17.3f), -12f);
+            P("SM_Prop_Crate_Wood", new Vector3(-10.9f, 0f, -15.0f), -12f);   // clear of the scrap pile and the pillar (LV-009)
             P("SM_Prop_Crate_Metal", new Vector3(-6.4f, 0f, -18.8f), 0f);
             P("SM_Prop_Barrel", new Vector3(-5.4f, 0f, -19.1f), 0f);
-            P("SM_Prop_Barrel", new Vector3(-4.7f, 0f, -18.7f), 40f);
+            P("SM_Prop_Barrel", new Vector3(-4.6f, 0f, -18.55f), 40f);
             P("SM_Prop_GasTank", new Vector3(4.6f, 0f, -19.3f), 0f);
             P("SM_Prop_GasTank", new Vector3(5.2f, 0f, -19.3f), 0f);
 
@@ -502,12 +547,13 @@ namespace SubGame.EditorTools
             P("SM_Prop_Locker", new Vector3(-11.6f, 0f, -4.9f), 90f);
             P("SM_Prop_Locker_Forced", new Vector3(-11.6f, 0f, -4.2f), 90f);
             P("SM_Prop_Shelf", new Vector3(-11.55f, 0f, 2.2f), 90f);
-            P("SM_Prop_Toolbox", new Vector3(-10.4f, 0.95f, -9.2f), 30f, false);
+            // On the workbench top (it hung in mid-air 0.3 m past the bench edge: LV-001). Snapped to the surface below.
+            Snap(P("SM_Prop_Toolbox", new Vector3(-11.2f, 1.6f, -8.85f), 30f, false));
             P("SM_Prop_Table", new Vector3(-8.2f, 0f, 11.2f), 10f);
-            P("SM_Prop_Chair", new Vector3(-8.9f, 0f, 11.6f), 110f);
-            P("SM_Prop_Chair", new Vector3(-7.4f, 0f, 10.6f), -70f);
-            P("SM_Prop_Mug", new Vector3(-8.0f, 0.78f, 11.3f), 0f, false);
-            P("SM_Prop_Mug", new Vector3(-8.5f, 0.78f, 11.0f), 200f, false);
+            P("SM_Prop_Chair", new Vector3(-9.65f, 0f, 12.0f), 110f);   // pulled out of the table end (LV-009)
+            P("SM_Prop_Chair", new Vector3(-6.95f, 0f, 10.45f), -70f);   // clear of the table end (LV-009)
+            Snap(P("SM_Prop_Mug", new Vector3(-8.0f, 1.2f, 11.3f), 0f, false));
+            Snap(P("SM_Prop_Mug", new Vector3(-8.5f, 1.2f, 11.0f), 200f, false));
 
             // Starboard deck: crates waiting for the crane, bollards at the pool edge.
             P("SM_Prop_Crate_Metal", new Vector3(6.6f, 0f, -14.2f), 12f);
@@ -516,11 +562,9 @@ namespace SubGame.EditorTools
             P("SM_Prop_Barrel", new Vector3(7.2f, 0f, 3.5f), 0f);
             P("SM_Prop_Barrel", new Vector3(6.6f, 0f, 4.1f), 70f);
             P("SM_Prop_Bunk", new Vector3(7.4f, 0f, 10.5f), -90f);
-            foreach (float z in new[] { -12f, -2f, 9f })
-            {
-                P("SM_Prop_Bollard", new Vector3(-4.55f, 0f, z + 2.4f), 0f);
-                P("SM_Prop_Bollard", new Vector3(4.55f, 0f, z + 2.4f), 0f);
-            }
+            // Bollards at the pool edge, kept clear of the boarding gangway (z -0.4 .. 1.0): one used to sit on it (PT-006).
+            foreach (float z in new[] { -9.6f, 3.2f, 11.4f }) P("SM_Prop_Bollard", new Vector3(-4.55f, 0f, z), 0f);
+            foreach (float z in new[] { -9.6f, 0.4f, 11.4f }) P("SM_Prop_Bollard", new Vector3(4.55f, 0f, z), 0f);
 
             // Railings along the pool edge where nobody needs to board (bow and stern ends).
             foreach (float x in new[] { -4f, 0f })
@@ -553,7 +597,8 @@ namespace SubGame.EditorTools
             }
 
             // Floodlights under the station deck aimed at the seabed (realtime, no shadows), red beacons on the roof.
-            foreach (Vector3 p in new[] { new Vector3(-12.3f, -0.6f, -10f), new Vector3(8.3f, -0.6f, 6f), new Vector3(-2f, -0.6f, 16.3f), new Vector3(-2f, -0.6f, -20.3f) })
+            // Mounted to the deck underside (y -0.2) inside its footprint; they used to hang free 0.3 m below and outside it.
+            foreach (Vector3 p in new[] { new Vector3(-11.6f, -0.3f, -10f), new Vector3(7.6f, -0.3f, 6f), new Vector3(-2f, -0.3f, 15.6f), new Vector3(-2f, -0.3f, -19.6f) })
             {
                 Place(Kit + "SM_Kit_Floodlight.fbx", parent, p, 0f, PropFlags);
                 Vector3 outward = new Vector3(p.x + 2f, 0f, p.z + 2f).normalized;
@@ -719,12 +764,19 @@ namespace SubGame.EditorTools
                 root.transform.position = spots[i];
                 var visuals = new GameObject("Visuals");
                 visuals.transform.SetParent(root.transform, false);
-                Place(Kit + "SM_Kit_Pillar.fbx", visuals.transform, spots[i] + new Vector3(-3f, -4f, 1f), 20f, 0);
-                GameObject leaning = Place(Kit + "SM_Kit_Pillar.fbx", visuals.transform, spots[i] + new Vector3(2.5f, -4f, -1f), 0f, 0);
+                // Ruin pieces stand on (and sink into) the seabed under the marker; they floated 2 m above it (LV-004).
+                Vector3 Base(Vector3 offset)
+                {
+                    Vector3 p = spots[i] + offset;
+                    return Ground(p, out Vector3 g) ? g + Vector3.down * 0.3f : new Vector3(p.x, spots[i].y - 6.3f, p.z);
+                }
+
+                Place(Kit + "SM_Kit_Pillar.fbx", visuals.transform, Base(new Vector3(-3f, 0f, 1f)), 20f, 0);
+                GameObject leaning = Place(Kit + "SM_Kit_Pillar.fbx", visuals.transform, Base(new Vector3(2.5f, 0f, -1f)), 0f, 0);
                 if (leaning != null) leaning.transform.rotation = Quaternion.Euler(0f, 40f, 24f);
-                Place(Kit + "SM_Kit_WallPorthole_4x4.fbx", visuals.transform, spots[i] + new Vector3(0f, -4f, 3f), 180f, 0);
-                Place(Kit + "SM_Kit_Beacon.fbx", visuals.transform, spots[i] + new Vector3(-3f, 0.05f, 1f), 0f, 0);
-                Light beacon = PointLight(visuals.transform, "Beacon", spots[i] + new Vector3(-3f, 0.6f, 1f), new Color(1f, 0.55f, 0.2f), 60f, 420f, LightmapBakeType.Realtime);
+                Place(Kit + "SM_Kit_WallPorthole_4x4.fbx", visuals.transform, Base(new Vector3(0f, 0f, 3f)), 180f, 0);
+                Place(Kit + "SM_Kit_Beacon.fbx", visuals.transform, Base(new Vector3(-3f, 0f, 1f)) + Vector3.up * 4.05f, 0f, 0);
+                Light beacon = PointLight(visuals.transform, "Beacon", Base(new Vector3(-3f, 0f, 1f)) + Vector3.up * 4.6f, new Color(1f, 0.55f, 0.2f), 60f, 420f, LightmapBakeType.Realtime);
                 root.AddComponent<RuinMarker>().Configure(map, beacon, visuals);
             }
         }
