@@ -164,10 +164,11 @@ def SM_Kit_WallDoor_4x4():
 
 @asset
 def SM_Kit_BulkheadDoor():
-    """Door leaf; pivot on the hinge line at floor level, leaf extends toward +X. Fits SM_Kit_WallDoor_4x4 placed at
-    local (-0.85, 0.01, -0.15) of the wall."""
+    """Watertight door leaf; pivot on the hinge line at floor level, leaf extends toward +X. It overlaps the doorway
+    by 5 cm all round and sits in front of the coaming: place it at local (-(DOOR_W / 2 + 0.05), 0, 0.15) of
+    SM_Kit_WallDoor_4x4 (playtest LV-013: the inset leaf left a 4 cm light gap and was 3.5 cm off-centre)."""
     mb = MB("SM_Kit_BulkheadDoor")
-    w, h, r, t = DOOR_W - 0.04, DOOR_H - 0.03, DOOR_R - 0.02, 0.1
+    w, h, r, t = DOOR_W + 0.1, DOOR_H + 0.05, DOOR_R + 0.05, 0.1
     outline = rounded_top_outline(w, h, r, 6)
     outline = [(x + w / 2, y) for x, y in outline]
     mb.prism(outline, t, IRON, m=trs((0, 0, -t / 2)))
@@ -426,7 +427,7 @@ def SM_Kit_Lamp_Dome():
 def SM_Kit_Floodlight():
     """Gantry floodlight on a yoke; beam points toward -Y by default, rotate the prefab to aim."""
     mb = MB("SM_Kit_Floodlight")
-    mb.box((0, 0.05, 0), (0.5, 0.1, 0.18), IRON, bevel=0.01)
+    mb.box((0, 0.05, 0), (0.7, 0.1, 0.18), IRON, bevel=0.01)   # mount plate spans the yoke arms (was 0.5: arms floated)
     for x in (-0.3, 0.3):
         mb.box((x, -0.18, 0), (0.05, 0.4, 0.12), IRON, bevel=0.01)
     mb.cylinder((-0.33, -0.3, 0), (0.33, -0.3, 0), 0.03, BRASS, segments=8)
