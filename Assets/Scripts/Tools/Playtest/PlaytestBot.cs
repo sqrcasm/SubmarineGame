@@ -1,0 +1,1141 @@
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.UIElements;
+using Cursor = UnityEngine.Cursor;
+using MouseButton = UnityEngine.InputSystem.LowLevel.MouseButton;
+
+namespace SubGame.Playtest
+{
+    /// <summary>
+    /// PLAYTEST DIAGNOSTIC TOOL (added by the 2026-10 playtest pass; editor/development builds only).
+    /// Plays the game through the REAL input path: it adds a virtual keyboard and mouse to the Input System and presses
+    /// keys / moves the mouse exactly like a player, instead of calling Debug* hooks. Every step is logged to
+    /// Docs/Playtest/Logs/{scenario}.log with the diver, seat, interaction-prompt, toast and submarine state, and key views
+    /// are saved as screenshots. Start it from the editor bridge in play mode: exec SubGame.Playtest.PlaytestBot.Begin helm
+    /// </summary>
+    public class PlaytestBot : MonoBehaviour
+    {
+        public static string Status = "idle";
+        public static string LogPath;
+
+        private string scenario;
+        private Keyboard kb;
+        private Mouse mouse;
+        private readonly HashSet<Key> held = new HashSet<Key>();
+        private Vector2 pendingDelta;
+        private readonly StringBuilder log = new StringBuilder();
+        private readonly List<string> toasts = new List<string>();
+        private readonly List<string> errors = new List<string>();
+        private InputSettings originalSettings;
+        private string shotDir;
+        private int failures;
+
+        public static string Begin(string scenario)
+        {
+            if (!Application.isPlaying) return "not playing";
+            var existing = FindAnyObjectByType<PlaytestBot>();
+            if (existing != null) Destroy(existing.gameObject);
+            var go = new GameObject("PlaytestBot");
+            DontDestroyOnLoad(go);
+            var bot = go.AddComponent<PlaytestBot>();
+            bot.scenario = scenario;
+            Status = "starting " + scenario;
+            return "started " + scenario;
+        }
+
+        public static string GetStatus() => Status;
+
+        private void Awake()
+        {
+            string root = Path.GetDirectoryName(Application.dataPath) ?? ".";
+            shotDir = Path.Combine(root, "Docs", "Playtest", "Screenshots", "before");
+            Directory.CreateDirectory(shotDir);
+            Directory.CreateDirectory(Path.Combine(root, "Docs", "Playtest", "Logs"));
+        }
+
+        private IEnumerator Start()
+        {
+            LogPath = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Logs", "playtest_" + scenario + ".log");
+            Application.logMessageReceived += OnLog;
+            Toast.Shown += OnToast;
+
+            // Route all device input to the game even though the Game view does not have keyboard focus.
+            originalSettings = InputSystem.settings;
+            InputSettings s = Instantiate(originalSettings);
+            s.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+            s.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+            InputSystem.settings = s;
+            kb = InputSystem.AddDevice<Keyboard>("PlaytestKeyboard");
+            mouse = InputSystem.AddDevice<Mouse>("PlaytestMouse");
+
+            Log($"=== Playtest '{scenario}' {DateTime.Now:yyyy-MM-dd HH:mm:ss}, Unity {Application.unityVersion}, screen {Screen.width}x{Screen.height}");
+            float timeout = Time.realtimeSinceStartup + 30f;
+            while ((GameSession.Instance == null || !GameSession.Instance.IsReady || SubmarineVessel.Main == null || DiverController.Local == null)
+                   && Time.realtimeSinceStartup < timeout)
+                yield return null;
+            if (DiverController.Local == null)
+            {
+                Log("FAIL: session never became ready");
+                Finish();
+                yield break;
+            }
+
+            yield return Wait(1.0f);
+            IEnumerator body = scenario switch
+            {
+                "helm" => HelmScenario(),
+                "station" => StationScenario(),
+                "edge" => EdgeScenario(),
+                "views" => ViewsScenario(),
+                "doors" => DoorsScenario(),
+                "hero" => HeroScenario(),
+                "ui" => UiScenario(),
+                _ => Unknown()
+            };
+            while (true)
+            {
+                object current;
+                try
+                {
+                    if (!body.MoveNext()) break;
+                    current = body.Current;
+                }
+                catch (Exception e)
+                {
+                    Log("EXCEPTION in scenario: " + e);
+                    failures++;
+                    break;
+                }
+
+                yield return current;
+            }
+
+            Finish();
+        }
+
+        private IEnumerator Unknown()
+        {
+            Log("unknown scenario " + scenario);
+            yield break;
+        }
+
+        private void Finish()
+        {
+            ReleaseAll();
+            if (SubmarineVessel.Main != null) SubmarineVessel.Main.Impacted -= OnImpact;
+            Log($"=== done: {failures} check(s) failed, {errors.Count} error log(s)");
+            foreach (string e in errors) Log("  ERRORLOG " + e);
+            Flush();
+            Application.logMessageReceived -= OnLog;
+            Toast.Shown -= OnToast;
+            if (kb != null) InputSystem.RemoveDevice(kb);
+            if (mouse != null) InputSystem.RemoveDevice(mouse);
+            if (originalSettings != null) InputSystem.settings = originalSettings;
+            Status = $"done {scenario}: {failures} failed, {errors.Count} errors";
+            Destroy(gameObject);
+        }
+
+        private void OnLog(string message, string stack, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+            {
+                string first = (stack ?? string.Empty).Split('\n').FirstOrDefault() ?? string.Empty;
+                errors.Add($"{type}: {message} @ {first}");
+            }
+            else if (type == LogType.Warning)
+            {
+                log.Append($"[{Time.time:0.00}] WARNING {message}\n");
+            }
+        }
+
+        private void OnToast(string message, float seconds)
+        {
+            toasts.Add(message);
+            Log("TOAST: " + message);
+        }
+
+        // ------------------------------------------------------------------ logging / checks
+
+        private void Log(string line)
+        {
+            string s = $"[{Time.time,7:0.00}] {line}";
+            log.Append(s).Append('\n');
+            Debug.Log("[PLAYTEST] " + line);
+            Status = scenario + ": " + line;
+        }
+
+        private void Flush()
+        {
+            try
+            {
+                File.WriteAllText(LogPath, log.ToString());
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("Playtest log write failed: " + e.Message);
+            }
+        }
+
+        private bool Check(bool ok, string what)
+        {
+            Log((ok ? "PASS " : "FAIL ") + what);
+            if (!ok) failures++;
+            Flush();
+            return ok;
+        }
+
+        private string DiverState()
+        {
+            DiverController d = DiverController.Local;
+            if (d == null) return "no diver";
+            DiverInteractor it = d.GetComponent<DiverInteractor>();
+            string prompt = it != null && it.HasTarget ? it.Prompt : "-";
+            string where = d.CurrentInterior != null ? $"aboard local {Fmt(d.LocalPositionInSubmarine)}" : $"world {Fmt(d.Position)}";
+            string seat = d.IsSeated ? "SEATED" : "standing";
+            Vector3 camF = d.CameraTransform.forward;
+            return $"{where} {seat} grounded={d.IsGrounded} swim={d.IsSwimming} blocked={UIState.InputBlocked} cursor={Cursor.lockState} prompt='{prompt}' camFwd={Fmt(camF)}";
+        }
+
+        private string SubState()
+        {
+            SubmarineVessel v = SubmarineVessel.Main;
+            if (v == null) return "no sub";
+            Rigidbody rb = v.GetComponent<Rigidbody>();
+            string body = rb != null ? $"kinematic={rb.isKinematic} v={Fmt(rb.linearVelocity)} w={Fmt(rb.angularVelocity)}" : "";
+            return $"sub pos={Fmt(v.transform.position)} yaw={v.transform.eulerAngles.y:0.0} pitch={NormAngle(v.transform.eulerAngles.x):0.0} docked={v.IsDocked} fuel={v.Fuel:0.0} hull={v.Hull:0.0} lights={v.LightsOn} sonar={v.SonarOn} thrVis={v.ThrottleVisual:0.00} vertVis={v.VerticalVisual:0.00} fwdSpeed={v.ForwardSpeed:0.00} depth={v.Depth:0.0} {body}";
+        }
+
+        private static float NormAngle(float a) => Mathf.DeltaAngle(0f, a);
+        private static string Fmt(Vector3 v) => $"({v.x:0.00},{v.y:0.00},{v.z:0.00})";
+
+        // ------------------------------------------------------------------ input primitives
+
+        private void SendKeyboard()
+        {
+            InputSystem.QueueStateEvent(kb, new KeyboardState(held.ToArray()));
+        }
+
+        private void Hold(params Key[] keys)
+        {
+            foreach (Key k in keys) held.Add(k);
+            SendKeyboard();
+        }
+
+        private void Release(params Key[] keys)
+        {
+            foreach (Key k in keys) held.Remove(k);
+            SendKeyboard();
+        }
+
+        private void ReleaseAll()
+        {
+            held.Clear();
+            if (kb != null) SendKeyboard();
+        }
+
+        private IEnumerator Tap(Key key, int frames = 2)
+        {
+            Hold(key);
+            for (int i = 0; i < frames; i++) yield return null;
+            Release(key);
+            yield return null;
+            yield return null;
+        }
+
+        private IEnumerator HoldFor(float seconds, params Key[] keys)
+        {
+            Hold(keys);
+            float t = 0f;
+            while (t < seconds)
+            {
+                yield return null;
+                t += Time.deltaTime;
+            }
+
+            Release(keys);
+            yield return null;
+        }
+
+        private void MouseDelta(Vector2 delta, Vector2? position = null, bool leftDown = false)
+        {
+            var state = new MouseState { delta = delta, position = position ?? new Vector2(Screen.width * 0.5f, Screen.height * 0.5f) };
+            if (leftDown) state = state.WithButton(MouseButton.Left);
+            InputSystem.QueueStateEvent(mouse, state);
+        }
+
+        private static IEnumerator Wait(float seconds)
+        {
+            float t = 0f;
+            while (t < seconds)
+            {
+                yield return null;
+                t += Time.deltaTime;
+            }
+        }
+
+        /// <summary>Turns the view (closed loop, real mouse deltas) until the camera looks at a world point.</summary>
+        private IEnumerator LookAtPoint(Vector3 world, float tolerance = 1.0f, float timeout = 3f)
+        {
+            DiverController d = DiverController.Local;
+            float t = 0f;
+            const float sensitivity = 0.09f; // DiverController.lookSensitivity (deg per count)
+            while (t < timeout)
+            {
+                Transform cam = d.CameraTransform;
+                Vector3 local = cam.InverseTransformDirection((world - cam.position).normalized);
+                float yawErr = Mathf.Atan2(local.x, local.z) * Mathf.Rad2Deg;
+                float pitchErr = Mathf.Atan2(local.y, new Vector2(local.x, local.z).magnitude) * Mathf.Rad2Deg;
+                if (Mathf.Abs(yawErr) < tolerance && Mathf.Abs(pitchErr) < tolerance) yield break;
+                Vector2 delta = new Vector2(Mathf.Clamp(yawErr * 0.7f, -30f, 30f), Mathf.Clamp(pitchErr * 0.7f, -30f, 30f)) / sensitivity;
+                MouseDelta(delta);
+                yield return null;
+                t += Time.deltaTime;
+            }
+
+            Log($"  (look-at did not converge on {Fmt(world)})");
+        }
+
+        /// <summary>Walks with W + mouse steering toward a point; returns via flag whether it arrived.</summary>
+        private bool arrived;
+        private bool navAssist = true;
+
+        private IEnumerator WalkTo(Vector3 world, float radius = 0.45f, float timeout = 12f, bool sprint = false)
+        {
+            DiverController d = DiverController.Local;
+            arrived = false;
+            int jumpTries = 0;
+            float t = 0f, stuckT = 0f;
+            Vector3 last = d.transform.position;
+            Hold(Key.W);
+            if (sprint) Hold(Key.LeftShift);
+            while (t < timeout)
+            {
+                Vector3 p = d.transform.position;
+                Vector3 to = world - p;
+                Vector3 up = d.transform.up;
+                Vector3 flat = Vector3.ProjectOnPlane(to, up);
+                if (flat.magnitude < radius)
+                {
+                    arrived = true;
+                    break;
+                }
+
+                Vector3 fwd = Vector3.ProjectOnPlane(d.transform.forward, up);
+                float yawErr = Vector3.SignedAngle(fwd, flat, up);
+                MouseDelta(new Vector2(Mathf.Clamp(yawErr * 0.5f, -20f, 20f) / 0.09f, 0f));
+                yield return null;
+                t += Time.deltaTime;
+                float moved = Vector3.Distance(d.transform.position, last);
+                last = d.transform.position;
+                stuckT = moved / Mathf.Max(Time.deltaTime, 1e-4f) < 0.15f ? stuckT + Time.deltaTime : 0f;
+                if (stuckT > 1.5f)
+                {
+                    Log($"  STUCK walking to {Fmt(world)}: {DiverState()}");
+                    if (jumpTries < 2)
+                    {
+                        // What a player does next: jump while pushing forward.
+                        jumpTries++;
+                        Hold(Key.Space);
+                        yield return null;
+                        yield return null;
+                        Release(Key.Space);
+                        stuckT = 0f;
+                        continue;
+                    }
+
+                    if (navAssist)
+                    {
+                        Vector3 past = p + flat.normalized * Mathf.Min(flat.magnitude, 1.2f);
+                        Log($"  NAV ASSIST: teleport {Fmt(p)} -> {Fmt(past)} to continue the test");
+                        Release(Key.W, Key.LeftShift);
+                        if (d.CurrentInterior == null) d.DebugTeleportWorld(past, past + flat);
+                        else d.DebugTeleportIntoSubmarine(d.CurrentInterior.WorldToLocal(past));
+                        Hold(Key.W);
+                        stuckT = 0f;
+                        jumpTries = 0;
+                        continue;
+                    }
+
+                    break;
+                }
+            }
+
+            Release(Key.W, Key.LeftShift);
+            yield return Wait(0.3f);
+            if (!arrived) Log($"  did not reach {Fmt(world)} (t={t:0.0}s): {DiverState()}");
+        }
+
+        // ------------------------------------------------------------------ screenshots
+
+        private IEnumerator Shot(string name)
+        {
+            yield return new WaitForEndOfFrame();
+            string path = Path.Combine(shotDir, name + ".jpg");
+            try
+            {
+                Texture2D tex = ScreenCapture.CaptureScreenshotAsTexture();
+                if (tex != null && tex.width > 16)
+                {
+                    File.WriteAllBytes(path, tex.EncodeToJPG(90));
+                    Log($"  shot {name} ({tex.width}x{tex.height}, with UI)");
+                }
+                else
+                {
+                    Log($"  shot {name}: screen capture empty, using camera render");
+                    CameraShot(path);
+                }
+
+                if (tex != null) Destroy(tex);
+            }
+            catch (Exception e)
+            {
+                Log($"  shot {name} failed ({e.Message}); camera render instead");
+                CameraShot(path);
+            }
+
+            yield return null;
+        }
+
+        private void CameraShot(string path)
+        {
+            Camera cam = DiverController.Local != null ? DiverController.Local.PlayerCamera : Camera.main;
+            if (cam == null) return;
+            const int w = 1920, h = 1080;
+            RenderTexture rt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            RenderTexture prevTarget = cam.targetTexture;
+            cam.targetTexture = rt;
+            cam.Render();
+            cam.targetTexture = prevTarget;
+            RenderTexture prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            tex.Apply();
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+            File.WriteAllBytes(path, tex.EncodeToJPG(90));
+            Destroy(tex);
+        }
+
+        // ------------------------------------------------------------------ scene lookups
+
+        private static SubDoor OuterHatch() => SubmarineVessel.Main != null ? SubmarineVessel.Main.OuterHatch : null;
+        private static PilotSeat Seat() => SubmarineVessel.Main != null ? SubmarineVessel.Main.GetComponentInChildren<PilotSeat>(true) : null;
+
+        private static SubLever Lever(SubLever.Kind kind)
+        {
+            if (SubmarineVessel.Main == null) return null;
+            foreach (SubLever l in SubmarineVessel.Main.GetComponentsInChildren<SubLever>(true))
+            {
+                var so = l.GetType().GetField("kind", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                if (so != null && (SubLever.Kind)so.GetValue(l) == kind) return l;
+            }
+
+            return null;
+        }
+
+        private static StationTerminal Terminal(TerminalKind kind) =>
+            FindObjectsByType<StationTerminal>(FindObjectsInactive.Exclude).FirstOrDefault(t => t.Kind == kind);
+
+        private static Vector3 InteractPoint(Component c)
+        {
+            Collider col = c.GetComponentInChildren<Collider>(true);
+            return col != null ? col.bounds.center : c.transform.position;
+        }
+
+        /// <summary>
+        /// Sits at the helm like a player: look at the seat, read the prompt over 20 frames (prompt stability), press E.
+        /// Retries from small look offsets over the cushion and backrest. Returns via <see cref="arrived"/>.
+        /// </summary>
+        private IEnumerator TrySit(string label)
+        {
+            DiverController d = DiverController.Local;
+            PilotSeat seat = Seat();
+            DiverInteractor it = d.GetComponent<DiverInteractor>();
+            arrived = false;
+            Vector3[] offsets = { Vector3.zero, new Vector3(0f, 0.25f, 0f), new Vector3(0f, -0.15f, 0f), new Vector3(0f, 0.45f, -0.2f), new Vector3(0.2f, 0.1f, 0f), new Vector3(-0.2f, 0.1f, 0f) };
+            for (int a = 0; a < offsets.Length && !d.IsSeated; a++)
+            {
+                Vector3 aim = seat.transform.TransformPoint(offsets[a]);
+                yield return LookAtPoint(aim, 0.6f);
+                int seen = 0;
+                for (int f = 0; f < 20; f++)
+                {
+                    if (it.HasTarget && it.TargetComponent == seat) seen++;
+                    yield return null;
+                }
+
+                Log($"  {label}: aim {a} at {Fmt(seat.transform.InverseTransformPoint(aim))} (seat space) -> seat prompt on {seen}/20 frames; eye {Fmt(SubmarineVessel.Main.transform.InverseTransformPoint(d.CameraTransform.position))}");
+                if (seen == 0) continue;
+                yield return Tap(Key.E);
+                yield return Wait(0.6f);
+            }
+
+            arrived = d.IsSeated;
+        }
+
+        private void OnImpact(float intensity, Vector3 point)
+        {
+            SubmarineVessel sub = SubmarineVessel.Main;
+            Collider[] near = Physics.OverlapSphere(point, 0.6f, ~0, QueryTriggerInteraction.Ignore)
+                .Where(c => sub == null || !c.transform.IsChildOf(sub.transform)).ToArray();
+            Log($"IMPACT intensity {intensity:0.00} at {Fmt(point)} (sub-local {Fmt(sub != null ? sub.transform.InverseTransformPoint(point) : point)}), hull now {(sub != null ? sub.Hull : 0f):0.0}; world colliders near: {string.Join(", ", near.Select(c => PlaytestPath(c.transform)))}");
+        }
+
+        private static string PlaytestPath(Transform t)
+        {
+            string p = t.name;
+            if (t.parent != null) p = t.parent.name + "/" + p;
+            return p;
+        }
+
+        // ------------------------------------------------------------------ scenario: helm (boarding, driving, leaving)
+
+        private IEnumerator HelmScenario()
+        {
+            DiverController d = DiverController.Local;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            Log("SPAWN " + DiverState());
+            Log("SPAWN " + SubState());
+            sub.Impacted += OnImpact;
+            yield return Shot("helm_00_spawn_view");
+
+            // 1. Walk to the gangway, open the outer hatch with E, walk aboard.
+            SubDoor hatch = OuterHatch();
+            Vector3 hatchPos = hatch.transform.position;
+            Log($"outer hatch at {Fmt(hatchPos)} open={hatch.IsOpen}");
+            yield return WalkTo(new Vector3(-5.6f, 0f, 0.3f));
+            yield return Shot("helm_01_gangway_start");
+            yield return WalkTo(new Vector3(-3.3f, 0f, 0.3f), 0.35f, 10f);
+            Log("end of gangway: " + DiverState());
+            yield return LookAtPoint(InteractPoint(hatch));
+            Log($"looking at hatch (collider centre {Fmt(InteractPoint(hatch))}): " + DiverState());
+            yield return Shot("helm_01b_hatch_prompt");
+            yield return Tap(Key.E);
+            yield return Wait(1.8f);
+            Check(hatch.IsOpen, "outer hatch opens with E from the end of the gangway");
+            yield return Shot("helm_02_hatch_open");
+
+            yield return WalkTo(new Vector3(-1.4f, 0f, 0.3f), 0.5f, 8f);
+            Check(d.CurrentInterior != null, "walking through the open hatch boards the sub (interior proxy)");
+            Log("after boarding: " + DiverState());
+            yield return Shot("helm_03_aboard_airlock");
+
+            // 2. Walk forward to the cockpit and take the helm.
+            PilotSeat seat = Seat();
+            Vector3 seatWorld = seat.transform.position;
+            Log($"seat at {Fmt(seatWorld)}; sitLocal={Fmt(seat.SitLocalPosition)} standLocal={Fmt(seat.StandLocalPosition)}");
+            Vector3[] path =
+            {
+                sub.transform.TransformPoint(new Vector3(-0.2f, -0.8f, 0.3f)),
+                sub.transform.TransformPoint(new Vector3(0.3f, -0.8f, 3.0f)),
+                sub.transform.TransformPoint(new Vector3(0.6f, -0.8f, 6.2f)),
+                sub.transform.TransformPoint(new Vector3(0.7f, -0.8f, 7.3f)),
+            };
+            foreach (Vector3 p in path) yield return WalkTo(p, 0.4f, 10f);
+            Log("near helm: " + DiverState());
+            yield return LookAtPoint(seatWorld);
+            yield return Shot("helm_04_seat_prompt");
+            DiverInteractor it = d.GetComponent<DiverInteractor>();
+            yield return TrySit("first sit from the walkway");
+            Check(d.IsSeated, "E on the seat sits the diver at the helm (from the walkway)");
+            Log("seated: " + DiverState());
+            yield return Wait(0.6f);
+            yield return Shot("helm_05_seated_docked");
+
+            // 3. Try to drive while docked (what a new player does first).
+            Vector3 p0 = sub.transform.position;
+            yield return HoldFor(2.5f, Key.W);
+            Log("after W x2.5s while docked: " + SubState());
+            Check(Vector3.Distance(p0, sub.transform.position) > 0.5f, "W at the helm moves the sub (while docked at start)");
+            Log("toasts so far: " + string.Join(" | ", toasts));
+
+            // 4. Find the clamp lever like a player would: look around from the seat for a prompt.
+            SubLever clamps = Lever(SubLever.Kind.Clamps);
+            SubLever lightsSwitch = Lever(SubLever.Kind.Lights);
+            Log($"clamp lever at local {Fmt(sub.transform.InverseTransformPoint(InteractPoint(clamps)))}, lights switch at local {Fmt(sub.transform.InverseTransformPoint(InteractPoint(lightsSwitch)))}");
+            float distClamp = Vector3.Distance(d.CameraTransform.position, InteractPoint(clamps));
+            Log($"clamp lever distance from seated eye: {distClamp:0.00} m (seated reach 1.9 m)");
+            yield return LookAtPoint(InteractPoint(clamps));
+            Log("looking at clamp lever while seated: " + DiverState());
+            yield return Shot("helm_06_seated_look_clamps");
+            bool clampFromSeat = it.HasTarget && it.TargetComponent == clamps;
+            Check(clampFromSeat, "clamp lever reachable from the pilot seat");
+            if (clampFromSeat)
+            {
+                yield return Tap(Key.E);
+                yield return Wait(1.0f);
+            }
+
+            if (sub.IsDocked)
+            {
+                // KNOWN PROBLEM 3: stand up from the helm and try to walk away (no navigation help).
+                yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 5f);
+                yield return Tap(Key.E);
+                yield return Wait(1.0f);
+                Log("after E (stand up): " + DiverState());
+                Check(!d.IsSeated, "E at the helm (looking ahead) stands the diver up");
+                yield return Shot("helm_06b_after_standing_up");
+                navAssist = false;
+                yield return MobilityProbe("right after standing up from the helm (docked)", 1.0f);
+                // Try to walk out aft through the bulkhead door, the way a player would leave the cockpit.
+                yield return WalkTo(sub.transform.TransformPoint(new Vector3(0f, -0.8f, 6.6f)), 0.4f, 6f);
+                Check(arrived, "after standing up, the diver can walk back out of the cockpit (aft through the bulkhead door)");
+                Log("after trying to leave the cockpit: " + DiverState());
+                // Try to reach the clamp lever on foot.
+                yield return WalkTo(InteractPoint(clamps) - sub.transform.forward * 0.7f, 0.5f, 6f);
+                Check(arrived, "the clamp lever can be reached on foot");
+                navAssist = true;
+                if (!arrived)
+                {
+                    Log("NAV ASSIST: placing the diver in front of the clamp lever (the cockpit pocket is sealed)");
+                    d.DebugTeleportIntoSubmarine(new Vector3(-1.05f, -0.8f, 8.3f));
+                    yield return Wait(0.5f);
+                }
+
+                yield return LookAtPoint(InteractPoint(clamps));
+                Log("standing at clamp lever: " + DiverState());
+                yield return Shot("helm_07_clamp_lever_prompt");
+                yield return Tap(Key.E);
+                yield return Wait(4.0f);
+                Check(!sub.IsDocked, "clamp lever releases the sub");
+                Log("after clamp release (4 s): " + SubState());
+                if (sub.IsDocked)
+                {
+                    Log("DEBUG UNDOCK so the driving controls can still be tested");
+                    sub.DebugUndock();
+                    yield return Wait(4.0f);
+                }
+
+                yield return MobilityProbe("standing at the clamp lever", 0.6f);
+                Log("NAV ASSIST: back to the walkway behind the seat");
+                d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+                yield return Wait(0.5f);
+                yield return TrySit("sit again after the clamps");
+                Check(d.IsSeated, "can sit back down at the helm");
+            }
+
+            Log("after undock: " + SubState());
+            yield return Wait(2.0f);
+
+            // 5. Every control, real keys.
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+            yield return ControlTest("Ctrl (ballast down)", 3.0f, Key.LeftCtrl);
+            yield return ControlTest("W (throttle)", 5.0f, Key.W);
+            yield return Shot("helm_08_driving_forward");
+            yield return ControlTest("A (rudder left)", 3.0f, Key.A, Key.W);
+            yield return ControlTest("D (rudder right)", 3.0f, Key.D, Key.W);
+            yield return ControlTest("R (dive planes up)", 2.0f, Key.R, Key.W);
+            yield return ControlTest("F (dive planes down)", 2.0f, Key.F, Key.W);
+            yield return ControlTest("S (reverse)", 3.0f, Key.S);
+            yield return ControlTest("Space (ballast up)", 2.0f, Key.Space);
+            bool lights0 = sub.LightsOn;
+            yield return Tap(Key.L);
+            yield return Wait(0.5f);
+            Check(sub.LightsOn != lights0, $"L toggles headlights ({lights0} -> {sub.LightsOn})");
+            bool sonar0 = sub.SonarOn;
+            yield return Tap(Key.Q);
+            yield return Wait(0.5f);
+            Check(sub.SonarOn != sonar0, $"Q toggles sonar ({sonar0} -> {sub.SonarOn})");
+            yield return Shot("helm_09_after_controls");
+
+            // 6. Leave the helm while the sub is moving and try to walk.
+            yield return HoldFor(2.0f, Key.W);
+            Hold(Key.W);
+            yield return Wait(0.5f);
+            Release(Key.W);
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+            Log("before leaving helm: " + DiverState());
+            yield return Tap(Key.E);
+            yield return Wait(0.8f);
+            Log("after E to leave: " + DiverState());
+            Check(!d.IsSeated, "E (looking ahead) leaves the helm");
+            yield return Shot("helm_10_after_leaving_seat");
+            yield return MobilityProbe("after leaving the helm (sub under way)");
+
+            // 7. Rapid enter/exit x5.
+            for (int i = 0; i < 5; i++)
+            {
+                yield return TrySit("cycle " + i);
+                bool sat = d.IsSeated;
+                Log($"cycle {i} seated: {DiverState()}");
+                yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+                yield return Tap(Key.E);
+                yield return Wait(0.35f);
+                Log($"cycle {i}: sat={sat} nowSeated={d.IsSeated} {DiverState()}");
+                yield return MobilityProbe("cycle " + i, 0.6f);
+            }
+
+            // 8. Seat spam: E hammered every other frame while looking at the seat.
+            yield return LookAtPoint(seat.transform.position);
+            for (int i = 0; i < 20; i++) yield return Tap(Key.E, 1);
+            yield return Wait(0.5f);
+            Log("after E spam x20: " + DiverState());
+            if (d.IsSeated)
+            {
+                yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+                yield return Tap(Key.E);
+                yield return Wait(0.5f);
+            }
+
+            yield return MobilityProbe("after E spam");
+
+            // 9. Walk the interior while a pilot drives (debug pilot input stands in for a second player).
+            Log("NAV ASSIST: to the mid deck for the moving-platform walk");
+            if (d.IsSeated)
+            {
+                yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+                yield return Tap(Key.E);
+                yield return Wait(0.5f);
+            }
+
+            d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 2.0f));
+            yield return Wait(0.5f);
+            yield return LookAtPoint(sub.transform.TransformPoint(new Vector3(0.6f, 0.9f, -6f)));
+            Log("walking aft aboard while the sub turns, climbs and accelerates");
+            float tt = 0f;
+            Vector3 l0 = d.LocalPositionInSubmarine;
+            Vector3 prevLocal = l0;
+            float maxStep = 0f;
+            Hold(Key.W);
+            while (tt < 3f)
+            {
+                sub.DebugSetPilotInput(1f, 0.8f, 0.3f, 0.4f);
+                yield return null;
+                tt += Time.deltaTime;
+                Vector3 now = d.LocalPositionInSubmarine;
+                maxStep = Mathf.Max(maxStep, Vector3.Distance(now, prevLocal) / Mathf.Max(Time.deltaTime, 1e-4f));
+                prevLocal = now;
+            }
+
+            Release(Key.W);
+            Log($"walked {Vector3.Distance(l0, d.LocalPositionInSubmarine):0.00} m aboard while the sub manoeuvred (max local speed {maxStep:0.00} m/s); {DiverState()}");
+            Check(Vector3.Distance(l0, d.LocalPositionInSubmarine) > 1.5f && maxStep < 4.5f, "walking aboard a manoeuvring sub is smooth");
+            yield return Shot("helm_11_walking_aboard_underway");
+
+            // 10. Back to the seat, drive back toward the dock and check re-docking.
+            Log("final: " + SubState());
+        }
+
+        private IEnumerator ControlTest(string label, float seconds, params Key[] keys)
+        {
+            SubmarineVessel sub = SubmarineVessel.Main;
+            Vector3 p0 = sub.transform.position;
+            Quaternion r0 = sub.transform.rotation;
+            float depth0 = sub.Depth;
+            yield return HoldFor(seconds, keys);
+            Vector3 dp = sub.transform.position - p0;
+            float dYaw = Mathf.DeltaAngle(r0.eulerAngles.y, sub.transform.eulerAngles.y);
+            float dPitch = Mathf.DeltaAngle(r0.eulerAngles.x, sub.transform.eulerAngles.x);
+            Vector3 localMove = Quaternion.Inverse(r0) * dp;
+            Log($"CONTROL {label}: moved local {Fmt(localMove)} (|{dp.magnitude:0.00}| m), yaw {dYaw:+0.0;-0.0} deg, pitch {dPitch:+0.0;-0.0} deg, depth {depth0:0.0}->{sub.Depth:0.0}; thrVis {sub.ThrottleVisual:0.00} vertVis {sub.VerticalVisual:0.00}");
+        }
+
+        /// <summary>Tries to walk in four directions for a moment and reports whether the diver can move.</summary>
+        private IEnumerator MobilityProbe(string label, float seconds = 0.8f)
+        {
+            DiverController d = DiverController.Local;
+            Key[] dirs = { Key.W, Key.S, Key.A, Key.D };
+            var report = new StringBuilder();
+            int moving = 0;
+            foreach (Key k in dirs)
+            {
+                Vector3 a = d.CurrentInterior != null ? d.LocalPositionInSubmarine : d.Position;
+                yield return HoldFor(seconds, k);
+                Vector3 b = d.CurrentInterior != null ? d.LocalPositionInSubmarine : d.Position;
+                float m = Vector3.Distance(a, b);
+                if (m > 0.25f) moving++;
+                report.Append($"{k}:{m:0.00}m ");
+            }
+
+            Check(moving >= 2, $"diver can walk {label} [{report}] {DiverState()}");
+            if (moving < 2 && d.CurrentInterior != null)
+            {
+                // Which proxy colliders overlap the character capsule?
+                SubmarineInterior interior = d.CurrentInterior;
+                Vector3 proxyPos = interior.LocalToProxy(d.LocalPositionInSubmarine);
+                Collider[] hits = Physics.OverlapCapsule(proxyPos + Vector3.up * 0.42f, proxyPos + Vector3.up * 1.53f, 0.42f, ~0, QueryTriggerInteraction.Ignore);
+                Log("  overlapping proxy colliders: " + string.Join(", ", hits.Select(h => h.name + "[" + LayerMask.LayerToName(h.gameObject.layer) + "]")));
+            }
+        }
+
+        // ------------------------------------------------------------------ scenario: station (shop as a new player)
+
+        private IEnumerator StationScenario()
+        {
+            DiverController d = DiverController.Local;
+            GameSession session = GameSession.Instance;
+            Log("SPAWN " + DiverState() + " money=" + session.Money);
+            DiverInteractor it = d.GetComponent<DiverInteractor>();
+
+            foreach (TerminalKind kind in new[] { TerminalKind.FuelPump, TerminalKind.Salvage, TerminalKind.Supplies, TerminalKind.Workshop, TerminalKind.ExpeditionBoard })
+            {
+                StationTerminal t = Terminal(kind);
+                if (t == null)
+                {
+                    Check(false, "terminal exists: " + kind);
+                    continue;
+                }
+
+                Vector3 approach = t.transform.position + t.transform.forward * 1.3f;
+                approach.y = d.transform.position.y;
+                yield return WalkTo(approach, 0.5f, 15f);
+                yield return LookAtPoint(InteractPoint(t));
+                Log($"{kind}: {DiverState()}");
+                Check(it.HasTarget && it.TargetComponent == t, $"{kind} shows a prompt when looked at ('{(it.HasTarget ? it.Prompt : "none")}')");
+                yield return Shot($"station_{kind}_approach");
+                yield return Tap(Key.E);
+                yield return Wait(0.7f);
+                Check(GameUI.Instance != null && GameUI.Instance.ModalOpen, $"E opens the {kind} terminal");
+                Log($"  cursor={Cursor.lockState} visible={Cursor.visible} blocked={UIState.InputBlocked}");
+                DumpButtons(kind.ToString());
+                yield return Shot($"station_{kind}_terminal");
+                // Movement must be blocked while the terminal is open.
+                Vector3 before = d.Position;
+                yield return HoldFor(0.6f, Key.W);
+                Check(Vector3.Distance(before, d.Position) < 0.05f, "walking is blocked while a terminal is open");
+                yield return Tap(Key.Escape);
+                yield return Wait(0.4f);
+                Check(!GameUI.Instance.ModalOpen, "Escape closes the terminal");
+                Check(Cursor.lockState == CursorLockMode.Locked, "cursor re-locks after closing");
+            }
+
+            // Pause menu.
+            yield return Tap(Key.Escape);
+            yield return Wait(0.5f);
+            Check(GameUI.Instance.ModalOpen, "Escape opens the pause menu");
+            DumpButtons("Pause");
+            yield return Shot("station_pause_menu");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            Check(!GameUI.Instance.ModalOpen, "Escape closes the pause menu");
+
+            // Scrap: walk to the pile, pick up, carry, sell.
+            ScrapPickup scrap = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).OrderBy(s => Vector3.Distance(s.transform.position, d.Position)).FirstOrDefault();
+            if (scrap != null)
+            {
+                Vector3 sp = scrap.transform.position;
+                Vector3 approach = sp + (d.Position - sp).normalized * 1.0f;
+                approach.y = d.Position.y;
+                yield return WalkTo(approach, 0.45f, 20f);
+                yield return LookAtPoint(sp + Vector3.up * 0.1f);
+                Log("at scrap: " + DiverState());
+                yield return Shot("station_scrap_prompt");
+                int count0 = d.Inventory.Count;
+                yield return Tap(Key.E);
+                yield return Wait(0.8f);
+                Check(d.Inventory.Count == count0 + 1, $"E picks up scrap (hands {count0} -> {d.Inventory.Count})");
+                yield return Shot("station_scrap_carried");
+            }
+            else
+            {
+                Check(false, "scrap pickups exist in the station");
+            }
+
+            Log("final money " + session.Money + " " + DiverState());
+        }
+
+        private void DumpButtons(string screen)
+        {
+            if (GameUI.Instance == null) return;
+            VisualElement root = GameUI.Instance.GetComponent<UIDocument>().rootVisualElement;
+            List<Button> buttons = root.Query<Button>().ToList().Where(b => b.resolvedStyle.display != DisplayStyle.None && b.worldBound.width > 0).ToList();
+            var sb = new StringBuilder();
+            foreach (Button b in buttons)
+            {
+                Rect r = b.worldBound;
+                sb.Append($"[{b.text.Replace("\n", " ")}] {r.width:0}x{r.height:0}px enabled={b.enabledSelf}; ");
+            }
+
+            Log($"  {screen} buttons ({buttons.Count}): {sb}");
+            List<Label> labels = root.Query<Label>().ToList().Where(l => l.resolvedStyle.display != DisplayStyle.None && l.worldBound.width > 0 && !string.IsNullOrEmpty(l.text)).ToList();
+            Log($"  {screen} visible labels: " + string.Join(" / ", labels.Take(60).Select(l => $"{l.text.Replace("\n", " ")}@{l.resolvedStyle.fontSize:0}px")));
+        }
+
+        // ------------------------------------------------------------------ scenario: edge cases
+
+        private IEnumerator EdgeScenario()
+        {
+            DiverController d = DiverController.Local;
+            Log("SPAWN " + DiverState());
+            // Jump spam into a wall.
+            yield return LookAtPoint(d.CameraTransform.position + Vector3.left * 10f);
+            Hold(Key.W);
+            for (int i = 0; i < 10; i++)
+            {
+                yield return Tap(Key.Space);
+                yield return Wait(0.25f);
+            }
+
+            Release(Key.W);
+            Log("after jumping into the port wall: " + DiverState());
+            yield return MobilityProbe("after wall jumping");
+            // Interact spam at nothing.
+            for (int i = 0; i < 30; i++) yield return Tap(Key.E, 1);
+            Log("after E spam at nothing: " + DiverState());
+            // Sprint around the hangar perimeter.
+            Vector3[] loop = { new Vector3(-9f, 0f, -14f), new Vector3(-9f, 0f, 14f), new Vector3(-6f, 0f, 16f), new Vector3(-9f, 0f, 1f) };
+            foreach (Vector3 p in loop) yield return WalkTo(p, 0.6f, 15f, true);
+            Log("after sprint loop: " + DiverState());
+        }
+
+        // ------------------------------------------------------------------ scenario: UI at several resolutions
+
+        private static readonly Vector2Int[] UiResolutions = { new Vector2Int(1280, 720), new Vector2Int(1920, 1080), new Vector2Int(2560, 1440), new Vector2Int(2560, 1080) };
+
+        private static void SetGameView(int w, int h)
+        {
+#if UNITY_EDITOR
+            UnityEditor.PlayModeWindow.SetCustomRenderingResolution((uint)w, (uint)h, $"Playtest {w}x{h}");
+#endif
+        }
+
+        private IEnumerator ShotsAtResolutions(string label)
+        {
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Screenshots", PlayerPrefs.GetString("subgame.uitag", "before"));
+            Directory.CreateDirectory(dir);
+            foreach (Vector2Int r in UiResolutions)
+            {
+                SetGameView(r.x, r.y);
+                yield return Wait(0.6f);
+                yield return ShotTo(Path.Combine(dir, $"ui_{label}_{r.x}x{r.y}.jpg"));
+            }
+
+            SetGameView(1920, 1080);
+            yield return Wait(0.3f);
+        }
+
+        private IEnumerator UiScenario()
+        {
+            DiverController d = DiverController.Local;
+            StationTerminal pump = Terminal(TerminalKind.FuelPump);
+            Vector3 approach = pump.transform.position + pump.transform.forward * 1.3f;
+            approach.y = 0.02f;
+            d.DebugTeleportWorld(approach, InteractPoint(pump));
+            yield return Wait(0.6f);
+            yield return LookAtPoint(InteractPoint(pump));
+            yield return ShotsAtResolutions("hud_prompt");
+            yield return Tap(Key.E);
+            yield return Wait(0.8f);
+            yield return ShotsAtResolutions("terminal_fuel");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            StationTerminal shop = Terminal(TerminalKind.Workshop);
+            approach = shop.transform.position + shop.transform.forward * 1.3f;
+            approach.y = 0.02f;
+            d.DebugTeleportWorld(approach, InteractPoint(shop));
+            yield return Wait(0.6f);
+            yield return LookAtPoint(InteractPoint(shop));
+            yield return Tap(Key.E);
+            yield return Wait(0.8f);
+            yield return ShotsAtResolutions("terminal_workshop");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            yield return Tap(Key.Escape);
+            yield return Wait(0.6f);
+            yield return ShotsAtResolutions("pause");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+            yield return Wait(0.5f);
+            yield return TrySit("ui helm");
+            yield return LookAtPoint(d.CameraTransform.position + SubmarineVessel.Main.transform.forward * 10f - SubmarineVessel.Main.transform.up * 1.5f, 0.8f);
+            yield return Wait(0.5f);
+            yield return ShotsAtResolutions("helm");
+        }
+
+        // ------------------------------------------------------------------ scenario: hero shots (fixed poses, High tier, no HUD)
+
+        /// <summary>Fixed graphics hero shots, identical before and after the overhaul (Docs/Playtest/Screenshots/graphics_before_after).</summary>
+        public static readonly (string name, Vector3 pos, Vector3 look)[] HeroPoses =
+        {
+            ("01_station_approach_underwater", new Vector3(-34f, -7f, 44f), new Vector3(-2f, -2f, -2f)),
+            ("02_station_hangar_interior", new Vector3(-10.5f, 5.2f, -17.5f), new Vector3(-1f, 0.5f, 6f)),
+            ("03_sub_exterior_docked", new Vector3(6.6f, 2.1f, 12.4f), new Vector3(0f, 1.0f, 0f)),
+            ("06_moonpool_surface_from_deck", new Vector3(3.6f, 1.75f, -13.2f), new Vector3(-0.5f, -0.4f, -5f)),
+            ("09_waterline_crossing", new Vector3(2.4f, -0.38f, -7.5f), new Vector3(-6f, -0.5f, -4f)),
+            ("08_deep_dark_water", new Vector3(14f, -52f, 395f), new Vector3(29f, -62f, 421f)),
+            ("10_surface_from_below", new Vector3(-20f, -10f, 40f), new Vector3(-10f, 40f, 60f)),
+            ("11_sea_surface_from_above", new Vector3(-30f, 46f, -30f), new Vector3(0f, 40f, 10f)),
+        };
+
+        private IEnumerator HeroScenario()
+        {
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Playtest", "Screenshots", "graphics_before_after");
+            Directory.CreateDirectory(dir);
+            string tag = System.Environment.GetEnvironmentVariable("SUBGAME_HERO_TAG");
+            if (string.IsNullOrEmpty(tag)) tag = PlayerPrefs.GetString("subgame.herotag", "before");
+            int high = Array.IndexOf(QualitySettings.names, "High");
+            int prevQuality = QualitySettings.GetQualityLevel();
+            if (high >= 0) QualitySettings.SetQualityLevel(high, true);
+            Log($"hero shots on tier '{QualitySettings.names[QualitySettings.GetQualityLevel()]}', tag '{tag}'");
+            VisualElement ui = GameUI.Instance != null ? GameUI.Instance.GetComponent<UIDocument>().rootVisualElement : null;
+            if (ui != null) ui.style.display = DisplayStyle.None;
+            DiverController d = DiverController.Local;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            Camera playerCam = d.PlayerCamera;
+            var env = FindAnyObjectByType<UnderwaterEnvironment>();
+
+            GameObject camGo = Instantiate(playerCam.gameObject);
+            foreach (AudioListener l in camGo.GetComponentsInChildren<AudioListener>()) Destroy(l);
+            foreach (Light l in camGo.GetComponentsInChildren<Light>()) Destroy(l);
+            foreach (MonoBehaviour mb in camGo.GetComponents<MonoBehaviour>()) if (mb.GetType().Name == "CameraRig") Destroy(mb);
+            camGo.transform.SetParent(null);
+            Camera cam = camGo.GetComponent<Camera>();
+            cam.enabled = true;
+            cam.fieldOfView = 70f;
+            playerCam.enabled = false;
+            if (env != null) env.SetViewOverride(cam);
+
+            foreach ((string name, Vector3 pos, Vector3 look) in HeroPoses)
+            {
+                camGo.transform.SetPositionAndRotation(pos, Quaternion.LookRotation(look - pos, Vector3.up));
+                yield return Wait(1.2f);
+                yield return ShotTo(Path.Combine(dir, $"{name}_{tag}.jpg"));
+            }
+
+            // Sub under way in open water with headlights: drive it out of the pool, then frame it from fixed sub-relative offsets.
+            sub.DebugUndock();
+            yield return Wait(0.5f);
+            Rigidbody rb = sub.GetComponent<Rigidbody>();
+            rb.isKinematic = true;
+            rb.position = new Vector3(0f, -12f, 42f);
+            rb.rotation = Quaternion.identity;
+            sub.transform.SetPositionAndRotation(rb.position, rb.rotation);
+            if (!sub.LightsOn) sub.RequestToggleLights();
+            yield return Wait(0.5f);
+            foreach ((string name, Vector3 local, Vector3 lookLocal) in new[]
+                     {
+                         ("07_underwater_headlights_side", new Vector3(-11f, 2.5f, 7f), new Vector3(0f, -1.5f, 22f)),
+                         ("07b_sub_exterior_underwater", new Vector3(8f, -1.5f, -15f), new Vector3(0f, -2f, 6f)),
+                         ("07c_headlights_from_front", new Vector3(3f, -1f, 30f), new Vector3(0f, -0.5f, 5f)),
+                     })
+            {
+                Vector3 p = sub.transform.TransformPoint(local);
+                camGo.transform.SetPositionAndRotation(p, Quaternion.LookRotation(sub.transform.TransformPoint(lookLocal) - p, Vector3.up));
+                yield return Wait(1.2f);
+                yield return ShotTo(Path.Combine(dir, $"{name}_{tag}.jpg"));
+            }
+
+            // Interior views through the player's own camera (seated helm, then the mid-deck corridor), still without HUD.
+            if (env != null) env.SetViewOverride(null);
+            Destroy(camGo);
+            playerCam.enabled = true;
+            d.DebugTeleportIntoSubmarine(new Vector3(0.3f, -0.8f, -2.2f));
+            yield return Wait(0.6f);
+            yield return LookAtPoint(sub.transform.TransformPoint(new Vector3(0.2f, 0.9f, 6f)), 0.8f);
+            yield return Wait(0.8f);
+            yield return ShotTo(Path.Combine(dir, $"05_sub_interior_corridor_{tag}.jpg"));
+            d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+            yield return Wait(0.4f);
+            yield return TrySit("hero cockpit");
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f - sub.transform.up * 1.2f, 0.8f);
+            yield return Wait(1.0f);
+            yield return ShotTo(Path.Combine(dir, $"04_cockpit_seated_{tag}.jpg"));
+
+            if (ui != null) ui.style.display = DisplayStyle.Flex;
+            QualitySettings.SetQualityLevel(prevQuality, true);
+        }
+
+        private IEnumerator ShotTo(string path)
+        {
+            yield return new WaitForEndOfFrame();
+            Texture2D tex = ScreenCapture.CaptureScreenshotAsTexture();
+            File.WriteAllBytes(path, tex.EncodeToJPG(90));
+            Log($"  hero {Path.GetFileName(path)} {tex.width}x{tex.height}");
+            Destroy(tex);
+        }
+
+        // ------------------------------------------------------------------ scenario: doors (every sub door, both states, walk-through)
+
+        private IEnumerator DoorsScenario()
+        {
+            DiverController d = DiverController.Local;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            SubDoor[] doors = sub.GetComponentsInChildren<SubDoor>(true);
+            Log($"{doors.Length} doors on the sub");
+            foreach (SubDoor door in doors)
+            {
+                Collider col = door.GetComponentInChildren<Collider>(true);
+                Bounds wb = col != null ? col.bounds : new Bounds(door.transform.position, Vector3.one);
+                Vector3 local = sub.transform.InverseTransformPoint(wb.center);
+                Vector3 sizeLocal = sub.transform.InverseTransformVector(wb.size);
+                sizeLocal = new Vector3(Mathf.Abs(sizeLocal.x), Mathf.Abs(sizeLocal.y), Mathf.Abs(sizeLocal.z));
+                // Door plane normal = thinnest axis of the leaf in sub space.
+                Vector3 n = sizeLocal.x < sizeLocal.z ? Vector3.right : Vector3.forward;
+                // Stand on the side closer to the sub's centreline (inside).
+                float side = Vector3.Dot(local, n) > 0f ? -1f : 1f;
+                if (door == sub.OuterHatch) side = 1f; // hatch: stand inside the airlock (+X from the hull side)
+                Vector3 stand = local + n * side * 1.3f;
+                stand.y = -0.8f;
+                string label = door.name;
+                Log($"DOOR {label}: centre local {Fmt(local)} size {Fmt(sizeLocal)} open={door.TargetOpen}; standing at local {Fmt(stand)}");
+                d.DebugTeleportIntoSubmarine(stand);
+                yield return Wait(0.5f);
+                yield return LookAtPoint(wb.center);
+                DiverInteractor it = d.GetComponent<DiverInteractor>();
+                Log($"  prompt: '{(it.HasTarget ? it.Prompt : "none")}' target={(it.TargetComponent != null ? it.TargetComponent.name : "-")}");
+                yield return Shot($"door_{label}_{(door.TargetOpen ? "open" : "closed")}_a");
+                bool wasOpen = door.TargetOpen;
+                if (it.HasTarget && it.TargetComponent == door)
+                {
+                    yield return Tap(Key.E);
+                    yield return Wait(2.0f);
+                    Check(door.TargetOpen != wasOpen, $"E toggles {label} ({wasOpen} -> {door.TargetOpen})");
+                    yield return Shot($"door_{label}_{(door.TargetOpen ? "open" : "closed")}_b");
+                }
+                else
+                {
+                    Check(false, $"{label} shows a prompt from 1.3 m");
+                }
+
+                if (door.TargetOpen && door != sub.OuterHatch)
+                {
+                    Vector3 through = local - n * side * 1.2f;
+                    through.y = -0.8f;
+                    yield return WalkTo(sub.transform.TransformPoint(through), 0.4f, 6f);
+                    Check(arrived, $"can walk through the open {label}");
+                    yield return LookAtPoint(wb.center);
+                    yield return Shot($"door_{label}_open_otherside");
+                    yield return WalkTo(sub.transform.TransformPoint(stand), 0.4f, 6f);
+                }
+
+                // Leave it as found.
+                if (door.TargetOpen != wasOpen)
+                {
+                    yield return LookAtPoint(wb.center);
+                    if (it.HasTarget && it.TargetComponent == door)
+                    {
+                        yield return Tap(Key.E);
+                        yield return Wait(2.0f);
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ scenario: views (camera stills from the player's eyes)
+
+        private IEnumerator ViewsScenario()
+        {
+            DiverController d = DiverController.Local;
+            yield return Shot("view_spawn");
+            for (int i = 0; i < 4; i++)
+            {
+                MouseDelta(new Vector2(90f / 0.09f, 0f));
+                yield return Wait(0.4f);
+                yield return Shot($"view_spawn_turn{i + 1}");
+            }
+
+            Log(DiverState());
+        }
+    }
+}
+#endif
