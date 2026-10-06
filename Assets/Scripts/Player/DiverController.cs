@@ -81,6 +81,9 @@ namespace SubGame
         private CharacterController proxyCC;
         private Vector3 interiorLocal;
         private PilotSeat seat;
+        private bool seatBlendPending;
+        private Vector3 seatBlendPosition;
+        private Quaternion seatBlendRotation;
 
         private bool climbing;
         private string lastTransition = "spawn";
@@ -259,6 +262,12 @@ namespace SubGame
 
             if (cameraRig != null)
             {
+                if (seatBlendPending)
+                {
+                    seatBlendPending = false;
+                    cameraRig.BeginBlend(seatBlendPosition, seatBlendRotation);
+                }
+
                 float planar = new Vector2(velocity.x, velocity.z).magnitude;
                 cameraRig.Tick(planar, grounded && !swimming && seat == null, swimming, sprinting, Time.deltaTime);
             }
@@ -549,6 +558,14 @@ namespace SubGame
         public void ApplySeat(PilotSeat newSeat)
         {
             if (seat == newSeat) return;
+            if (IsOwner && cameraRig != null)
+            {
+                // Sitting down or standing up moves the body about a metre in one step; LateUpdate blends the view.
+                seatBlendPending = true;
+                seatBlendPosition = cameraRig.transform.position;
+                seatBlendRotation = cameraRig.transform.rotation;
+            }
+
             if (newSeat != null)
             {
                 seat = newSeat;

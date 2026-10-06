@@ -20,60 +20,85 @@ namespace SubGame.EditorTools
 
         private struct Spec
         {
-            public float Volume, MinDistance, MaxDistance, Spatial, Cooldown;
+            public float TargetDb, MinDistance, MaxDistance, Spatial, Cooldown;
             public Vector2 Pitch;
             public string Group;
         }
 
-        private static Spec S(float volume, float min, float max, string group = "Sfx", float spatial = 1f, float pitchSpread = 0.06f, float cooldown = 0.03f) =>
-            new Spec { Volume = volume, MinDistance = min, MaxDistance = max, Group = group, Spatial = spatial, Pitch = new Vector2(1f - pitchSpread, 1f + pitchSpread), Cooldown = cooldown };
+        /// <summary>
+        /// targetDb is the loudest 400 ms of the sound as heard at its min distance, in dBFS. The volume is solved from
+        /// the clips' measured loudness (Art/AudioSource/loudness.json, written by measure_loudness.py), so a
+        /// re-synthesized clip keeps its place in the mix.
+        /// </summary>
+        private static Spec S(float targetDb, float min, float max, string group = "Sfx", float spatial = 1f, float pitchSpread = 0.06f, float cooldown = 0.03f) =>
+            new Spec { TargetDb = targetDb, MinDistance = min, MaxDistance = max, Group = group, Spatial = spatial, Pitch = new Vector2(1f - pitchSpread, 1f + pitchSpread), Cooldown = cooldown };
 
+        // The mix by family (Pass 2). Measured short-term loudness put the deny buzzer above the hatch, the sonar ping
+        // (every 3.2 s) near the alarm, and the "distant" moans at -11 dB and mostly non-spatial. Targets:
+        //   UI ticks -24..-27, UI results -20, station service jingles -19, body foley -22..-18, ship mechanics -18..-13,
+        //   impacts -14/-11, alarm -15, repeating cues (sonar, creaks, drips) -20..-25, distant threat cues -20..-22.
         private static readonly Dictionary<SfxId, Spec> Specs = new Dictionary<SfxId, Spec>
         {
-            { SfxId.FootstepMetal, S(0.55f, 1f, 14f, "Sfx", 1f, 0.1f, 0.05f) },
-            { SfxId.FootstepGrate, S(0.55f, 1f, 14f, "Sfx", 1f, 0.1f, 0.05f) },
-            { SfxId.LandHeavy, S(0.8f, 1.5f, 18f) },
-            { SfxId.Jump, S(0.5f, 1f, 10f) },
-            { SfxId.Splash, S(0.9f, 2f, 30f) },
-            { SfxId.SwimStroke, S(0.4f, 1f, 10f) },
-            { SfxId.SeatCreak, S(0.6f, 1f, 8f) },
-            { SfxId.PickUp, S(0.7f, 1f, 10f) },
-            { SfxId.Drop, S(0.7f, 1f, 12f) },
-            { SfxId.UiHover, S(0.25f, 1f, 1f, "UI", 0f, 0.02f, 0.04f) },
-            { SfxId.UiClick, S(0.5f, 1f, 1f, "UI", 0f, 0.03f) },
-            { SfxId.UiBack, S(0.5f, 1f, 1f, "UI", 0f, 0.03f) },
-            { SfxId.UiBuy, S(0.7f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.UiSell, S(0.7f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.UiDeny, S(0.55f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.UiOpen, S(0.45f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.UiClose, S(0.45f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.FuelPump, S(0.8f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.Register, S(0.7f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.Repair, S(0.8f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.UpgradeInstall, S(0.8f, 1f, 1f, "UI", 0f, 0.02f) },
-            { SfxId.LeverClunk, S(0.8f, 1f, 12f) },
-            { SfxId.SwitchClick, S(0.6f, 0.8f, 8f) },
-            { SfxId.DoorSlideOpen, S(0.8f, 1.5f, 16f) },
-            { SfxId.DoorSlideClose, S(0.8f, 1.5f, 16f) },
-            { SfxId.HatchOpen, S(0.9f, 2f, 24f) },
-            { SfxId.HatchClose, S(0.9f, 2f, 24f) },
-            { SfxId.ClampsRelease, S(1f, 4f, 50f) },
-            { SfxId.ClampsEngage, S(1f, 4f, 50f) },
-            { SfxId.HullImpactLight, S(0.8f, 4f, 60f, "Sfx", 1f, 0.12f, 0.1f) },
-            { SfxId.HullImpactHeavy, S(1f, 5f, 80f, "Sfx", 1f, 0.1f, 0.15f) },
-            { SfxId.MetalCreak, S(0.7f, 2f, 30f, "Sfx", 1f, 0.15f, 0.5f) },
-            { SfxId.MetalGroan, S(0.85f, 3f, 40f, "Sfx", 1f, 0.12f, 1f) },
-            { SfxId.SonarPing, S(0.6f, 3f, 120f, "Sfx", 0.6f, 0.01f, 0.5f) },
-            { SfxId.Bubbles, S(0.6f, 1f, 15f) },
-            { SfxId.Alarm, S(0.7f, 2f, 20f) },
-            { SfxId.Drip, S(0.5f, 0.6f, 9f, "Sfx", 1f, 0.2f, 0.2f) },
-            { SfxId.EngineStart, S(0.9f, 3f, 40f) },
-            { SfxId.EngineStop, S(0.9f, 3f, 40f) },
-            { SfxId.Spark, S(0.5f, 1f, 10f, "Sfx", 1f, 0.2f, 0.08f) },
-            { SfxId.DistantMoan, S(0.9f, 30f, 400f, "Ambience", 0.4f, 0.15f, 3f) },
-            { SfxId.DistantKnock, S(0.7f, 20f, 200f, "Ambience", 0.6f, 0.1f, 2f) },
-            { SfxId.WhaleCall, S(0.8f, 40f, 500f, "Ambience", 0.3f, 0.1f, 5f) },
+            { SfxId.FootstepMetal, S(-22f, 1f, 14f, "Sfx", 1f, 0.1f, 0.05f) },
+            { SfxId.FootstepGrate, S(-22f, 1f, 14f, "Sfx", 1f, 0.1f, 0.05f) },
+            { SfxId.LandHeavy, S(-18f, 1.5f, 18f) },
+            { SfxId.Jump, S(-24f, 1f, 10f) },
+            { SfxId.Splash, S(-17f, 2f, 30f) },
+            { SfxId.SwimStroke, S(-22f, 1f, 10f) },
+            { SfxId.SeatCreak, S(-20f, 1f, 8f) },
+            { SfxId.PickUp, S(-22f, 1f, 10f) },
+            { SfxId.Drop, S(-20f, 1f, 12f) },
+            { SfxId.UiHover, S(-27f, 1f, 1f, "UI", 0f, 0.02f, 0.04f) },
+            { SfxId.UiClick, S(-24f, 1f, 1f, "UI", 0f, 0.03f) },
+            { SfxId.UiBack, S(-23f, 1f, 1f, "UI", 0f, 0.03f) },
+            { SfxId.UiBuy, S(-20f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.UiSell, S(-20f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.UiDeny, S(-21f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.UiOpen, S(-24f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.UiClose, S(-24f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.FuelPump, S(-19f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.Register, S(-20f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.Repair, S(-19f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.UpgradeInstall, S(-19f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.LeverClunk, S(-18f, 1f, 12f) },
+            { SfxId.SwitchClick, S(-22f, 0.8f, 8f) },
+            { SfxId.DoorSlideOpen, S(-17f, 1.5f, 16f) },
+            { SfxId.DoorSlideClose, S(-17f, 1.5f, 16f) },
+            { SfxId.HatchOpen, S(-16f, 2f, 24f) },
+            { SfxId.HatchClose, S(-16f, 2f, 24f) },
+            { SfxId.ClampsRelease, S(-13f, 4f, 50f) },
+            { SfxId.ClampsEngage, S(-13f, 4f, 50f) },
+            { SfxId.HullImpactLight, S(-14f, 4f, 60f, "Sfx", 1f, 0.12f, 0.1f) },
+            { SfxId.HullImpactHeavy, S(-11f, 5f, 80f, "Sfx", 1f, 0.1f, 0.15f) },
+            { SfxId.MetalCreak, S(-20f, 2f, 30f, "Sfx", 1f, 0.15f, 0.5f) },
+            { SfxId.MetalGroan, S(-18f, 3f, 40f, "Sfx", 1f, 0.12f, 1f) },
+            { SfxId.SonarPing, S(-20f, 3f, 120f, "Sfx", 0.6f, 0.01f, 0.5f) },
+            { SfxId.Bubbles, S(-22f, 1f, 15f) },
+            { SfxId.Alarm, S(-15f, 2f, 20f) },
+            { SfxId.Drip, S(-25f, 0.6f, 9f, "Sfx", 1f, 0.2f, 0.2f) },
+            { SfxId.EngineStart, S(-15f, 3f, 40f) },
+            { SfxId.EngineStop, S(-15f, 3f, 40f) },
+            { SfxId.Spark, S(-24f, 1f, 10f, "Sfx", 1f, 0.2f, 0.08f) },
+            // Threat cues are positioned (mostly 3D) so their direction and distance read. At spatial 0.3-0.6 they
+            // played at nearly full level wherever they came from.
+            { SfxId.DistantMoan, S(-20f, 30f, 400f, "Ambience", 0.8f, 0.15f, 3f) },
+            { SfxId.DistantKnock, S(-21f, 20f, 200f, "Ambience", 0.85f, 0.1f, 2f) },
+            { SfxId.WhaleCall, S(-22f, 40f, 500f, "Ambience", 0.7f, 0.1f, 5f) },
         };
+
+        private const string LoudnessPath = "Art/AudioSource/loudness.json";
+
+        /// <summary>Measured short-term loudness per clip name (JsonUtility cannot read a dictionary, so the file is scanned).</summary>
+        private static Dictionary<string, float> LoadLoudness()
+        {
+            var result = new Dictionary<string, float>();
+            if (!File.Exists(LoudnessPath)) return result;
+            string json = File.ReadAllText(LoudnessPath);
+            var entry = new System.Text.RegularExpressions.Regex("\"([^\"]+)\":\\s*\\{[^}]*\"short_term_db\":\\s*(-?[0-9.]+)");
+            foreach (System.Text.RegularExpressions.Match m in entry.Matches(json))
+                result[m.Groups[1].Value] = float.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture);
+            return result;
+        }
 
         public static SfxLibrary BuildLibrary(AudioMixer mixer)
         {
@@ -91,15 +116,27 @@ namespace SubGame.EditorTools
                 list.Add(AssetDatabase.LoadAssetAtPath<AudioClip>(path));
             }
 
+            Dictionary<string, float> loudness = LoadLoudness();
+            var mixLog = new System.Text.StringBuilder();
             var entries = new List<SfxLibrary.Entry>();
             foreach (KeyValuePair<SfxId, List<AudioClip>> kv in byId.OrderBy(k => (int)k.Key))
             {
-                Spec spec = Specs.TryGetValue(kv.Key, out Spec s) ? s : S(0.8f, 1f, 20f);
+                Spec spec = Specs.TryGetValue(kv.Key, out Spec s) ? s : S(-20f, 1f, 20f);
+                // Average the variants' measured loudness, then solve the volume that lands the sound on its target.
+                float[] measured = kv.Value.Where(c => loudness.ContainsKey(c.name)).Select(c => loudness[c.name]).ToArray();
+                float volume = 0.6f;
+                if (measured.Length > 0)
+                {
+                    float db = measured.Average();
+                    volume = Mathf.Clamp(Mathf.Pow(10f, (spec.TargetDb - db) / 20f), 0.05f, 1f);
+                    mixLog.Append($"{kv.Key} {db:0.0}->{spec.TargetDb:0} dB v{volume:0.00}; ");
+                }
+
                 entries.Add(new SfxLibrary.Entry
                 {
                     id = kv.Key,
                     clips = kv.Value.OrderBy(c => c.name).ToArray(),
-                    volume = spec.Volume,
+                    volume = volume,
                     pitch = spec.Pitch,
                     spatialBlend = spec.Spatial,
                     minDistance = spec.MinDistance,
@@ -111,7 +148,8 @@ namespace SubGame.EditorTools
 
             library.EditorSet(entries);
             EditorUtility.SetDirty(library);
-            BuildUtil.Log($"sfx library: {entries.Count} sounds, {entries.Sum(e => e.clips.Length)} clips");
+            BuildUtil.Log($"sfx library: {entries.Count} sounds, {entries.Sum(e => e.clips.Length)} clips, loudness for {loudness.Count} clips");
+            BuildUtil.Log("mix: " + mixLog);
             return library;
         }
 

@@ -29,7 +29,7 @@ namespace SubGame
         [SerializeField] private Gauge fuel = new Gauge();
         [SerializeField] private Gauge hull = new Gauge();
         [SerializeField] private Gauge speed = new Gauge();
-        [SerializeField] private float depthFullScale = 200f;
+        [SerializeField] private float depthFullScale = 300f;   // matches the printed dial (build_gauges.py)
         [SerializeField] private float needleSmoothTime = 0.35f;
         [SerializeField] private float tremble = 0.006f;
 

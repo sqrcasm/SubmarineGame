@@ -324,18 +324,25 @@ def rubber_and_leather():
     out("Kit", "T_Kit_Rubber_N", normal_from_height(n * 0.6, 1.0))
     out("Kit", "T_Kit_Rubber_MAS", mas(np.zeros((S, S), np.float32), np.ones((S, S), np.float32), np.clip(0.38 + (n - 0.5) * 0.1, 0, 1)))
 
+    # Leather, 512 px = 0.5 m. The first version used ~3 cm Worley cells with dark creases, which read as cracked stone.
+    # Real hide is a fine pebble grain (about 5 mm) with soft, elongated folds and polished wear on the high spots.
     S = 512
-    f1, f2, _ = worley(S, 260, 802, f2=True)
-    creases = 1 - smoothstep(0.0, 3.0, f2 - f1)
-    broad = fbm(S, 2.4, 803)
-    height = broad * 1.2 - creases * 0.8
-    wear = smoothstep(0.55, 0.85, broad)
-    albedo = color_field(S, [(0, "#2B1812"), (0.5, "#45281C"), (1, "#5A3624")], np.clip(broad, 0, 1))
-    albedo = lerp(albedo, hex_rgb("#7A5038"), wear * 0.5)
-    albedo = lerp(albedo, hex_rgb("#160C09"), creases * 0.5)
+    T = 64                                                     # grain tile (periodic, so it repeats seamlessly)
+    g1, g2, _ = worley(T, 150, 802, f2=True)
+    pebble = np.tile(smoothstep(0.0, 2.2, g2 - g1), (S // T, S // T))   # 0 in the grain's grooves
+    folds = fbm(S, 2.6, 804, aspect=(1.0, 3.5))
+    fold = smoothstep(0.78, 1.0, 1 - np.abs(folds * 2 - 1))  # soft ridged creases running mostly one way
+    broad = fbm(S, 2.6, 803)
+    wear = smoothstep(0.58, 0.9, broad) * (1 - fold)
+    height = pebble * 0.18 + broad * 0.5 - fold * 0.45
+    albedo = color_field(S, [(0, "#2A140D"), (0.5, "#3C1D12"), (1, "#53301E")], np.clip(broad, 0, 1))
+    albedo = lerp(albedo, hex_rgb("#6B4330"), wear * 0.4)
+    albedo = albedo * (0.86 + 0.14 * pebble)[:, :, None]
+    albedo = lerp(albedo, hex_rgb("#150906"), fold * 0.35)
     out("Kit", "T_Kit_Leather_BC", albedo)
-    out("Kit", "T_Kit_Leather_N", normal_from_height(height, 1.2))
-    out("Kit", "T_Kit_Leather_MAS", mas(np.zeros((S, S), np.float32), np.clip(1 - creases * 0.3, 0.5, 1), np.clip(0.42 + wear * 0.15 - creases * 0.15, 0.05, 0.8)))
+    out("Kit", "T_Kit_Leather_N", normal_from_height(height, 1.6))
+    out("Kit", "T_Kit_Leather_MAS", mas(np.zeros((S, S), np.float32), np.clip(1 - fold * 0.35, 0.5, 1),
+                                        np.clip(0.36 + wear * 0.22 + pebble * 0.05 - fold * 0.12, 0.05, 0.75)))
 
 
 # ======================================================================================================================

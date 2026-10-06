@@ -122,8 +122,10 @@ namespace SubGame.EditorTools
         {
             w.fogColorByDepth = Grad((0f, new Color(0.10f, 0.34f, 0.36f)), (0.12f, new Color(0.05f, 0.21f, 0.23f)),
                 (0.4f, new Color(0.022f, 0.10f, 0.115f)), (1f, new Color(0.006f, 0.025f, 0.035f)));
-            w.ambientByDepth = Grad((0f, new Color(0.30f, 0.45f, 0.46f)), (0.15f, new Color(0.12f, 0.24f, 0.26f)),
-                (0.45f, new Color(0.05f, 0.10f, 0.12f)), (1f, new Color(0.02f, 0.035f, 0.05f)));
+            // Mid-depth ambient lifted about 25%: outside the headlights the hull, rocks and seabed vanished into the fog;
+            // now they hold a faint silhouette. The abyss end stays as dark as before.
+            w.ambientByDepth = Grad((0f, new Color(0.30f, 0.45f, 0.46f)), (0.15f, new Color(0.15f, 0.29f, 0.31f)),
+                (0.45f, new Color(0.065f, 0.13f, 0.155f)), (1f, new Color(0.02f, 0.035f, 0.05f)));
             w.fogDensityByDepth = new AnimationCurve(new Keyframe(0f, 0.02f), new Keyframe(20f, 0.026f), new Keyframe(80f, 0.034f), new Keyframe(200f, 0.045f));
             w.sunIntensityByDepth = new AnimationCurve(new Keyframe(0f, 1.2f), new Keyframe(25f, 0.5f), new Keyframe(60f, 0.12f), new Keyframe(100f, 0.02f));
             EditorUtility.SetDirty(w);
