@@ -37,6 +37,7 @@ Frames over 10 cm/s are reported but not gated.
 | 7 | Turn overshoot, suit re-bake, full in-game pass | 0 / 26 | 1.4, 3.6; 0.6 / 1.1. Diagonal fails intermittently (drift max 7.8–11.3 cm) |
 | 8 | Diagonals, foot-cleanup rework, Idle-matched turns, ball-joint pin, hand grip | 0 / 31 | **0.8–0.9, 3.6; 0.1–0.2 / 0.2–0.3**; every gait passes on two consecutive runs |
 | C1 | Phase C retest after passes D and E (push-off 3.6 m/s², lean, breathing, belt lamp, carry, idle variations, IK allocations) | 0 / 33 | 0.8, 2.7; 0.2 / 0.2; every gait and the idle check pass |
+| C2 | Final retest (scrap pickups rebuilt; no animation changes) | 0 / 33 | 0.7, 2.7; 0.1 / 0.2; every gait and the idle check pass |
 
 ## Loop 1: HD diver and source set
 
@@ -238,3 +239,27 @@ The full retest after passes D and E: a clean content rebuild, then the authored
   off.
 - **Turn-start flake.** In the runs before C1, about one in six turn tests recorded a 2.5 cm first contact when the
   turn began inside the trot-stop blend (gate 2 cm). C1 did not reproduce it: max 0.8 cm. D-55 logs it.
+
+## Phase C, loop C2 (final)
+
+No animation changes since C1. This loop confirms the result on a fresh content build. The authored gates pass on all
+33 clips. The `diver` bot had 0 failures:
+
+| Gait | Mean slide (cm/s) | p95 (cm/s) | Drift mean / max (cm) |
+|---|---|---|---|
+| Walk forward | 0.7 | 2.7 | 0.1 / 0.2 |
+| Walk back | 1.0 | 5.0 | 0.2 / 0.3 |
+| Side step | 0.2 | 0.4 | 0.0 / 0.1 |
+| Diagonal | 0.8 | 3.6 | 0.2 / 0.3 |
+| Diagonal back | 0.7 | 3.5 | 0.1 / 0.2 |
+| Trot | 0.3 | 1.3 | 0.0 / 0.0 |
+| Turn in place | 0.6 | 0.9 | 0.1 / 0.7 |
+
+Responsiveness:
+- The capsule moves on frame 1 (6 ms).
+- The pose changes on frame 4 (23 ms).
+- The walk blend is past half at 243 ms.
+- The editor ran at 146 fps.
+
+The idle variations pass. The `station` bot's carry check (with the rebuilt scrap): wrists 7 cm from the grips. The
+belt lamp swings up to 57° while walking and settles at 3.8°.
