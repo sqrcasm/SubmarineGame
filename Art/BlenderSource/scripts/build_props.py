@@ -2029,75 +2029,923 @@ def SM_Prop_ScrapPile():
 
 # ----------------------------------------------------------------------------------------------------------------------
 # Scrap pickups (small, hand-held; pivot at the visual center so they sit nicely in hands and on shelves)
+# Pass F (asset audit: "readable shapes but plain"): rebuilt for close inspection in the carry pose, 1.5-5k tris each,
+# same footprint as before. CarryVisual holds a piece with its +Z away from the eye, so the faces meant to be read (the
+# gauge's dial, the idol's eyes) look along -Z. The _scrap_* and _idol_* helpers are only used here.
 # ----------------------------------------------------------------------------------------------------------------------
+
+GAUGE_GLASS = "M_Sub_GaugeGlass"     # the nearly clear dial glass of the sub's gauges (MaterialLibraryBuilder)
+
+
+def _scrap_circle(r, n):
+    return [(r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n)) for k in range(n)]
+
+
+def _scrap_offset(loop, d):
+    """Offset a counter-clockwise loop to its left (into the solid it bounds) by d, mitred; d may be one value per
+    vertex. A negative d offsets to the right (out of a hole, into the solid around it)."""
+    n = len(loop)
+    out = []
+    for i in range(n):
+        (ax, ay), (bx, by), (cx, cy) = loop[i - 1], loop[i], loop[(i + 1) % n]
+        l1 = math.hypot(bx - ax, by - ay) or 1e-12
+        l2 = math.hypot(cx - bx, cy - by) or 1e-12
+        n1 = (-(by - ay) / l1, (bx - ax) / l1)
+        n2 = (-(cy - by) / l2, (cx - bx) / l2)
+        sx, sy = n1[0] + n2[0], n1[1] + n2[1]
+        sl = math.hypot(sx, sy)
+        dd = d[i] if isinstance(d, (list, tuple)) else d
+        if sl < 1e-9:
+            out.append((bx + n1[0] * dd, by + n1[1] * dd))
+            continue
+        sx, sy = sx / sl, sy / sl
+        k = dd / max(0.35, sx * n1[0] + sy * n1[1])
+        out.append((bx + sx * k, by + sy * k))
+    return out
+
+
+def _scrap_skin(mb, lo, z_lo, hi, z_hi, mats, side, m=blib.IDENTITY):
+    """Quads between two loops with the same vertex count (local XY, at depths z_lo and z_hi). side=+1 faces the right
+    of a counter-clockwise loop (outer walls), -1 its left (walls of holes). mats: one material or one per edge."""
+    n = len(lo)
+    for i in range(n):
+        j = (i + 1) % n
+        q = [Vector((lo[i][0], lo[i][1], z_lo)), Vector((lo[j][0], lo[j][1], z_lo)),
+             Vector((hi[j][0], hi[j][1], z_hi)), Vector((hi[i][0], hi[i][1], z_hi))]
+        nrm = (q[2] - q[0]).cross(q[3] - q[1])
+        ex, ey = lo[j][0] - lo[i][0], lo[j][1] - lo[i][1]
+        if (nrm.x * ey - nrm.y * ex) * side < 0:
+            nrm = -nrm
+        mat = mats[i] if isinstance(mats, (list, tuple)) else mats
+        mb.poly([tuple(p) for p in q], mat, normal_u=tuple(nrm), m=m)
+
+
+def _scrap_zip(mb, outer, inner, z, nz, mat, m=blib.IDENTITY, c=(0.0, 0.0)):
+    """Planar region between two closed loops (local XY, at depth z, facing nz = +1/-1). Both loops run
+    counter-clockwise and are star-shaped around c. They are zipped together by angle using only their own vertices,
+    so the region shares every edge with the walls built on the same loops (no T-junctions); a step that would fold a
+    triangle over is taken on the other loop instead."""
+    a0 = math.atan2(outer[0][1] - c[1], outer[0][0] - c[0])
+
+    def rel(p):
+        return (math.atan2(p[1] - c[1], p[0] - c[0]) - a0) % (2 * math.pi)
+
+    k = min(range(len(inner)), key=lambda i: rel(inner[i]))
+    inner = list(inner[k:]) + list(inner[:k])
+    ao = [0.0] + [rel(p) for p in outer[1:]] + [2 * math.pi]
+    ai = [rel(p) for p in inner] + [rel(inner[0]) + 2 * math.pi]
+    O, I = list(outer) + [outer[0]], inner + [inner[0]]
+
+    def area(a, b, cc):
+        return (b[0] - a[0]) * (cc[1] - a[1]) - (b[1] - a[1]) * (cc[0] - a[0])
+
+    i = j = 0
+    no, ni = len(O) - 1, len(I) - 1
+    while i < no or j < ni:
+        outer_step = j >= ni or (i < no and ao[i + 1] <= ai[j + 1])
+        if outer_step and j < ni and area(O[i], O[i + 1], I[j]) <= 0 < area(O[i], I[j + 1], I[j]):
+            outer_step = False
+        elif not outer_step and i < no and area(O[i], I[j + 1], I[j]) <= 0 < area(O[i], O[i + 1], I[j]):
+            outer_step = True
+        if outer_step:
+            tri = (O[i], O[i + 1], I[j])
+            i += 1
+        else:
+            tri = (O[i], I[j + 1], I[j])
+            j += 1
+        mb.poly([(p[0], p[1], z) for p in tri], mat, normal_u=(0, 0, nz), m=m)
+
+
+def _scrap_star_prism(mb, outline, z0, z1, mat, m=blib.IDENTITY, c=(0.0, 0.0), side_mat=None, top_mats=None,
+                      bottom=True):
+    """Prism over a polygon that is star-shaped around c (local XY), from z0 to z1. The caps are fans from c, so
+    concave outlines (needles, roses, knurls) stay valid however the importer triangulates. top_mats: optional material
+    per outline edge for the top fan."""
+    n = len(outline)
+    area = sum(outline[i][0] * outline[(i + 1) % n][1] - outline[(i + 1) % n][0] * outline[i][1] for i in range(n))
+    s = 1.0 if area > 0 else -1.0
+    for i in range(n):
+        a, b = outline[i], outline[(i + 1) % n]
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        mb.poly([(a[0], a[1], z0), (b[0], b[1], z0), (b[0], b[1], z1), (a[0], a[1], z1)], side_mat or mat,
+                normal_u=(ey * s, -ex * s, 0), m=m)
+        mb.poly([(c[0], c[1], z1), (a[0], a[1], z1), (b[0], b[1], z1)], top_mats[i] if top_mats else mat,
+                normal_u=(0, 0, 1), m=m)
+        if bottom:
+            mb.poly([(c[0], c[1], z0), (a[0], a[1], z0), (b[0], b[1], z0)], mat, normal_u=(0, 0, -1), m=m)
+
+
+def _scrap_newell(pts):
+    n = Vector((0.0, 0.0, 0.0))
+    for k in range(len(pts)):
+        p, q = pts[k], pts[(k + 1) % len(pts)]
+        n.x += (p.y - q.y) * (p.z + q.z)
+        n.y += (p.z - q.z) * (p.x + q.x)
+        n.z += (p.x - q.x) * (p.y + q.y)
+    return n
+
+
+def _scrap_grid(mb, G, mats, poles=(False, False)):
+    """Closed quad grid of Unity-space points G[i][j]: rows run bottom to top, columns around in the sense of
+    blib.lathe, so faces point out. poles: the first/last row is a single point. mats: a material, or a function
+    (i, j) -> material of the quad between rows i and i+1 at column j."""
+    rows, cols = len(G), len(G[0])
+    G = [[Vector(p) for p in row] for row in G]
+    V = []
+    for i, row in enumerate(G):
+        if (i == 0 and poles[0]) or (i == rows - 1 and poles[1]):
+            V.append(mb.verts([row[0]]) * cols)
+        else:
+            V.append(mb.verts(row))
+    vacc = [0.0]
+    for i in range(1, rows):
+        vacc.append(vacc[-1] + sum((G[i][j] - G[i - 1][j]).length for j in range(cols)) / cols)
+    uacc = []
+    for row in G:
+        acc = [0.0]
+        for j in range(cols):
+            acc.append(acc[-1] + (row[(j + 1) % cols] - row[j]).length)
+        uacc.append(acc)
+    for i in range(rows - 1):
+        for j in range(cols):
+            j2 = (j + 1) % cols
+            mat = mats(i, j) if callable(mats) else mats
+            tu, tv = mb.tile(mat)
+            pts = [G[i][j], G[i][j2], G[i + 1][j2], G[i + 1][j]]
+            vs = [V[i][j], V[i][j2], V[i + 1][j2], V[i + 1][j]]
+            uvs = [(uacc[i][j], vacc[i]), (uacc[i][j + 1], vacc[i]), (uacc[i + 1][j + 1], vacc[i + 1]),
+                   (uacc[i + 1][j], vacc[i + 1])]
+            uniq, uu = [], []
+            for v, t in zip(vs, uvs):
+                if v not in uniq:
+                    uniq.append(v)
+                    uu.append((t[0] / tu, t[1] / tv))
+            if len(uniq) >= 3:
+                mb.face(uniq, mat, tuple(-_scrap_newell(pts)), uu)
+
+
+def _scrap_rings(mb, rings, centres, mat):
+    """Quads between consecutive rings of points (same count); normals point away from the local centre line."""
+    for k in range(len(rings) - 1):
+        a, b = rings[k], rings[k + 1]
+        axis = (centres[k] + centres[k + 1]) / 2
+        n = len(a)
+        for i in range(n):
+            j = (i + 1) % n
+            q = [a[i], a[j], b[j], b[i]]
+            mid = (q[0] + q[1] + q[2] + q[3]) / 4
+            if (q[0] - q[3]).length < 1e-9 and (q[1] - q[2]).length < 1e-9:
+                continue
+            uniq = []
+            for v in q:
+                if all((v - u).length > 1e-9 for u in uniq):
+                    uniq.append(v)
+            if len(uniq) >= 3:
+                mb.poly([tuple(v) for v in uniq], mat, normal_u=tuple(mid - axis))
+
+
+def _scrap_taper(mb, pts, radii, mat, seg=8, caps=("flat", "flat"), m=blib.IDENTITY, mats=None):
+    """Tube of varying radius along a polyline (parallel-transport frames). caps: 'flat', 'dome' or None per end.
+    mats: optional material per segment."""
+    P = [m @ Vector(p) for p in pts]
+    frames = blib._parallel_transport(P)
+    def ring(c, nx, ny, r):
+        return [c + (nx * math.cos(2 * math.pi * i / seg) + ny * math.sin(2 * math.pi * i / seg)) * r for i in range(seg)]
+
+    rings = [ring(p, nx, ny, r) for p, (_t, nx, ny), r in zip(P, frames, radii)]
+    for k in range(len(P) - 1):
+        _scrap_rings(mb, rings[k:k + 2], P[k:k + 2], mats[k] if mats else mat)
+    for end, cap in ((0, caps[0]), (len(P) - 1, caps[1])):
+        if not cap:
+            continue
+        t, nx, ny = frames[end]
+        t = -t if end == 0 else t
+        r = radii[end]
+        if cap == "flat":
+            mb.poly([tuple(v) for v in rings[end]], mat, normal_u=tuple(t))
+            continue
+        ring_list = [rings[end]] + [ring(P[end] + t * r * f_ax, nx, ny, r * f_r)
+                                    for f_ax, f_r in ((0.5, 0.86), (0.85, 0.5), (1.0, 0.0))]
+        for k in range(3):
+            a, b = ring_list[k], ring_list[k + 1]
+            for i in range(seg):
+                j = (i + 1) % seg
+                q = [a[i], a[j], b[j], b[i]] if k < 2 else [a[i], a[j], b[0]]
+                mid = sum(q, Vector()) / len(q)
+                mb.poly([tuple(v) for v in q], mat, normal_u=tuple(mid - P[end]))
+
+
+def _scrap_sphere(mb, c, r, mat, seg=10, rows=6, m=None):
+    """Closed sphere (or ellipsoid through m: a 3x3 frame whose columns are the scaled local axes, local Y = poles)."""
+    prof = [(r * math.sin(math.pi * k / rows), -r * math.cos(math.pi * k / rows)) for k in range(rows + 1)]
+    prof[0] = (0.0, -r)
+    prof[-1] = (0.0, r)
+    frame = Matrix.Translation(Vector(c)) @ (m.to_4x4() if m is not None else Matrix.Identity(4))
+    mb.lathe(prof, mat, segments=seg, m=frame)
+
+
+def _scrap_needle(mb, length, m):
+    """Gauge pointer like the sub's (tapered blade, counterweight tail, domed brass boss), pointing along local +Y on
+    a spindle at the origin; local z=0 is the dial."""
+    w = max(0.0018, length * 0.022)
+    outline = [(0.0, length), (-0.35 * w, 0.85 * length), (-w, 0.06 * length), (-2.2 * w, -0.12 * length),
+               (-1.2 * w, -0.22 * length), (0.0, -0.24 * length), (1.2 * w, -0.22 * length), (2.2 * w, -0.12 * length),
+               (w, 0.06 * length), (0.35 * w, 0.85 * length)]
+    _scrap_star_prism(mb, outline, 0.0015, 0.0027, RED, m=m)
+    hub = max(0.0045, length * 0.07)
+    mb.lathe([(0.0, -0.0002), (hub, -0.0002), (hub, 0.0034), (hub * 0.62, 0.0049), (0.0, 0.0053)], BRASS, segments=14,
+             m=m @ trs((0, 0, 0), (90, 0, 0)))
+
+
+# --- 1. brass gear ----------------------------------------------------------------------------------------------------
+
+def _scrap_gear_outline(teeth, r_tip, broken, chipped):
+    """Involute spur gear outline (counter-clockwise, star-shaped): root fillets, tapered flanks, a tooth snapped off
+    at the root and another with a chipped corner. Returns the outline on the front face and on the back face (they
+    differ only across the break, so its surface is slanted and torn), per-edge materials and per-vertex chamfers."""
+    mod = 2 * r_tip / (teeth + 2)
+    rp = mod * teeth / 2
+    rr = rp - 1.25 * mod
+    rb = rp * math.cos(math.radians(20))
+
+    def inv(a):
+        return math.tan(a) - a
+
+    psi_p = math.pi / (2 * teeth) + inv(math.radians(20))
+
+    def psi(r):
+        return psi_p - inv(math.acos(min(1.0, rb / r)))
+
+    psib = psi(rb + 0.0004)
+    r_up = 0.5 * (rp + r_tip) + 0.0012
+    pts, back, kind = [], [], []
+    for k in range(teeth):
+        th = 2 * math.pi * k / teeth + math.pi / 2
+        lead = [(rr, -(psib + 0.03), "root"), (rr + 0.0016, -(psib + 0.011), "root"), (rb + 0.0004, -psib, "flank")]
+        if k == broken:
+            body = [(0.1421, -0.052, "break"), (0.1408, -0.021, "break"), (0.1427, 0.011, "break"),
+                    (0.1414, 0.044, "break")]
+        else:
+            top = [(rp, -psi(rp), "flank"), (r_up, -psi(r_up), "flank"), (r_tip, -psi(r_tip), "tip"),
+                   (r_tip, psi(r_tip), "tip"), (r_up, psi(r_up), "flank"), (rp, psi(rp), "flank")]
+            if k == chipped:
+                rc = r_tip - 0.0058
+                top[3:5] = [(r_tip - 0.0009, 0.006, "break"), (rc, psi(rc) - 0.002, "break")]
+            body = top
+        trail = [(rb + 0.0004, psib, "flank"), (rr + 0.0016, psib + 0.011, "root"), (rr, psib + 0.03, "root")]
+        tear = [-0.0019, 0.0006, -0.0024, 0.0004]
+        for i, (r, a, kd) in enumerate(lead + body + trail):
+            pts.append((r * math.cos(th + a), r * math.sin(th + a)))
+            rb_ = r + (tear[i - 3] if k == broken and kd == "break" else 0.0)
+            back.append((rb_ * math.cos(th + a), rb_ * math.sin(th + a)))
+            kind.append(kd)
+    n = len(pts)
+    mats = [VERD if kind[i] == "root" and kind[(i + 1) % n] == "root" else BRASS for i in range(n)]
+    chamfer = [0.0003 if kd == "break" else 0.0012 for kd in kind]
+    return pts, back, mats, chamfer
+
+
+def _scrap_window(r1, r2, w, beta, rho):
+    """Rounded window between two gear arms, in a frame whose +X bisects the sector of half-angle beta: the region
+    r1 <= |p| <= r2 at least w from both sector edges, corners filleted with radius rho. Counter-clockwise."""
+    sb, cb = math.sin(beta), math.cos(beta)
+
+    def fillet(R, outer, sgn):
+        nx, ny = sb, -cb * sgn                      # inward normal of the sector edge at angle sgn*beta
+        dx, dy = cb, sb * sgn                       # that edge's direction (radial)
+        rc = R - rho if outer else R + rho
+        t = math.sqrt(rc * rc - (w + rho) ** 2)
+        cx, cy = nx * (w + rho) + dx * t, ny * (w + rho) + dy * t
+        on_line = (cx - nx * rho, cy - ny * rho)
+        L = math.hypot(cx, cy)
+        on_circle = (cx / L * R, cy / L * R)
+        return (cx, cy), on_line, on_circle
+
+    def arc(c, p0, p1, n=4):
+        a0 = math.atan2(p0[1] - c[1], p0[0] - c[0])
+        a1 = math.atan2(p1[1] - c[1], p1[0] - c[0])
+        da = (a1 - a0 + math.pi) % (2 * math.pi) - math.pi
+        return [(c[0] + rho * math.cos(a0 + da * k / (n - 1)), c[1] + rho * math.sin(a0 + da * k / (n - 1)))
+                for k in range(n)]
+
+    co_p, lo_p, ci_p = fillet(r2, True, 1)
+    co_m, lo_m, ci_m = fillet(r2, True, -1)
+    ci_pc, li_p, cic_p = fillet(r1, False, 1)
+    ci_mc, li_m, cic_m = fillet(r1, False, -1)
+    phi_o = math.atan2(ci_p[1], ci_p[0])
+    phi_i = math.atan2(cic_p[1], cic_p[0])
+    pts = []
+    pts += [(r2 * math.cos(phi_o * (k - 1) / 2), r2 * math.sin(phi_o * (k - 1) / 2)) for k in range(3)]
+    pts += arc(co_p, ci_p, lo_p)
+    pts += arc(ci_pc, li_p, cic_p)
+    pts += [(r1 * math.cos(phi_i * (1 - 2 * (k + 1) / 3)), r1 * math.sin(phi_i * (1 - 2 * (k + 1) / 3))) for k in range(2)]
+    pts += arc(ci_mc, cic_m, li_m)
+    pts += arc(co_m, lo_m, ci_m)
+    return pts
+
 
 @asset
 def SM_Scrap_BrassGear():
+    """Pass F: a salvaged cast-bronze spur gear. 26 involute teeth with root fillets and chamfered faces (one snapped
+    off near the root, one chipped), a rim over a thin web with five filleted windows (so five arms), a raised hub
+    with a keyed bore and a set screw. Verdigris fills the recesses: tooth roots, web, windows, bore."""
     mb = MB("SM_Scrap_BrassGear")
-    pts = []
-    for k in range(48):
-        a = 2 * math.pi * k / 48
-        rr = 0.16 if (k // 2) % 2 == 0 else 0.135
-        pts.append((rr * math.cos(a), rr * math.sin(a)))
-    mb.prism(pts, 0.04, BRASS, m=trs((0, 0, -0.02)))
-    mb.cylinder((0, 0, -0.035), (0, 0, 0.035), 0.04, VERD, segments=12)
+    lz = trs((0, 0, 0), (90, 0, 0))                 # lathe axis (local +Y) -> the gear axis (+Z)
+    zt, ch = 0.02, 0.0012                           # rim half thickness, tooth chamfer
+    out, out_b, edge_mats, chamfer = _scrap_gear_outline(26, 0.16, broken=8, chipped=19)
+    ins, ins_b = _scrap_offset(out, chamfer), _scrap_offset(out_b, chamfer)
+    _scrap_skin(mb, out_b, -zt + ch, out, zt - ch, edge_mats, 1)
+    _scrap_skin(mb, out, zt - ch, ins, zt, edge_mats, 1)
+    _scrap_skin(mb, ins_b, -zt, out_b, -zt + ch, edge_mats, 1)
+    s_rim, s_hub, r_rim, r_web_o, r_web_i = 40, 30, 0.1125, 0.104, 0.0475
+    for sz, loop in ((1, ins), (-1, ins_b)):
+        _scrap_zip(mb, loop, _scrap_circle(r_rim, s_rim), sz * zt, sz, BRASS)
+    # rim inner edge and fillet into the web; hub fillet, wall and chamfer (front, then back)
+    mb.lathe([(r_rim, zt), (0.111, zt - 0.0015), (0.111, 0.011), (r_web_o, 0.007)], BRASS, segments=s_rim, m=lz,
+             mats=[BRASS, VERD, VERD])
+    mb.lathe([(r_web_o, -0.007), (0.111, -0.011), (0.111, -zt + 0.0015), (r_rim, -zt)], BRASS, segments=s_rim, m=lz,
+             mats=[VERD, VERD, BRASS])
+    mb.lathe([(r_web_i, 0.007), (0.04, 0.0125), (0.04, 0.0325), (0.0375, 0.035)], BRASS, segments=s_hub, m=lz,
+             mats=[VERD, BRASS, BRASS])
+    mb.lathe([(0.0375, -0.035), (0.04, -0.0325), (0.04, -0.0125), (r_web_i, -0.007)], BRASS, segments=s_hub, m=lz,
+             mats=[BRASS, BRASS, VERD])
+    # web: five sectors, each with a filleted window (the material left between them makes five arms)
+    beta, chw, zw = math.radians(36), 0.0012, 0.007
+    win_local = _scrap_window(0.057, 0.094, 0.009, beta, 0.0065)
+    for s in range(5):
+        bc = math.radians(72 + 72 * s)
+        rot = [(x * math.cos(bc) - y * math.sin(bc), x * math.sin(bc) + y * math.cos(bc)) for x, y in win_local]
+        face = _scrap_offset(rot, -chw)
+        a0 = bc - beta
+        sector = [(r_web_o * math.cos(a0 + math.radians(9 * k)), r_web_o * math.sin(a0 + math.radians(9 * k))) for k in range(9)]
+        sector += [(r_web_i * math.cos(a0 + math.radians(12 * k)), r_web_i * math.sin(a0 + math.radians(12 * k)))
+                   for k in range(6, -1, -1)]
+        c = (0.0755 * math.cos(bc), 0.0755 * math.sin(bc))
+        for sz in (1, -1):
+            _scrap_zip(mb, sector, face, sz * zw, sz, VERD, c=c)
+        _scrap_skin(mb, rot, -zw + chw, rot, zw - chw, VERD, -1)
+        _scrap_skin(mb, rot, zw - chw, face, zw, VERD, -1)
+        _scrap_skin(mb, face, -zw, rot, -zw + chw, VERD, -1)
+    # hub faces around the keyed bore, bore and keyway walls
+    rb_, kw, kd = 0.017, 0.004, 0.0215
+    kh = math.sqrt(rb_ * rb_ - kw * kw)
+    ka = math.atan2(kh, kw)
+    bore = [(kw, kh), (kw, kd), (-kw, kd), (-kw, kh)]          # keyway, then the bore round from its left corner
+    for k in range(1, 20):
+        a = (math.pi - ka) + (math.pi + 2 * ka) * k / 20
+        bore.append((rb_ * math.cos(a), rb_ * math.sin(a)))
+    for sz in (1, -1):
+        _scrap_zip(mb, _scrap_circle(0.0375, s_hub), bore, sz * 0.035, sz, BRASS)
+    _scrap_skin(mb, bore, -0.035, bore, 0.035, VERD, -1)
+    # set screw over the keyway
+    mb.cylinder((0, 0.0372, 0.0225), (0, 0.0406, 0.0225), 0.0042, IRON, segments=12, cap_mat=BLACK)
     return [mb.build()]
 
+
+# --- 2. copper coil ---------------------------------------------------------------------------------------------------
 
 @asset
 def SM_Scrap_CopperCoil():
+    """Pass F: heavy copper conductor wound on a turned wooden spool. Three layers of turns show, the outer two
+    stopping short so the steps between layers read; verdigris creeps up the turns from the bottom, bare copper above.
+    The free end springs off the top layer, rises and kinks outward. Brass tally plate tacked to the top flange, iron
+    screws holding the flanges."""
     mb = MB("SM_Scrap_CopperCoil")
-    pts = [(0.09 * math.cos(t), -0.12 + 0.24 * t / (10 * math.pi), 0.09 * math.sin(t)) for t in [i * 0.35 for i in range(int(10 * math.pi / 0.35))]]
-    mb.tube(pts, 0.012, VERD, segments=6)
-    mb.cylinder((0, -0.14, 0), (0, 0.14, 0), 0.06, WOOD, segments=10)
+    y0, y1, tf, rf, rbore = -0.14, 0.14, 0.018, 0.1, 0.016
+    yi0, yi1 = y0 + tf, y1 - tf
+    prof = [(rbore + 0.0025, y0), (0.094, y0), (0.0985, y0 + 0.0013), (0.1, y0 + 0.005), (0.1, yi0 - 0.004),
+            (0.0985, yi0 - 0.0012), (0.094, yi0), (0.05, yi0), (0.05, yi1), (0.094, yi1), (0.0985, yi1 + 0.0012),
+            (0.1, yi1 + 0.004), (0.1, y1 - 0.005), (0.0985, y1 - 0.0013), (0.094, y1), (rbore + 0.0025, y1),
+            (rbore, y1 - 0.0025), (rbore, y0 + 0.0025), (rbore + 0.0025, y0)]
+    mb.lathe(prof, WOOD, segments=28)
+    # winding: outer envelope of the wire sections of three nested layers, revolved
+    rw = 0.0062
+    pitch = 2 * rw * math.sin(math.radians(60))
+    dl = 1.75 * rw
+    yc0 = yi0 + rw
+    rc1 = 0.0598
+    layers = [(rc1, 0.0, 22), (rc1 + dl, pitch / 2, 18), (rc1 + 2 * dl, 0.0, 13)]
+    wires = [(rc, yc0 + off + k * pitch, k == n - 1) for rc, off, n in layers for k in range(n)]
+
+    def env(y):
+        best = None
+        for rc, yc, _last in wires:
+            d = y - yc
+            if abs(d) <= rw:
+                v = rc + math.sqrt(rw * rw - d * d)
+                best = v if best is None or v > best else best
+        return best
+
+    # verdigris creeps up from the bottom (where the spool sat in the silt), patchy through the middle; bare copper
+    # (brass-toned) above
+    rng = random.Random(5)
+    wire_mat = [VERD if rng.random() < min(1.0, max(0.0, (0.03 - yc) / 0.12)) ** 0.7 else BRASS for _rc, yc, _l in wires]
+    samples = []
+    for w, (rc, yc, last) in enumerate(wires):
+        for a in (-60, -20, 20, 60) + ((78, 90) if last else ()):
+            y = yc + rw * math.sin(math.radians(a))
+            own = rc + math.sqrt(max(0.0, rw * rw - (y - yc) ** 2))
+            if yi0 < y < yi1 and env(y) - own < 1e-6:          # only where this wire is the outermost one
+                samples.append((y, w))
+    samples.sort()
+    kept = []
+    for y, w in samples:
+        if not kept or y - kept[-1][0] > 0.0004:
+            kept.append((y, w))
+    wprof = [(rc1 + 2 * dl, yi0 - 0.0006)] + [(env(y), y) for y, _w in kept] + [(rc1 - 0.002, yi1 + 0.0006)]
+    seg_w = [kept[0][1]] + [w for _y, w in kept]
+    mb.lathe(wprof, VERD, segments=22, mats=[wire_mat[w] for w in seg_w])
+    # free end: leaves the last turn of the top layer tangentially, rises and kinks outward
+    rl, yl = rc1 + 2 * dl, wires[-1][1]
+    a0, sgn = math.radians(-118), -1.0
+    rad = Vector((math.cos(a0), 0.0, math.sin(a0)))
+    tan = Vector((-math.sin(a0), 0.0, math.cos(a0))) * sgn
+    up = Vector((0.0, 1.0, 0.0))
+
+    def ring_pt(a, r):
+        return Vector((r * math.cos(a), yl, r * math.sin(a)))
+
+    p1 = ring_pt(a0, rl - 0.0012)
+    path = [ring_pt(a0 - sgn * math.radians(14), rl - 0.0022), p1, p1 + tan * 0.028 + up * 0.003,
+            p1 + tan * 0.04 + rad * 0.006 + up * 0.018, p1 + tan * 0.043 + rad * 0.011 + up * 0.04,
+            p1 + tan * 0.047 + rad * 0.017 + up * 0.052, p1 + tan * 0.054 + rad * 0.021 + up * 0.056]
+    mb.tube(path, rw * 0.96, BRASS, segments=8, bend=0.008, bend_steps=3)
+    # brass tally plate tacked to the top flange, with two engraved lines
+    mb.box((0, y1 + 0.00055, -0.052), (0.05, 0.0015, 0.028), BRASS, bevel=0.0005)
+    for sx in (-1, 1):
+        rivet(mb, (sx * 0.0205, y1 + 0.0013, -0.052), (0, 1, 0), r=0.0022, mat=IRON)
+    for (x, z, w) in ((0.0, -0.0475, 0.03), (-0.004, -0.0555, 0.022)):
+        mb.box((x, y1 + 0.00143, z), (w, 0.0003, 0.0022), BLACK)
+    # iron screws through both flanges into the barrel
+    for k in range(4):
+        a = math.pi / 4 + k * math.pi / 2
+        for yy, ny in ((y1, 1), (y0, -1)):
+            rivet(mb, (0.034 * math.cos(a), yy, 0.034 * math.sin(a)), (0, ny, 0), r=0.0034, mat=IRON)
     return [mb.build()]
+
+
+# --- 3. compass -------------------------------------------------------------------------------------------------------
+
+def _scrap_letter(mb, ch, centre_b, r, y, mat, h=0.0072, w=0.005, stroke=0.0011):
+    """Raised capital N/E/S/W on a compass card at bearing centre_b (radians, from +Z toward +X), radius r; the
+    letter's top points outward."""
+    strokes = {"N": [((0, 0), (0, 7)), ((5, 0), (5, 7)), ((0, 7), (5, 0))],
+               "E": [((0, 0), (0, 7)), ((0, 7), (5, 7)), ((0, 3.5), (4, 3.5)), ((0, 0), (5, 0))],
+               "S": [((5, 7), (0, 7)), ((0, 7), (0, 3.5)), ((0, 3.5), (5, 3.5)), ((5, 3.5), (5, 0)), ((5, 0), (0, 0))],
+               "W": [((0, 7), (1.2, 0)), ((1.2, 0), (2.5, 4.5)), ((2.5, 4.5), (3.8, 0)), ((3.8, 0), (5, 7))]}[ch]
+    u_ax = Vector((math.cos(centre_b), 0.0, -math.sin(centre_b)))
+    v_ax = Vector((math.sin(centre_b), 0.0, math.cos(centre_b)))
+    c = v_ax * r + Vector((0.0, y, 0.0))
+    for (u0, v0), (u1, v1) in strokes:
+        p0 = c + u_ax * ((u0 - 2.5) / 5 * w) + v_ax * ((v0 - 3.5) / 7 * h)
+        p1 = c + u_ax * ((u1 - 2.5) / 5 * w) + v_ax * ((v1 - 3.5) / 7 * h)
+        d = (p1 - p0).normalized() * (stroke / 2)
+        bar(mb, p0 - d, p1 + d, stroke, 0.0009, mat, up=(0, 1, 0))
 
 
 @asset
 def SM_Scrap_Compass():
+    """Pass F: a ship's binnacle compass bowl. Turned brass bowl with a weighted foot and a filler plug, rolled bezel
+    holding a domed glass over a cream card (raised rose with a red north point, N/E/S/W, ticks), a lubber line inside
+    the bowl at +Z (the ship's head), and the gimbal ring on steel pivots, with its outer trunnions and a carrying eye."""
     mb = MB("SM_Scrap_Compass")
-    mb.lathe([(0, -0.03), (0.09, -0.03), (0.1, -0.015), (0.1, 0.02), (0.085, 0.03), (0, 0.03)], BRASS, segments=20)
-    mb.cylinder((0, 0.028, 0), (0, 0.031, 0), 0.082, FACE, segments=20)
-    mb.box((0, 0.034, 0), (0.012, 0.004, 0.13), RED)
-    mb.torus((0, 0.0, 0.105), (1, 0, 0), 0.018, 0.005, BRASS, seg_major=10, seg_minor=4)
+    s = 40
+    yc = 0.0035                                      # card level
+    prof = [(0.0, -0.031), (0.026, -0.031), (0.0292, -0.0293), (0.0305, -0.0262), (0.042, -0.0236), (0.056, -0.0192),
+            (0.067, -0.0128), (0.0752, -0.0048), (0.0798, 0.0028), (0.0815, 0.0078), (0.0848, 0.0086), (0.0865, 0.0106),
+            (0.0865, 0.0134), (0.0848, 0.0163), (0.0806, 0.0181), (0.0756, 0.0178), (0.0738, 0.0162), (0.0727, 0.0142),
+            (0.0716, 0.0048), (0.0705, yc), (0.0, yc)]
+    mb.lathe(prof, BRASS, segments=s, mats=[BRASS] * 16 + [BLACK, BLACK, BLACK, CREAM])
+    mb.lathe([(0.0742, 0.0158), (0.062, 0.0236), (0.041, 0.0312), (0.0, 0.0347)], GAUGE_GLASS, segments=s)
+    # card: eight-point rose (north red, the others half black), ticks, letters, pivot cap
+    star = []
+    for k in range(8):
+        b = math.radians(45 * k)
+        r_tip = 0.043 if k % 2 == 0 else 0.028
+        star.append((r_tip * math.sin(b), r_tip * math.cos(b)))
+        bi = b + math.radians(22.5)
+        star.append((0.0065 * math.sin(bi), 0.0065 * math.cos(bi)))
+    # star lies in the card plane: local XY of the prism -> Unity (x, z) via a -90 degree turn about X (local +Z -> +Y)
+    card = trs((0, 0, 0), (-90, 0, 0))
+    star_xy = [(x, -z) for x, z in star]
+    tops = []
+    for i in range(16):
+        k = i // 2 if i % 2 == 0 else ((i + 1) // 2) % 8
+        tops.append(RED if k == 0 else (BLACK if i % 2 == 0 else CREAM))
+    _scrap_star_prism(mb, star_xy, yc - 0.0003, yc + 0.0006, BLACK, m=card, top_mats=tops, bottom=False)
+    for k in range(32):
+        b = math.radians(11.25 * k)
+        r0 = 0.0555 if k % 8 == 0 else (0.0585 if k % 4 == 0 else 0.0612)
+        r1 = 0.0665
+        wd = 0.0016 if k % 8 == 0 else 0.0011
+        rm = (r0 + r1) / 2
+        mb.box((0, 0, 0), (wd, 0.0009, r1 - r0), BLACK, m=trs((math.sin(b) * rm, yc + 0.00015, math.cos(b) * rm), (0, 11.25 * k, 0)),
+               faces=("+x", "-x", "+y", "+z", "-z"))
+    for ch_, b in (("N", 0.0), ("E", 90.0), ("S", 180.0), ("W", 270.0)):
+        _scrap_letter(mb, ch_, math.radians(b), 0.0495, yc + 0.00015, RED if ch_ == "N" else BLACK)
+    mb.lathe([(0.0042, yc + 0.0003), (0.004, yc + 0.0014), (0.0028, yc + 0.0026), (0.0, yc + 0.0031)], BRASS, segments=12)
+    bar(mb, (0, yc + 0.0018, 0.0715), (0, yc + 0.0104, 0.0724), 0.0012, 0.0012, BLACK, up=(0, 0, -1))
+    # gimbal ring, its pads, the bowl's pivots (X) and the outer trunnions (Z)
+    yp = 0.003
+    mb.lathe([(0.0885, -0.002), (0.0955, -0.002), (0.0965, -0.001), (0.0965, 0.007), (0.0955, 0.008), (0.0885, 0.008),
+              (0.0885, -0.002)], BRASS, segments=s)
+    for sx in (-1, 1):
+        mb.cylinder((sx * 0.0755, yp, 0), (sx * 0.0838, yp, 0), 0.0048, BRASS, segments=12)
+        mb.cylinder((sx * 0.0872, yp, 0), (sx * 0.0975, yp, 0), 0.0058, BRASS, segments=12)
+        mb.cylinder((sx * 0.08, yp, 0), (sx * 0.0985, yp, 0), 0.0021, IRON, segments=8)
+        mb.lathe([(0.0035, 0.0), (0.0031, 0.0016), (0.0018, 0.0028), (0.0, 0.0032)], IRON, segments=10,
+                 m=blib._frame((sx * 0.0973, yp, 0), (sx, 0, 0)))
+    for sz in (-1, 1):
+        mb.cylinder((0, yp, sz * 0.0872), (0, yp, sz * 0.0975), 0.0058, BRASS, segments=12)
+    mb.cylinder((0, yp, -0.095), (0, yp, -0.1035), 0.0032, IRON, segments=10)
+    mb.cylinder((0, yp, -0.0972), (0, yp, -0.0992), 0.0046, IRON, segments=10)
+    mb.cylinder((0, yp, 0.095), (0, yp, 0.1045), 0.0032, IRON, segments=10)
+    mb.torus((0, yp, 0.1137), (1, 0, 0), 0.0092, 0.0029, BRASS, seg_major=16, seg_minor=8)
+    # filler plug on the bowl's flank
+    b = math.radians(225)
+    pos = Vector((math.sin(b) * 0.0711, -0.0088, math.cos(b) * 0.0711))
+    nrm = Vector((math.sin(b) * 0.698, -0.716, math.cos(b) * 0.698)).normalized()
+    mb.cylinder(pos - nrm * 0.002, pos + nrm * 0.0032, 0.0042, BRASS, segments=6)
     return [mb.build()]
 
+
+# --- 4. pressure gauge ------------------------------------------------------------------------------------------------
 
 @asset
 def SM_Scrap_PressureGauge():
+    """Pass F: a pressure gauge torn off its panel. Black enamel case with a domed back, blow-out disc and filler plug;
+    turned brass bezel with a rolled lip and six screws; printed PRESSURE dial (dial_face) under a dark seat ring and a
+    domed glass; tapered red pointer with a counterweight, stuck in the red. Three flange lugs with sheared bolts.
+    Bottom stem: socket, hex, a gauge cock with a red lever, then an iron elbow and a broken pipe stub. The dial looks
+    along -Z (toward the carrier); the stub runs back along +Z."""
     mb = MB("SM_Scrap_PressureGauge")
-    gauge(mb, (0, 0, 0), (0, 0, 0), 0.11)
-    mb.lathe([(0.11, -0.06), (0.11, 0.0)], BRASS, segments=20)
-    mb.cylinder((0, -0.11, -0.03), (0, -0.2, -0.03), 0.02, BRASS, segments=8)
-    mb.box((0, -0.06, 0.03), (0.01, 0.07, 0.004), RED)
+    flip = trs((0, 0, 0), (0, 180, 0))
+    lz = flip @ trs((0, 0, 0), (90, 0, 0))           # lathe axis (local +Y) -> the dial's normal
+    s = 48
+    ro, ri, rf = 0.11, 0.093, 0.096
+    mb.lathe([(0.0, -0.056), (0.05, -0.0548), (0.088, -0.0525), (0.0995, -0.0505), (0.1035, -0.0465), (0.1035, -0.002),
+              (0.0, -0.002)], BLACK, segments=s, m=lz)
+    mb.lathe([(ri, -0.004), (ro - 0.002, -0.004), (ro, -0.002), (ro, 0.012), (ro - 0.0015, 0.0185), (ro - 0.005, 0.0225),
+              (ri + 0.006, 0.024), (ri + 0.002, 0.0225), (ri, 0.0195), (ri, -0.004)], BRASS, segments=s, m=lz)
+    dial_face(mb, flip @ trs((0, 0, 0.004)), rf, DIAL_CELLS["Pressure"], seg=s)
+    mb.lathe([(rf, 0.0045), (ri * 0.995, 0.0045), (ri * 0.995, 0.0095), (0.0885, 0.0042)], BLACK, segments=s, m=lz)
+    mb.lathe([(0.0955, 0.02), (0.06, 0.0295), (0.0, 0.034)], GAUGE_GLASS, segments=s, m=lz)
+    _scrap_needle(mb, 0.074, flip @ trs((0, 0, 0.004), (0, 0, -135.0 + 270.0 * 0.86)))
+    for k in range(6):
+        a = math.radians(30 + 60 * k)
+        rivet(mb, flip @ Vector((0.102 * math.cos(a), 0.102 * math.sin(a), 0.0232)), flip.to_3x3() @ Vector((0, 0, 1)),
+              r=0.0028, mat=IRON)
+    # flange lugs with sheared bolts
+    for a in (90, 210, 330):
+        rot = trs((0, 0, 0), (0, 0, a - 90))
+        tab = [(-0.009, 0.088), (0.009, 0.088)] + [(0.009 * math.cos(math.pi * k / 6), 0.115 + 0.009 * math.sin(math.pi * k / 6))
+                                                   for k in range(7)]
+        mb.prism(tab, 0.005, BLACK, m=flip @ rot @ trs((0, 0, -0.0495)))
+        mb.cylinder((0, 0.115, -0.0447), (0, 0.115, -0.0405), 0.0055, IRON, segments=6, m=flip @ rot)
+        mb.cylinder((0, 0.115, -0.0492), (0, 0.115, -0.0585), 0.0032, IRON, segments=8, m=flip @ rot)
+    # filler plug on top and the blow-out disc on the back
+    mb.lathe([(0.0065, -0.0015), (0.0065, 0.002), (0.005, 0.0042), (0.0, 0.005)], RUB, segments=12,
+             m=flip @ trs((0, 0.1035, -0.022)))
+    mb.lathe([(0.0, -0.001), (0.02, -0.001), (0.02, 0.0015), (0.017, 0.0022), (0.0, 0.0025)], RUB, segments=24,
+             m=flip @ trs((0, 0, -0.0555), (-90, 0, 0)))
+    # stem: socket, hex, gauge cock with a red lever, nipple, iron elbow and the broken pipe stub
+    zc = -0.026
+    mb.cylinder((0, -0.098, zc), (0, -0.1185, zc), 0.0135, BRASS, segments=16, m=flip)
+    mb.lathe([(0.0, -0.1335), (0.0168, -0.1335), (0.0186, -0.132), (0.0186, -0.12), (0.0168, -0.1185), (0.0, -0.1185)],
+             BRASS, segments=6, m=flip @ trs((0, 0, zc)))
+    mb.lathe([(0.0, -0.168), (0.011, -0.168), (0.015, -0.164), (0.0165, -0.155), (0.0165, -0.146), (0.0145, -0.137),
+              (0.012, -0.1333), (0.0, -0.1333)], BRASS, segments=16, m=flip @ trs((0, 0, zc)))
+    mb.cylinder((0.0, -0.1505, zc), (0.0215, -0.1505, zc), 0.0072, BRASS, segments=12, m=flip)
+    lev0, lev1 = flip @ Vector((0.0235, -0.1505, zc + 0.004)), flip @ Vector((0.0235, -0.1505, zc - 0.036))
+    bar(mb, lev0, lev1, 0.0045, 0.009, RED, up=(0, 1, 0), bevel=0.0012)
+    mb.cylinder((0.0215, -0.1505, zc), (0.027, -0.1505, zc), 0.0045, IRON, segments=6, m=flip)
+    mb.cylinder((0, -0.1675, zc), (0, -0.1775, zc), 0.0098, BRASS, segments=16, m=flip)
+    mb.tube([(0, -0.175, zc), (0, -0.191, zc), (0, -0.191, zc - 0.022)], 0.0128, IRON, segments=16, bend=0.0125,
+            bend_steps=4, m=flip)
+    mb.torus((0, -0.1765, zc), (0, 1, 0), 0.0128, 0.0016, IRON, seg_major=16, seg_minor=6, m=flip)
+    mb.torus((0, -0.191, zc - 0.0205), (0, 0, 1), 0.0128, 0.0016, IRON, seg_major=16, seg_minor=6, m=flip)
+    # pipe stub: hollow, its end torn into a jagged lip, dark inside
+    seg, ro_p, ri_p, yp = 14, 0.0105, 0.0078, -0.191
+    rng = random.Random(7)
+    z_end = [-0.152 - rng.uniform(0.0, 0.009) for _ in range(seg)]
+    z_end[3] -= 0.004
+    z_end[9] += 0.003
+    outer, inner_ = [], []
+    for k in range(seg):
+        a = 2 * math.pi * k / seg
+        cx, cy = math.cos(a), math.sin(a)
+        outer.append((Vector((ro_p * cx, yp + ro_p * cy, zc - 0.018)), Vector((ro_p * cx, yp + ro_p * cy, z_end[k]))))
+        inner_.append((Vector((ri_p * cx, yp + ri_p * cy, z_end[k] + 0.0006)), Vector((ri_p * cx, yp + ri_p * cy, -0.13))))
+    for k in range(seg):
+        j = (k + 1) % seg
+        a_mid = 2 * math.pi * (k + 0.5) / seg
+        radial = Vector((math.cos(a_mid), math.sin(a_mid), 0.0))
+        o0, o1, i0, i1 = outer[k], outer[j], inner_[k], inner_[j]
+        mb.poly([tuple(flip @ p) for p in (o0[0], o1[0], o1[1], o0[1])], IRON, normal_u=tuple(flip.to_3x3() @ radial))
+        mb.poly([tuple(flip @ p) for p in (i0[0], i1[0], i1[1], i0[1])], BLACK, normal_u=tuple(flip.to_3x3() @ -radial))
+        mb.poly([tuple(flip @ p) for p in (o0[1], o1[1], i1[0], i0[0])], IRON, normal_u=tuple(flip.to_3x3() @ Vector((0, 0, -1))))
+    mb.poly([tuple(flip @ i[1]) for i in inner_], BLACK, normal_u=tuple(flip.to_3x3() @ Vector((0, 0, -1))))
     return [mb.build()]
+
+
+# --- 5. idol ----------------------------------------------------------------------------------------------------------
+
+# lower body profile (y, r) from inside the plinth up into the hump; two flat carved bands (rows 4-7 and 10-13)
+_IDOL_TORSO = [(-0.112, 0.07), (-0.1, 0.082), (-0.086, 0.0875), (-0.072, 0.0875), (-0.064, 0.0866), (-0.0625, 0.0888),
+               (-0.0515, 0.0883), (-0.05, 0.0859), (-0.036, 0.0828), (-0.022, 0.0796), (-0.018, 0.0789), (-0.0165, 0.0811),
+               (-0.0055, 0.0793), (-0.004, 0.0769), (0.012, 0.0712), (0.026, 0.06), (0.036, 0.04), (0.042, 0.0)]
+_IDOL_BAND_TOPS = (5, 6, 11, 12)
+_IDOL_HUMP_C = Vector((0.0, 0.05, 0.02))
+_IDOL_HEAD_C = Vector((0.0, 0.047, -0.05))
+# a blank patch of the printed dial atlas (inside the BALLAST dial, left of its centre): ivory, faintly luminous like
+# old radium paint - the idol's milky eyes
+_IDOL_EYE_UV = (0.815, 0.245)
+
+
+def _idol_torso(phi, y):
+    """Lower body at azimuth phi (0 = the front, toward -Z; +pi/2 = +X) and height y: squat haunches, elliptical,
+    leaning forward, lumpy; the carved bands tilt up toward the back."""
+    P = _IDOL_TORSO
+    r = 0.0
+    for (ya, ra), (yb, rb) in zip(P, P[1:]):
+        if ya <= y <= yb:
+            r = ra + (rb - ra) * (y - ya) / (yb - ya)
+            break
+    else:
+        r = P[0][1] if y < P[0][0] else 0.0
+    rr = r * (1.0 + 0.022 * math.sin(3 * phi + 37 * y) * math.sin(2 * phi - 23 * y + 0.5))
+    s = min(1.0, max(0.0, (y + 0.05) / 0.1))
+    tilt = 0.009 * -math.cos(phi) * (math.sin(math.pi * (y + 0.08) / 0.085) if -0.08 < y < 0.005 else 0.0)
+    return Vector((rr * math.sin(phi), y + tilt, -0.86 * rr * math.cos(phi) - 0.016 * s * s))
+
+
+def _idol_blob(c, rad, lon, lat, k):
+    d_ = (math.cos(lat) * math.sin(lon), math.sin(lat), -math.cos(lat) * math.cos(lon))
+    return c + Vector((rad[0] * d_[0], rad[1] * d_[1], rad[2] * d_[2])) * k
+
+
+def _idol_dir(lon, lat):
+    return Vector((math.cos(lat) * math.sin(lon), math.sin(lat), -math.cos(lat) * math.cos(lon)))
+
+
+def _idol_hump(lon, lat):
+    """Hulking back and shoulders rising above the head; drawn in at the front so the head sits under it."""
+    d = _idol_dir(lon, lat)
+    k = 1.0 - 0.38 * max(0.0, -d.z) ** 2 * max(0.0, 0.3 + d.y)
+    k *= 1.0 + 0.1 * abs(d.x) ** 3 * max(0.0, d.y + 0.3)
+    lumps = 0.06 * math.sin(3 * lon + 2 * lat) * math.sin(2 * lat - 2 * lon + 0.9)
+    k *= 1.0 + lumps + 0.028 * math.sin(4 * lon - 3 * lat + 1.1)
+    return _idol_blob(_IDOL_HUMP_C, (0.086, 0.068, 0.06), lon, lat, k)
+
+
+def _idol_head(lon, lat):
+    """Head under the hump, tipped back to look up: heavy brow shelf over the eyes, a full lower face for the
+    tentacles, lumpy, furrowed."""
+    d = _idol_dir(lon, lat)
+    front = max(0.0, -d.z)
+    k = 1.0 + 0.2 * math.exp(-((lat - 0.32) / 0.15) ** 2) * front ** 1.5
+    k *= 1.0 + 0.1 * max(0.0, -d.y) * front
+    k *= 1.0 - 0.05 * max(0.0, d.y) * (0.5 + 0.5 * math.cos(6 * lon))
+    k *= 1.0 + 0.03 * math.sin(5 * lon + 4 * lat) * math.sin(4 * lat - 3 * lon + 0.7)
+    p = Vector((0.054 * d.x, 0.047 * d.y, 0.05 * d.z)) * k
+    t = math.radians(-4)
+    return _IDOL_HEAD_C + Vector((p.x, p.y * math.cos(t) + p.z * math.sin(t), -p.y * math.sin(t) + p.z * math.cos(t)))
+
+
+def _idol_surf(fn, a, b):
+    """Point, outward normal and surface 'up' of fn(around, up) at (a, b)."""
+    e = 1e-4
+    p = fn(a, b)
+    n = (fn(a, b + e) - fn(a, b - e)).cross(fn(a + e, b) - fn(a - e, b)).normalized()
+    return p, n, (Vector((0, 1, 0)) - n * n.y).normalized()
+
+
+def _idol_axes(right, n, up, sr, sn, su):
+    """3x3 frame: local X = right, local Y = n (a lathe's axis), local Z = up, scaled. Right-handed for right = n x up."""
+    return Matrix(((right.x * sr, n.x * sn, up.x * su), (right.y * sr, n.y * sn, up.y * su),
+                   (right.z * sr, n.z * sn, up.z * su)))
+
+
+def _idol_eye(mb, fn, a, b, s, kind, look=None, droop=0.0):
+    """Eye set in a dark socket under a hooded upper lid (droop lowers it). kind: 'black' (a dark orb), 'milky' (an
+    ivory ball whose black pupil is turned toward `look`) or 'glow' (a burning ball with a slit pupil)."""
+    p, n, up = _idol_surf(fn, a, b)
+    right = n.cross(up)
+    _scrap_sphere(mb, p - n * (0.3 * s), 1.0, BLACK, seg=8, rows=4,
+                  m=_idol_axes(right, n, up, 1.34 * s, 0.56 * s, 1.22 * s))           # socket
+    c = p - n * (0.15 * s)
+    before = set(mb.bm.faces)
+    _scrap_sphere(mb, c, s, {"black": BLACK, "milky": FACE, "glow": BULB}[kind], seg=8, rows=4,
+                  m=_idol_axes(right, n, up, 1, 1, 1))
+    if kind == "milky":
+        for f in set(mb.bm.faces) - before:
+            for loop in f.loops:
+                q = loop.vert.co
+                rel = Vector((-q.x, q.z, -q.y)) - c
+                loop[mb.uv].uv = (_IDOL_EYE_UV[0] + 0.012 * rel.dot(right) / s, _IDOL_EYE_UV[1] + 0.012 * rel.dot(up) / s)
+    if kind != "black":
+        g = (look - c).normalized()
+        gu = (Vector((0, 1, 0)) - g * g.y).normalized()
+        sp = s + 0.0003
+        a1 = 0.5 if kind == "glow" else 0.36
+        frame = Matrix.Translation(c) @ _idol_axes(g.cross(gu), g, gu, 0.3 if kind == "glow" else 1.0, 1.0, 1.0).to_4x4()
+        mb.lathe([(s * math.sin(a1 + 0.05), s * math.cos(a1 + 0.05) - 0.0006), (sp * math.sin(a1), sp * math.cos(a1)),
+                  (0.0, sp)], BLACK, segments=8, m=frame)                                     # pupil
+    _scrap_sphere(mb, p + up * ((0.55 - droop) * s) - n * (0.05 * s), 1.0, VERD, seg=8, rows=4,
+                  m=_idol_axes(right, n, up, 1.42 * s, 0.92 * s, 0.56 * s))           # hooded upper lid
+
+
+def _idol_on(fn, a, b, r, lift=0.0):
+    """Centre of a tentacle of radius r lying on surface fn at (a, b), raised by lift."""
+    p, n, _up = _idol_surf(fn, a, b)
+    return p + n * (0.55 * r + lift)
+
+
+def _idol_tentacle(mb, knots, r0, r1, samples, power=1.2):
+    """Tapered tentacle through 3D knots (Catmull-Rom); power > 1 keeps it thick for longer."""
+    K = [knots[0]] + list(knots) + [knots[-1]]
+    nseg = len(knots) - 1
+    pts, radii = [], []
+    for k in range(samples):
+        u = k / (samples - 1) * nseg
+        i = min(int(u), nseg - 1)
+        t = u - i
+        p0, p1, p2, p3 = K[i], K[i + 1], K[i + 2], K[i + 3]
+        pts.append(0.5 * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t
+                          + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t))
+        radii.append(r1 + (r0 - r1) * (1.0 - (k / (samples - 1)) ** power))
+    _scrap_taper(mb, pts, radii, VERD, seg=8, caps=("flat", "dome"))
+
+
+def _idol_latlong(mb, fn, n_lat, n_lon, mats=VERD):
+    lats = [-math.pi / 2 + math.pi * k / n_lat for k in range(n_lat + 1)]
+    H = [[fn(2 * math.pi * j / n_lon, la) for j in range(n_lon)] for la in lats]
+    H[0] = [H[0][0]] * n_lon
+    H[-1] = [H[-1][0]] * n_lon
+    _scrap_grid(mb, H, mats, poles=(True, True))
 
 
 @asset
 def SM_Scrap_Idol():
-    """Something that should not be down here: a squat, many-eyed verdigris figure."""
+    """Something that should not be down here: a squat, many-eyed verdigris figure.
+    Pass F: crouched on a worn, chipped octagonal plinth carved with glyphs; a hulking hunched back rising over the
+    head, which peers up from under it; eight eyes in dark sockets under heavy hooded lids - milky ones (a blank patch
+    of the dial atlas: ivory, faintly luminous) whose pupils turn toward the carrier, two black orbs, the largest
+    burning (BULB) with a slit pupil; a fringe of tentacles hanging from the face down the chest; arms coiling down
+    round the haunches to curled tips on the plinth; two carved bands notched with glyphs and a knuckled spine on the
+    back. The face looks along -Z, at whoever carries it."""
     mb = MB("SM_Scrap_Idol")
-    mb.lathe([(0, 0.0), (0.08, 0.0), (0.1, 0.05), (0.07, 0.12), (0.09, 0.18), (0.08, 0.24), (0.05, 0.28), (0, 0.29)], VERD, segments=14, m=trs((0, -0.14, 0)))
     rng = random.Random(13)
-    for i in range(7):
-        a = rng.uniform(-1.2, 1.2)
-        y = rng.uniform(0.0, 0.12)
-        mb.cylinder((0.0, 0, 0), (0, 0, 0.02), 0.012, BULB if i == 0 else BRASS, segments=6, m=trs((0.075 * math.sin(a), y, 0.075 * math.cos(a)), (0, math.degrees(a), 0)))
-    for s in (-1, 1):
-        mb.tube([(s * 0.06, 0.02, 0.02), (s * 0.12, -0.04, 0.05), (s * 0.1, -0.12, 0.06)], 0.015, VERD, segments=5, bend=0.03)
+    # plinth: worn octagon (z squashed), scored line, glyph marks, chipped top edge
+    cols = 16
+    foot, chip = [], [rng.uniform(0.0, 0.0022) for _ in range(cols)]
+    for j in range(cols):
+        local = (2 * math.pi * j / cols) % (math.pi / 4) - math.pi / 8
+        foot.append(0.093 * math.cos(math.pi / 8) / math.cos(local))
+    for j, dd in ((2, 0.007), (3, 0.009)):
+        chip[j] = dd
+
+    def plinth(j, inset, y):
+        phi = 2 * math.pi * j / cols
+        rho = foot[j % cols] - inset
+        return Vector((rho * math.sin(phi), y, -0.9 * rho * math.cos(phi)))
+
+    rows = [[Vector((0.0, -0.14, 0.0))] * cols]
+    for y, inset in ((-0.14, 0.004), (-0.1365, 0.0), (-0.1282, 0.0), (-0.1272, 0.0017), (-0.1258, 0.0017), (-0.1248, 0.0),
+                     (-0.1148, 0.0)):
+        rows.append([plinth(j, inset, y) for j in range(cols)])
+    rows.append([plinth(j, 0.0045 + chip[j], -0.1095 - 0.6 * chip[j]) for j in range(cols)])
+    rows.append([Vector((0.0, -0.108, 0.0))] * cols)
+    _scrap_grid(mb, rows, lambda i, j: BRASS if i == 7 and chip[j] > 0.004 else (BLACK if i == 4 else VERD),
+                poles=(True, True))
+    for k in range(8):                                   # two glyphs on each face of the plinth
+        p0, p1 = plinth(2 * k, 0.0, -0.12), plinth(2 * k + 2, 0.0, -0.12)
+        side = (p1 - p0).normalized()
+        out = side.cross(Vector((0, 1, 0))).normalized()
+        if out.dot(p0 + p1) < 0:
+            out = -out
+        for f in (0.3, 0.7):
+            g = rng.randrange(4)
+            c = p0 + (p1 - p0) * f + out * 0.0002
+            m = Matrix(((side.x, 0.0, out.x, c.x), (side.y, 1.0, out.y, c.y), (side.z, 0.0, out.z, c.z), (0, 0, 0, 1)))
+            mb.box((0, 0.0, 0), (0.0018, 0.0085, 0.0024), VERD, m=m, faces=("+x", "-x", "+y", "-y", "+z"))
+            if g == 0:
+                mb.box((0.0022, 0.0034, 0), (0.0045, 0.0016, 0.0024), VERD, m=m, faces=("+x", "+y", "-y", "+z"))
+            elif g == 1:
+                mb.box((-0.0022, -0.0034, 0), (0.0045, 0.0016, 0.0024), VERD, m=m, faces=("-x", "+y", "-y", "+z"))
+    # lower body with two notched bands; hunched back and shoulders; the head under it
+    cols = 20
+    G = []
+    for i, (y, _r) in enumerate(_IDOL_TORSO):
+        row = []
+        for j in range(cols):
+            p = _idol_torso(2 * math.pi * j / cols, y)
+            if i in _IDOL_BAND_TOPS and j % 3 == (1 if i < 9 else 2):
+                p = Vector((p.x * 0.976, p.y, p.z * 0.976))       # glyph notch cut into the band
+            row.append(p)
+        G.append(row)
+    G[-1] = [G[-1][0]] * cols
+    _scrap_grid(mb, G, VERD, poles=(False, True))
+    _idol_latlong(mb, _idol_hump, 9, 18)
+    _idol_latlong(mb, _idol_head, 10, 20)
+    # eyes (lon, lat, size, kind, lid droop, gaze offset from the carrier)
+    look = Vector((0.0, 0.15, -0.45))
+    eyes = [(-0.26, 0.05, 0.0136, "glow", 0.04, (0, 0, 0)), (0.3, 0.14, 0.0106, "milky", 0.06, (0.05, 0, 0)),
+            (-0.72, -0.05, 0.0086, "milky", 0.26, (0, 0, 0)), (0.05, 0.34, 0.0076, "milky", 0.0, (0, 0.15, 0)),
+            (0.64, -0.08, 0.0082, "milky", 0.1, (0.4, -0.1, 0)), (-0.56, 0.35, 0.0066, "milky", 0.04, (-0.25, 0.1, 0)),
+            (0.13, -0.1, 0.0062, "black", 0.0, None), (0.9, 0.22, 0.0058, "black", 0.06, None)]
+    for lon, lat, s, kind, droop, off in eyes:
+        _idol_eye(mb, _idol_head, lon, lat, s, kind, look + Vector(off) if off else None, droop=droop)
+    # knuckled spine over the hump
+    for lat, s in ((0.95, 0.0062), (0.62, 0.0078), (0.3, 0.0086), (-0.02, 0.008), (-0.34, 0.0068)):
+        p, n, _up = _idol_surf(_idol_hump, math.pi, lat)
+        _scrap_sphere(mb, p - n * (0.45 * s), s, VERD, seg=8, rows=4)
+    # fringe of tentacles hanging from the lower face down the chest, tips curling
+    for lon, lat, y_end, r0, sway, curl in ((-0.5, -0.42, -0.052, 0.0064, -1, 1), (-0.24, -0.52, -0.074, 0.0076, 1, -1),
+                                            (0.02, -0.58, -0.088, 0.008, -1, 1), (0.27, -0.52, -0.07, 0.0074, 1, 1),
+                                            (0.52, -0.42, -0.046, 0.0062, 1, -1)):
+        phi = lon * 0.85
+        root = _idol_on(_idol_head, lon, lat, r0)
+        y0 = root.y - 0.022
+        knots = [_idol_on(_idol_head, lon, lat + 0.3, r0, -0.01), root, root + Vector((0.0, -0.011, 0.003))]
+        for f in (0.0, 0.5, 1.0):
+            knots.append(_idol_on(_idol_torso, phi + sway * 0.1 * math.sin(math.pi * f), y0 + (y_end - y0) * f,
+                                  r0 * (1 - 0.55 * f)))
+        knots.append(_idol_on(_idol_torso, phi + curl * 0.14, y_end - 0.002, r0 * 0.35, 0.01))
+        knots.append(_idol_on(_idol_torso, phi + curl * 0.17, y_end + 0.008, r0 * 0.3, 0.016))
+        knots.append(_idol_on(_idol_torso, phi + curl * 0.1, y_end + 0.011, r0 * 0.3, 0.013))
+        _idol_tentacle(mb, knots, r0, 0.0015, 11, power=1.0)
+    # arms: from under the shoulders, coiling down round the haunches to curled tips on the plinth
+    for sx, tw in ((1, 0.0), (-1, 0.07)):
+        knots = [_idol_on(_idol_hump, sx * 1.5, 0.12, 0.0135, -0.03), _idol_on(_idol_hump, sx * 1.46, -0.2, 0.0135, -0.002),
+                 _idol_on(_idol_hump, sx * 1.42, -0.45, 0.0135, 0.006)]
+        for a, y, lift in ((1.42, -0.03, 0.019), (1.2, -0.06, 0.013), (0.92 + tw, -0.084, 0.003),
+                           (0.64 + tw, -0.098, 0.002), (0.44 + tw, -0.1, 0.006), (0.3 + tw, -0.093, 0.016),
+                           (0.38 + tw, -0.083, 0.02), (0.5 + tw, -0.088, 0.017)):
+            knots.append(_idol_on(_idol_torso, sx * a, y, 0.0135 * 0.7, lift))
+        _idol_tentacle(mb, knots, 0.0135, 0.002, 13, power=1.15)
     return [mb.build()]
 
 
+# --- 6. storm lantern -------------------------------------------------------------------------------------------------
+
 @asset
 def SM_Scrap_Lantern():
+    """Pass F: a ship's storm lantern. Brass fuel font with a rolled foot, bead and domed shoulder, knurled filler cap
+    and wick-raiser knob; burner and wick inside a bulged glass globe; six-bar wire guard with two hoops; top collar
+    and bell (sooty underneath) with a chimney under a vent hood; wire bail with a turned wooden grip. Pivot at the
+    base, as before."""
     mb = MB("SM_Scrap_Lantern")
-    mb.lathe([(0, 0.0), (0.09, 0.0), (0.09, 0.03), (0, 0.03)], BRASS, segments=12)
-    mb.lathe([(0, 0.03), (0.07, 0.035), (0.08, 0.12), (0.06, 0.2), (0, 0.21)], GLASS, segments=12)
-    for k in range(4):
-        a = k * math.pi / 2 + math.pi / 4
-        mb.cylinder((0.085 * math.cos(a), 0.03, 0.085 * math.sin(a)), (0.075 * math.cos(a), 0.21, 0.075 * math.sin(a)), 0.006, BRASS, segments=4)
-    mb.lathe([(0, 0.2), (0.08, 0.2), (0.06, 0.25), (0.02, 0.27), (0, 0.28)], BRASS, segments=12)
-    mb.torus((0, 0.31, 0), (0, 0, 1), 0.04, 0.006, BRASS, seg_major=10, seg_minor=4)
+    s = 28
+    mb.lathe([(0.0, 0.0), (0.079, 0.0), (0.0838, 0.0016), (0.086, 0.0055), (0.086, 0.0092), (0.0835, 0.0124), (0.0798, 0.0145),
+              (0.0798, 0.0372), (0.0818, 0.0388), (0.0818, 0.0425), (0.079, 0.0442), (0.071, 0.0492), (0.058, 0.0538),
+              (0.0475, 0.0558), (0.0468, 0.0655), (0.0503, 0.0668), (0.0503, 0.0715), (0.0462, 0.073), (0.031, 0.0732),
+              (0.024, 0.0785), (0.0175, 0.0845), (0.011, 0.0862), (0.0, 0.0866)], BRASS, segments=s)
+    mb.box((0, 0.0878, 0), (0.014, 0.004, 0.0028), BLACK)                                   # wick
+    mb.lathe([(0.0486, 0.0692), (0.0562, 0.08), (0.0655, 0.0985), (0.0708, 0.1215), (0.0702, 0.1455), (0.0638, 0.1675),
+              (0.0536, 0.1845), (0.0452, 0.1955)], GLASS, segments=s)                      # globe
+    top = [(0.0, 0.192), (0.0475, 0.192), (0.0535, 0.1948), (0.0552, 0.199), (0.0552, 0.2035), (0.0528, 0.2068), (0.0475, 0.2085),
+           (0.0428, 0.2155), (0.0352, 0.2262), (0.0268, 0.2345), (0.0222, 0.2392), (0.0222, 0.2625), (0.0246, 0.2638),
+           (0.0246, 0.2668), (0.0185, 0.2672), (0.0185, 0.2425), (0.0, 0.2425)]
+    mb.lathe(top, BRASS, segments=24, mats=[BLACK] + [BRASS] * 13 + [BLACK, BLACK])
+    mb.lathe([(0.0, 0.2712), (0.0305, 0.2712), (0.0335, 0.2728), (0.0322, 0.2758), (0.0225, 0.2832), (0.011, 0.2878), (0.0, 0.289)],
+             BRASS, segments=20, mats=[BLACK] + [BRASS] * 5)
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + 0.3
+        mb.cylinder((0.0215 * math.cos(a), 0.2655, 0.0215 * math.sin(a)), (0.0215 * math.cos(a), 0.2718, 0.0215 * math.sin(a)),
+                    0.0016, BRASS, segments=8)
+    # wire guard
+    guard = [(0.0795, 0.0395), (0.0838, 0.052), (0.0855, 0.085), (0.0866, 0.12), (0.0838, 0.153), (0.0752, 0.177),
+             (0.0535, 0.2005)]
+    for k in range(6):
+        a = math.radians(30 + 60 * k)
+        mb.tube([(r * math.cos(a), y, r * math.sin(a)) for r, y in guard], 0.0028, BRASS, segments=8)
+    mb.torus((0, 0.098, 0), (0, 1, 0), 0.0861, 0.0026, BRASS, seg_major=32, seg_minor=5)
+    mb.torus((0, 0.15, 0), (0, 1, 0), 0.0843, 0.0026, BRASS, seg_major=32, seg_minor=5)
+    # filler cap (knurled) on the shoulder, wick-raiser knob under the globe
+    a = math.radians(-60)
+    knurl = [((0.0088 if k % 2 == 0 else 0.008) * math.cos(math.pi * k / 12),
+              (0.0088 if k % 2 == 0 else 0.008) * math.sin(math.pi * k / 12)) for k in range(24)]
+    capm = trs((0.064 * math.cos(a), 0.049, 0.064 * math.sin(a)), (-90, 0, 0))
+    _scrap_star_prism(mb, knurl, 0.0, 0.0115, BRASS, m=capm)
+    mb.lathe([(0.0075, 0.0605), (0.006, 0.0632), (0.0032, 0.0648), (0.0, 0.0652)], BRASS, segments=12,
+             m=trs((0.064 * math.cos(a), 0.0, 0.064 * math.sin(a))))
+    a = math.radians(200)
+    d = Vector((math.cos(a), 0.0, math.sin(a)))
+    mb.cylinder(d * 0.044 + Vector((0, 0.062, 0)), d * 0.0665 + Vector((0, 0.062, 0)), 0.0019, BRASS, segments=8)
+    mb.cylinder(d * 0.0665 + Vector((0, 0.062, 0)), d * 0.0695 + Vector((0, 0.062, 0)), 0.0088, BRASS, segments=12)
+    # bail: ears on the collar, wire arch, wooden grip on the crown of the arch
+    for sx in (-1, 1):
+        mb.cylinder((sx * 0.0535, 0.2015, 0), (sx * 0.0645, 0.2015, 0), 0.0032, BRASS, segments=10)
+        mb.torus((sx * 0.062, 0.2015, 0), (1, 0, 0), 0.0045, 0.0018, BRASS, seg_major=8, seg_minor=6)
+
+    def arch(t):
+        return Vector((0.062 * math.cos(t), 0.206 + 0.128 * math.sin(t) ** 0.6, 0.0))
+
+    mb.tube([arch(math.pi * k / 16) for k in range(17)], 0.0026, BRASS, segments=8)
+    grip = [arch(math.radians(68 + 44 * k / 8)) for k in range(9)]
+    _scrap_taper(mb, grip, [0.0046 + 0.0034 * math.sin(math.pi * k / 8) for k in range(9)], WOOD, seg=12,
+                 caps=("dome", "dome"))
     return [mb.build()]
 
 

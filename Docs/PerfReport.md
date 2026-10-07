@@ -203,16 +203,59 @@ render thread here, which is not where any tier is bound. Static batching of the
 CPU-bound machine shows up. It is not switched on, because it would cost memory and build time for no frame-time gain on
 the GPU-bound tiers.
 
+### Final (Phase C loop 2), 2026-10-06
+
+The shipped state of the branch: E4 plus the turned gauges, lettered placards and rebuilt scrap pickups. Same machine
+and settings. The editor still held a leaked socket on port 7777, so this solo session ran on 7778 (FixLog 64).
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.73 / 2.32 | 1.28 | 0.56 | 0.64 | 101 | 1,138 (1,094 / 0 / 43) | 0 | 416,166 | 451 |
+| Low | Dock (sub + services) | 1.73 / 2.32 | 1.27 | 0.50 | 0.62 | 84 | 725 (685 / 0 / 40) | 0 | 280,293 | 449 |
+| Low | Sub interior (mid deck) | 1.71 / 2.29 | 1.25 | 0.55 | 0.73 | 78 | 605 (577 / 0 / 28) | 0 | 237,704 | 446 |
+| Low | Open water under station | 1.76 / 2.28 | 1.42 | 0.57 | 0.55 | 126 | 1,385 (1,340 / 0 / 44) | 0 | 410,226 | 452 |
+| Medium | Hangar overview | 2.15 / 2.85 | 1.61 | 0.67 | 1.09 | 120 | 2,221 (2,156 / 0 / 64) | 0 | 856,792 | 504 |
+| Medium | Dock (sub + services) | 1.93 / 2.68 | 1.31 | 0.57 | 1.02 | 95 | 1,411 (1,355 / 0 / 55) | 0 | 609,586 | 475 |
+| Medium | Sub interior (mid deck) | 1.90 / 2.43 | 1.22 | 0.60 | 1.22 | 85 | 1,158 (1,126 / 0 / 32) | 0 | 546,514 | 470 |
+| Medium | Open water under station | 1.87 / 2.50 | 1.42 | 0.62 | 0.69 | 140 | 2,703 (2,638 / 0 / 64) | 0 | 811,922 | 466 |
+| High | Hangar overview | 2.17 / 2.79 | 1.41 | 0.73 | 1.43 | 136 | 2,247 (2,182 / 0 / 64) | 0 | 935,246 | 506 |
+| High | Dock (sub + services) | 2.19 / 2.95 | 1.36 | 0.67 | 1.39 | 111 | 1,417 (1,361 / 0 / 56) | 0 | 664,590 | 509 |
+| High | Sub interior (mid deck) | 2.21 / 2.51 | 1.23 | 0.74 | 1.77 | 101 | 1,166 (1,134 / 0 / 32) | 0 | 578,194 | 511 |
+| High | Open water under station | 2.10 / 2.87 | 1.52 | 0.72 | 1.01 | 152 | 2,711 (2,646 / 0 / 64) | 0 | 843,449 | 497 |
+
+**Allocations** (profiled, dock view): Low 265 B/frame, Medium 284 B/frame.
+- Unity's `EventSystem` makes 224 B of it.
+- The dash page rebuild makes 11–17 B (four times a second).
+- Project code allocates nothing every frame.
+
+**Budgets on Low (worst view):**
+
+| Budget | Measured | Limit |
+|---|---|---|
+| SetPass calls | 126 | 400 |
+| Triangles | 416k | 300–500k |
+| Frame here | 1.76 ms | — |
+
+**Estimated frame per target machine:**
+
+| Tier | Target machine | GPU estimate | CPU main estimate | Estimated frame |
+|---|---|---|---|---|
+| Low | Iris Xe | 0.55–0.73 ms × 11 = 6.1–8.0 ms | 2.5–3.6 ms | about 8 ms or less |
+| Medium | GTX 1650 | 0.69–1.22 ms × 6 = 4.1–7.3 ms | — | about 7.3 ms or less |
+| High | RTX 3060 | 1.01–1.77 ms × 2 = 2.0–3.5 ms | — | about 4 ms |
+
+All three are inside 16.6 ms with room to spare. They are still estimates until the laptops are measured.
+
 ## Summary across passes (Low tier, worst view)
 
-| | Baseline | Pass 1 | Pass 2 | Playtest E4 |
-|---|---|---|---|---|
-| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 |
-| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 |
-| SetPass | 85 | 84 | 83 | 118 |
-| Triangles | 217k | 235k | 166k | 404k |
-| Lit fragment variants | 2,496 | 480 | 256 | — |
-| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) |
+| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) |
+|---|---|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 |
+| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 |
+| SetPass | 85 | 84 | 83 | 118 | 126 |
+| Triangles | 217k | 235k | 166k | 404k | 416k |
+| Lit fragment variants | 2,496 | 480 | 256 | — | — |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 |
 
 ## Manual steps
 
