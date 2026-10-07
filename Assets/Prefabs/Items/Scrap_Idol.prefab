@@ -54,8 +54,8 @@ BoxCollider:
   m_ProvidesContacts: 0
   m_Enabled: 1
   serializedVersion: 3
-  m_Size: {x: 0.37773585, y: 0.41, z: 0.31498557}
-  m_Center: {x: 0.00050240755, y: 0.004999995, z: 0}
+  m_Size: {x: 0.34615096, y: 0.37886366, z: 0.31773156}
+  m_Center: {x: 0.00035639852, y: -0.010568172, z: -0.012808051}
 --- !u!114 &4005341588620620583
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -68,7 +68,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 2840663904
+  GlobalObjectIdHash: 3012624594
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
