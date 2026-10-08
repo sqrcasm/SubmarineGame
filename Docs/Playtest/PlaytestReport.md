@@ -88,7 +88,7 @@ Judged against the same research bar, from the evidence in this report, the Phas
 |---|---|---|---|
 | Gameplay & feel | 3 | **8** | The loop completes on real input: board, sit, release, dive out, follow the course home, rise into the cradle (`helm`, `recovery`). A pre-dive checklist board teaches it, a hull breach ends a dive with a tow, and the pad works (`pad`). Not 9: co-op untested on two machines, no crouch or ladder. |
 | Graphics | 3 | **8** | Per-channel underwater absorption, a Gerstner moon pool with Snell's window, scanned PBR materials with decals, SSAO tiers, scattering beams, and a station that reads from 30–50 m by its lamps. Not 9: cone beams rather than raymarched volumetrics, no marine growth outside, a murky far view by design. |
-| 3D assets | 2 | **8** | Every hero asset rebuilt: sub exterior and a 90k interior with lettered placards and real gauges, station kit with LODs, props at 4–16k, rocks at size, an HD diver. Not 9: some medium props stay simple, and the diver has skin-weight spikes at the elbows. |
+| 3D assets | 2 | **8** | Every hero asset rebuilt: sub exterior and a 90k interior with lettered placards and real gauges, station kit with LODs, props at 4–16k, rocks at size, an HD diver. Not 9: some medium props stay simple, and the ruins are kit pieces rather than ruins. |
 | Animation | 3 | **8.6** | Every sub-score at 8 or above (below). |
 | UI | 3 | **8** | Diegetic CRT terminals with receipts, the dashboard as the HUD, stamped-plate menus, Barlow and VT323, legible at 1280×720, glyphs for keyboard and pad. Not 9: Figma covers S1–S3 only (HTML mockups for the rest). |
 | Logic / code | 5 | **8** | Blockers, soft-locks, the money exploit and double bindings fixed; saves set aside instead of overwritten; server checks on client actions; 27 EditMode and 9 PlayMode tests. Open: CR-32 (tuning on components), legacy scripts still compiled (CR-36). |
@@ -108,16 +108,16 @@ Each loop is a full retest: rebuild all content from the generators, re-bake, th
 scan, the animation gates, the EditMode and PlayMode suites, and (from C2) the player perf capture. Exit rule from the
 brief: no BLOCKER or MAJOR open, every category at its threshold.
 
-| | Loop C1 | Loop C2 (final) |
-|---|---|---|
-| Content | Full re-import, content build 22 s, bake 11 s | Scrap pickups rebuilt (FixLog 67), content build 13 s, bake 10 s |
-| Bot scenarios (10) | 0 failures: helm, station, doors, recovery, edge, ui, diver. Pad, views and hero first broke after a mid-play recompile leaked the editor's port; FixLog 64 and 65 fixed it, and the re-runs had 0 failures | 0 failures on the first run, all ten |
-| Static scan | BLOCKER 0, MAJOR 0, MINOR 609 (by design: off-grid wall lamps, decorative parts without colliders); one real MINOR fixed (a crate inside the scrap pile) | BLOCKER 0, MAJOR 0, MINOR 609 |
-| Animation gates | 33 / 33 clips pass | 33 / 33 |
-| EditMode | 27 / 27 (with the scan and the gates as tests) | 27 / 27 |
-| PlayMode | 8 / 9, then 9 / 9 (the feel test's walk range predated B2, FixLog 66) | 9 / 9 |
-| Perf (player) | E4 capture (`PerfReport.md`) | Final capture: Low worst view 1.76 ms here, 126 SetPass, 416k triangles, 0 B/frame from project code |
-| Open after the loop | No BLOCKER or MAJOR. PT-011 needs a physical pad (virtual pad passes). AN-009 and AN-007 rest are MINOR. CR-32 and CR-36 are POLISH | Same |
+| | Loop C1 | Loop C2 | Loop C3 (final) |
+|---|---|---|---|
+| Content | Full re-import, content build 22 s, bake 11 s | Scrap pickups rebuilt (FixLog 67), content build 13 s, bake 10 s | Arm skin weights fixed (FixLog 68): diver re-imported, animator and prefabs rebuilt (the scene is unchanged) |
+| Bot scenarios (10) | 0 failures: helm, station, doors, recovery, edge, ui, diver. Pad, views and hero first broke after a mid-play recompile leaked the editor's port; FixLog 64 and 65 fixed it, and the re-runs had 0 failures | 0 failures on the first run, all ten | 0 failures, all ten (the run was split by a machine crash after `diver`; `pad`, `views` and `hero` finished after the restart, on the unchanged committed scene) |
+| Static scan | BLOCKER 0, MAJOR 0, MINOR 609 (by design: off-grid wall lamps, decorative parts without colliders); one real MINOR fixed (a crate inside the scrap pile) | BLOCKER 0, MAJOR 0, MINOR 609 | BLOCKER 0, MAJOR 0 |
+| Animation gates | 33 / 33 clips pass | 33 / 33 | 33 / 33 |
+| EditMode | 27 / 27 (with the scan and the gates as tests) | 27 / 27 | 27 / 27 |
+| PlayMode | 8 / 9, then 9 / 9 (the feel test's walk range predated B2, FixLog 66) | 9 / 9 | 9 / 9 |
+| Perf (player) | E4 capture (`PerfReport.md`) | Final capture: Low worst view 1.76 ms here, 126 SetPass, 416k triangles, 0 B/frame from project code | Unchanged from C2 (skin weights only) |
+| Open after the loop | No BLOCKER or MAJOR. PT-011 needs a physical pad (virtual pad passes). AN-009 and AN-007 rest are MINOR. CR-32 and CR-36 are POLISH | Same | Same |
 
 Untested here, and why:
 - **Real target laptops.** Only an RTX 4070 SUPER desktop was available; Iris Xe, GTX 1650 and RTX 3060 times are
