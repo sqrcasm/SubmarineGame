@@ -1,6 +1,6 @@
 # Playtest Report: `RestStation_Start`
 
-**Build under test:** `feature/starting-scene` at `fc7cfaa` (the previous session's "Pass 2"). Fixes go on `fix/playtest-pass`.
+**Build under test:** `feature/starting-scene` at `9448136` (the previous session's "Pass 2"). Fixes go on `fix/playtest-pass`.
 **Date:** 2026-10-05/06. **Unity** 6000.5.9f1, URP 17.5, NGO 2.13, Input System 1.20.
 **Machine:** RTX 4070 SUPER, i7-14700F. These numbers are not laptop numbers; see Performance.
 
