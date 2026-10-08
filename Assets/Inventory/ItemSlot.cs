@@ -19,6 +19,7 @@ public class ItemSlot : MonoBehaviour
     // Start is called once before the first execution of Update after the MonoBehaviour is created
     public void AddItem(string itemName, int quatnity, Sprite itemSprite)
     {
+        Debug.Log("added");
         this.itemName = itemName;
         this.quantity = quatnity;
         this.itemSprite = itemSprite;

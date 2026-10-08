@@ -28,6 +28,24 @@ public class GameInput : MonoBehaviour
         }
     }
 
+    // Toggles the entire gameplay action map
+    public void SetGameplayInputsEnabled(bool isEnabled)
+    {
+        EnsureInputInitialized();
+
+        if (isEnabled)
+        {
+            playerInputActions.Player.Enable();
+        }
+        else
+        {
+            // Disables Move, Look, Jump, Interact, etc.
+            playerInputActions.Player.Disable();
+            // Re-enables ONLY Inventory so Tab can close the menu
+            playerInputActions.Player.Inventory.Enable();
+        }
+    }
+
     public Vector2 GetMovementVector()
     {
         EnsureInputInitialized();
@@ -46,7 +64,6 @@ public class GameInput : MonoBehaviour
         return playerInputActions.Player.Jump.triggered;
     }
 
-
     public float GetYAxis()
     {
         EnsureInputInitialized();
@@ -58,5 +75,4 @@ public class GameInput : MonoBehaviour
         EnsureInputInitialized();
         return playerInputActions.Player.Inventory.triggered;
     }
-
 }

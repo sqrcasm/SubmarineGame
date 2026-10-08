@@ -1,52 +1,68 @@
+using System;
+using Unity.Netcode;
 using UnityEngine;
-[RequireComponent(typeof(GameInput))]
+
 public class InventoryManager : MonoBehaviour
 {
-    public GameObject InventoryMenu;
-    private bool menuActivated;
+    public static InventoryManager Instance { get; private set; }
+
+    // Event notifying player scripts when the inventory opens or closes
+    public static event Action<bool> OnInventoryToggle;
+
+    [SerializeField] private GameObject inventoryMenu;
+    [SerializeField] private ItemSlot[] itemSlots;
+
+    public bool IsOpen { get; private set; }
     private GameInput gameInput;
 
-    [SerializeField] private ItemSlot[] itemSlot;
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    void Start()
+    private void Awake()
     {
-        InventoryMenu.SetActive(false);
-        menuActivated = false;
+        Instance = this;
+    }
+
+    private void Start()
+    {
+        IsOpen = false;
+        if (inventoryMenu != null) inventoryMenu.SetActive(false);
         gameInput = GetComponent<GameInput>();
     }
 
-    // Update is called once per frame
-    void Update()
+    private void Update()
     {
-        HandleInventory();
-    }
-    private void HandleInventory()
-    {
-        if (gameInput.GetInventorytoggled())
+        if (gameInput != null && gameInput.GetInventorytoggled())
         {
-            Debug.Log("toggled");
-            menuActivated = !menuActivated;
-            if (menuActivated == true)
-            {
-                InventoryMenu.SetActive(true);
-            }
-            else
-            {
-                InventoryMenu.SetActive(false);
-            }
+            ToggleInventory(!IsOpen);
         }
-       
     }
 
-    public void AddItem(string itemName, int quatnity, Sprite itemSprite)
+    public void ToggleInventory(bool open)
     {
-        for (int i = 0; i < itemSlot.Length; i++)
+        IsOpen = open;
+
+        if (inventoryMenu != null)
         {
-            if (!itemSlot[i].isFull)
+            inventoryMenu.SetActive(IsOpen);
+        }
+
+        Cursor.lockState = IsOpen ? CursorLockMode.None : CursorLockMode.Locked;
+        Cursor.visible = IsOpen;
+
+        // Broadcast event to the local player script
+        OnInventoryToggle?.Invoke(IsOpen);
+    }
+
+    public bool AddItem(ItemData itemData, int quantity = 1)
+    {
+        for (int i = 0; i < itemSlots.Length; i++)
+        {
+            if (!itemSlots[i].isFull)
             {
-                itemSlot[i].AddItem(itemName, quatnity, itemSprite);
-                return;
+                itemSlots[i].AddItem(itemData.itemName, quantity, itemData.icon);
+                return true;
             }
         }
+
+        Debug.Log("Inventory Full!");
+        return false;
     }
 }

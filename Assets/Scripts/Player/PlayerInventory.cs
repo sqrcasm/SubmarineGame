@@ -1,37 +1,31 @@
-using NUnit.Framework.Interfaces;
-using System.Collections.Generic;
+using Unity.Netcode;
 using UnityEngine;
 
-public class PlayerInventory : MonoBehaviour
+public class PlayerInventory : NetworkBehaviour
 {
-    public int maxSlots = 10;
-    public List<ItemData> items = new List<ItemData>();
-
-    public bool AddItem(ItemData item)
+    // Called by BoxScript ON THE SERVER
+    public bool AddItem(ItemData itemData)
     {
-        if (items.Count >= maxSlots)
-        {
-            Debug.Log("Inventory Full!");
-            return false;
-        }
+        if (!IsServer) return false;
 
-        items.Add(item);
-        Debug.Log($"Picked up: {item.itemName}");
-        Debug.Log(item.ToString());
+        if (itemData == null) return false;
+
+        // Tell the client who owns this player to update their UI
+        AddItemClientRpc(itemData.id);
         return true;
     }
 
-    public void RemoveItem(ItemData item)
+    [ClientRpc]
+    private void AddItemClientRpc(string itemId)
     {
-        if (items.Contains(item))
+        // Only run UI logic for the player who owns this character
+        if (!IsOwner) return;
+
+        ItemData itemData = ItemDatabase.Instance.GetItemById(itemId);
+        if (itemData != null)
         {
-            items.Remove(item);
+            // Find the local UI manager and add the item
+            InventoryManager.Instance.AddItem(itemData);
         }
-    }
-
-
-    public bool HasItem(ItemData item)
-    {
-        return items.Contains(item);
     }
 }

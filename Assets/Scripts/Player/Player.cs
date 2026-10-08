@@ -155,8 +155,7 @@ public class Player : NetworkBehaviour
         }
     }
     private void HandleMovement()
-    {
-        // 1. Dry Land Gravity & Jumping
+    {        // 1. Dry Land Gravity & Jumping
         if (!swimming)
         {
             if (characterController.isGrounded)
@@ -363,9 +362,41 @@ public class Player : NetworkBehaviour
         cameraTransform.localRotation = Quaternion.Euler(cameraPitch, 0f, 0f);
     }
 
+    // Add event subscriptions in Player.cs:
+    private void OnEnable()
+    {
+        InventoryManager.OnInventoryToggle += HandleInventoryToggle;
+    }
+
+    private void OnDisable()
+    {
+        InventoryManager.OnInventoryToggle -= HandleInventoryToggle;
+    }
+
+    private void HandleInventoryToggle(bool isInventoryOpen)
+    {
+        if (!IsOwner) return;
+
+        // Disables/Enables all movement & camera inputs on this player's GameInput
+        gameInput.SetGameplayInputsEnabled(!isInventoryOpen);
+    }
+
     private void HandleCursor()
     {
-        if (Input.GetKeyDown(KeyCode.Escape)) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
-        else if (Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked) { Cursor.lockState = CursorLockMode.Locked; Cursor.visible = false; }
+        // Ignore Esc/click cursor toggling while inventory menu is active
+        if (InventoryManager.Instance != null && InventoryManager.Instance.IsOpen) return;
+
+        // Esc key unlocks mouse cursor
+        if (Input.GetKeyDown(KeyCode.Escape))
+        {
+            Cursor.lockState = CursorLockMode.None;
+            Cursor.visible = true;
+        }
+        // Left-click re-locks mouse into gameplay (when inventory is closed)
+        else if (Input.GetMouseButtonDown(0) && Cursor.lockState != CursorLockMode.Locked)
+        {
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
     }
 }
