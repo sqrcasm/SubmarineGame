@@ -24,6 +24,7 @@ Every asset replaced or refined in the playtest passes, with before and after nu
 | 12 | 2026-10-06 | Station exterior lights: `SM_Kit_MarkerLamp` (748 / 342 triangles), `SM_Kit_StrobeBeacon` (464), porthole glow discs and the `T_FX_WindowGlow_E` glimpse, flood beams (`SM_FX_FloodCone`) | Red roof lamps that vanished past 10 m; floods lit only the seabed | See [8](#8-station-exterior-lights) | Generated | `review/ext_*`, `graphics_before_after/01_*_e` |
 | 13 | 2026-10-06 | Kit LODs for 15 instanced pieces (`build_station_kit.py`) | LOD0 only | LOD1: loose parts under 7 cm stripped, then Decimate 0.5 (see [5](#5-station-kit)) | Generated | Hero stats: hangar 1,046k → 890k triangles |
 | 14 | 2026-10-06 | Scrap pickups, six (`build_props.py`): BrassGear, CopperCoil, Compass, PressureGauge, Idol, Lantern | 232-1,100 triangles: a toothed disc, a coil round a log, flat-topped compass, a gauge with a floating stem, a blob idol, a 12-sided lantern | 4,596 / 4,772 / 3,636 / 3,666 / 4,806 / 4,944 triangles; see FixLog 67 | Generated | `previews/scrap_before_after.png` |
+| 15 | 2026-10-06 | Player diver skinning and first-person arms (`build_diver_hd.py`) | Noisy automatic weights (up to 8 bones, cross-limb, shoulder errors), stray sleeve vertices, an open first-person shoulder cut | Cleaned, 4-bone weights; lined first-person sleeves (19.5k triangles); see FixLog 68 | Generated | `previews/arms_weights_before_after.png` |
 
 ## 1. PBR material library
 

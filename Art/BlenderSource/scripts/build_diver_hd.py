@@ -652,6 +652,157 @@ def auto_bind(objs, arm):
     bpy.ops.object.parent_set(type="ARMATURE_AUTO")
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# Skin weight cleanup: automatic (bone heat) weights on the voxel-remeshed suit tore the sleeves into slivers when the
+# arms reached forward (first person: strips from the sleeves to the screen corners).
+# ----------------------------------------------------------------------------------------------------------------------
+
+ARM_CHAIN = ("clavicle_", "upperarm_", "lowerarm_", "hand_", "index_", "middle_", "ring_", "pinky_", "thumb_")
+# The suit has no hands, toes or head (the gloves, boots and helmet replace them): those bones' weights go to the bone
+# the suit ends on, so the sleeve ends stay under the cuffs instead of following the fingers.
+SUIT_FOLD = {"hand_": "lowerarm_", "index_": "lowerarm_", "middle_": "lowerarm_", "ring_": "lowerarm_",
+             "pinky_": "lowerarm_", "thumb_": "lowerarm_", "ball_": "foot_", "Head": "neck_01"}
+
+
+def smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def vertex_neighbours(me):
+    """Neighbours of every vertex along the mesh edges, CSR style: (neighbour indices, start, count)."""
+    e = np.zeros(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get("vertices", e)
+    e = e.reshape(-1, 2)
+    src = np.concatenate([e[:, 0], e[:, 1]])
+    dst = np.concatenate([e[:, 1], e[:, 0]])
+    order = np.argsort(src, kind="stable")
+    count = np.bincount(src, minlength=len(me.vertices))
+    return dst[order], np.concatenate([[0], np.cumsum(count)[:-1]]), count
+
+
+def average_neighbours(values, nb, k=None):
+    """Mean of each vertex's neighbours (weighted by k per neighbour entry if given); isolated vertices keep theirs."""
+    dst, start, count = nb
+    has = count > 0
+    out = values.copy()
+    if k is None:
+        out[has] = np.add.reduceat(values[dst], start[has], axis=0) / count[has].reshape((-1,) + (1,) * (values.ndim - 1))
+    else:
+        ksum = np.bincount(np.repeat(np.arange(len(values)), count), k, len(values))
+        kk = k.reshape((-1,) + (1,) * (values.ndim - 1))
+        out[has] = np.add.reduceat(values[dst] * kk, start[has], axis=0) / ksum[has].reshape((-1,) + (1,) * (values.ndim - 1))
+    return out
+
+
+def limit_influences(w, max_influences=4, min_weight=0.001):
+    """At most max_influences bones per vertex (Unity skins with 4), renormalised. The (k+1)-th largest weight is taken
+    off all of them instead of dropping the smallest bones: where neighbouring vertices rank their fifth bone differently,
+    a hard cut leaves a weight step between them (1 % is already a sliver on a millimetre edge); this way the bone that
+    drops out is ~0 on both sides."""
+    if w.shape[1] > max_influences:
+        tau = -np.sort(-w, axis=1)[:, max_influences:max_influences + 1]
+        cut = np.maximum(w - tau, 0.0)
+        tie = cut.sum(1) <= 1e-9                       # all bones equal: keep the first max_influences
+        if tie.any():
+            keep = np.zeros(w[tie].shape, bool)
+            np.put_along_axis(keep, np.argsort(-w[tie], axis=1, kind="stable")[:, :max_influences], True, axis=1)
+            cut[tie] = np.where(keep, w[tie], 0.0)
+        w = cut
+    w = np.where(w >= min_weight, w, 0.0)
+    s = w.sum(1, keepdims=True)
+    return w / np.where(s > 0, s, 1.0)
+
+
+def set_weights(obj, w):
+    """Write a dense (n_verts, n_groups) weight matrix (group-index order) back to obj's vertex groups."""
+    everything = list(range(len(obj.data.vertices)))
+    for j, g in enumerate(obj.vertex_groups):
+        g.remove(everything)
+        for i in np.nonzero(w[:, j] > 0.0)[0]:
+            g.add([int(i)], float(w[i, j]), "REPLACE")
+
+
+def clean_skin_weights(obj, arm, fold=None, shoulder_fade=None, palm=None, smooth=0):
+    """Clean automatic weights. On the suit they put the back of the shoulders on the upper arms (0.6-0.9, the mannequin
+    has ~0.2 there), reached across to the other arm, left finger weights on the sleeve ends and up to 8 bones per vertex.
+      fold: {prefix: target} moves a bone's weight to the bone the part ends on (a trailing '_' takes the side suffix).
+      shoulder_fade: (s0, s1) upper-arm weight medial of the shoulder joint fades out between s0 and s1 (metres along the
+        upper arm from the joint, so only the back and armpit side are touched) and goes to the clavicle. Wide on purpose:
+        a weight step far from the joint is a sliver when the arm swings.
+      palm: (f0, f1, t0, t1) the finger roots' weight fades out behind the knuckles (f0..f1 along the finger), the thumb
+        root's with distance from its bone (t0..t1); both go to the hand, which owns the palm.
+      smooth: iterations of smoothing where the arm chain has weight (elbow and shoulder blends), neighbours weighted by
+        1 / edge length so vertices a millimetre apart end up with the same weights.
+    An arm bone's weight past the mid-line goes to the chest. Then at most 4 bones per vertex (limit_influences)."""
+    w, names = vgroup_weights(obj)
+    w = w.astype(np.float64)
+    before = int((w > 1e-4).sum(1).max())
+    col = {n: j for j, n in enumerate(names)}
+    m = np.array(obj.matrix_world)
+    co = np.empty(len(obj.data.vertices) * 3)
+    obj.data.vertices.foreach_get("co", co)
+    p = co.reshape(-1, 3) @ m[:3, :3].T + m[:3, 3]
+    x = p[:, 0]                                        # Blender +X = the character's left
+    s = w.sum(1, keepdims=True)
+    w /= np.where(s > 0, s, 1.0)
+
+    def bone_seg(name):
+        return np.array(bone_head(arm, name)[:]), np.array(bone_tail(arm, name)[:])
+
+    def move(src, dst, amount):
+        w[:, col[src]] -= amount
+        w[:, col[dst]] += amount
+
+    for n in names:
+        for pre, tgt in (fold or {}).items():
+            if n.startswith(pre):
+                move(n, tgt + n[-1] if tgt.endswith("_") else tgt, w[:, col[n]].copy())
+
+    def uncross():
+        for n in names:
+            if n.startswith(ARM_CHAIN) and n[-2:] in ("_l", "_r"):
+                sgn = 1.0 if n[-1] == "l" else -1.0
+                move(n, "spine_03", w[:, col[n]] * smoothstep(0.0, 0.04, -sgn * x))
+
+    uncross()
+    if palm:
+        for sd in "lr":
+            for f in ("index", "middle", "ring", "pinky", "thumb"):
+                n = f"{f}_01_{sd}"
+                h, t = bone_seg(n)
+                ab = t - h
+                if f == "thumb":
+                    tt = np.clip(((p - h) @ ab) / (ab @ ab), 0.0, 1.0)
+                    keep = 1.0 - smoothstep(palm[2], palm[3], np.linalg.norm(p - (h + tt[:, None] * ab), axis=1))
+                else:
+                    keep = smoothstep(palm[0], palm[1], (p - h) @ (ab / np.linalg.norm(ab)))
+                move(n, "hand_" + sd, w[:, col[n]] * (1.0 - keep))
+    if shoulder_fade:
+        for sd, sgn in (("l", 1.0), ("r", -1.0)):
+            h, t = bone_seg("upperarm_" + sd)
+            u = smoothstep(shoulder_fade[0], shoulder_fade[1], (p - h) @ ((t - h) / np.linalg.norm(t - h)))
+            move("upperarm_" + sd, "clavicle_" + sd, w[:, col["upperarm_" + sd]] * (1.0 - u) * smoothstep(-0.02, 0.02, sgn * x))
+    if smooth:
+        nb = vertex_neighbours(obj.data)
+        dst, _, count = nb
+        src = np.repeat(np.arange(len(w)), count)
+        k = 1.0 / np.maximum(np.linalg.norm(p[src] - p[dst], axis=1), 1e-4)
+        # Smoothing strength: full where the arm chain has weight, fading out over a few rings (no hard region edge).
+        mask = smoothstep(0.0, 0.2, w[:, [col[n] for n in names if n.startswith(ARM_CHAIN)]].sum(1))
+        grown = mask.copy()
+        for _ in range(4):
+            grown = average_neighbours(grown, nb)
+        f = 0.5 * np.clip(np.maximum(mask, grown), 0.0, 1.0)[:, None]
+        for _ in range(smooth):
+            w = w + f * (average_neighbours(w, nb, k) - w)
+        uncross()
+    w = limit_influences(w)
+    set_weights(obj, w)
+    log("weights", obj.name, "bones per vertex", before, "->", int((w > 0).sum(1).max()))
+    return w
+
+
 def apply_materials(obj):
     for i, m in enumerate(obj.data.materials):
         if m and m.name in PREVIEW_COLORS:
@@ -669,6 +820,8 @@ def build_all():
     for o in (cuffs, boots, helmet, gear):
         apply_materials(o)
     auto_bind([suit, gloves], arm)
+    clean_skin_weights(suit, arm, fold=SUIT_FOLD, shoulder_fade=(-0.2, 0.0), smooth=10)
+    clean_skin_weights(gloves, arm, palm=(-0.04, 0.0, 0.03, 0.05), smooth=6)
     rigid_bind(helmet, arm, {"spine_03": 1.0})
     bind_boots(boots, arm)
     # Cuffs ride the forearm; belt and weights the pelvis, the pack and hose the upper back.
@@ -1166,33 +1319,146 @@ def make_lods(diver, arm):
         bpy.context.view_layer.objects.active = o
         o.select_set(True)
         bpy.ops.object.modifier_apply(modifier="lod")
+        # Collapsed edges merge their vertices' bones: back to 4 per vertex.
+        w, _ = vgroup_weights(o)
+        set_weights(o, limit_influences(w.astype(np.float64)))
         lods.append(o)
     return lods
+
+
+def tuck_sleeve_ends(diver, arm, radius=0.08):
+    """The wash and inflation in build_suit fling two boundary vertices of each sleeve opening ~15 cm out from the
+    forearm (the sleeve is ~6 cm, the cuff 6.4): long light spikes past the cuffs in every pose. Put them back on their
+    neighbours. Runs after the bake, so the UVs and the baked maps are untouched."""
+    bm = bmesh.new()
+    bm.from_mesh(diver.data)
+    inv = diver.matrix_world.inverted()
+    flung = set()
+    for side in "lr":
+        elbow = inv @ bone_head(arm, f"lowerarm_{side}")
+        wrist = inv @ bone_head(arm, f"hand_{side}")
+        ax = (wrist - elbow).normalized()
+        for v in bm.verts:
+            rel = v.co - wrist
+            t = rel.dot(ax)
+            if v.is_boundary and -0.15 < t < 0.05 and (rel - ax * t).length > radius:
+                flung.add(v)
+    n = len(flung)
+    for _ in range(4):
+        left = set()
+        for v in flung:
+            nb = [e.other_vert(v) for e in v.link_edges if e.other_vert(v) not in flung]
+            if nb:
+                v.co = sum((u.co for u in nb), Vector()) / len(nb)
+            else:
+                left.add(v)
+        flung = left
+    bm.to_mesh(diver.data)
+    bm.free()
+    diver.data.update()
+    log("sleeve ends tucked", n)
 
 
 ARM_BONES = ("upperarm_", "lowerarm_", "hand_", "index_", "middle_", "ring_", "pinky_", "thumb_")
 
 
-def make_fp_arms(diver):
-    """First-person arms: the LOD0 sleeves, cuffs and gloves (vertices mostly weighted to arm bones)."""
+def make_fp_arms(diver, arm):
+    """First-person arms: the LOD0 sleeves, cuffs and gloves. Away from the shoulders a vertex stays when its arm-bone
+    weight is >= 0.6. Each shoulder is cut by two planes, a ring tilted 45 degrees like a shoulder seam (2 cm out from
+    the joint) and a vertical cut 7 cm in from it, so the sleeve ends cleanly and its opening faces down and in, away
+    from the camera; a weight threshold there left ragged strips that trailed toward the screen corners. The sleeves are
+    lined (their faces doubled with the winding reversed) so looking into an opening shows the inside, not a hole.
+    Torso influences are dropped (arm bones and clavicles stay), 4 bones per vertex."""
     o = diver.copy()
     o.data = diver.data.copy()
     o.name = "SK_DiverHD_ArmsFP"
     o.data.name = o.name
     bpy.context.scene.collection.objects.link(o)
-    names = {g.index: g.name for g in o.vertex_groups}
+    w, names = vgroup_weights(o)
+    w = w.astype(np.float64)
+    arm_cols = [j for j, n in enumerate(names) if n.startswith(ARM_BONES)]
+    member = w[:, arm_cols].sum(1) / np.maximum(w.sum(1), 1e-9)
+    nb = vertex_neighbours(o.data)
+    for _ in range(3):
+        member = member + 0.5 * (average_neighbours(member, nb) - member)
+    keep_cols = [j for j, n in enumerate(names) if n.startswith(ARM_BONES + ("clavicle_",))]
+    w_arm = np.zeros_like(w)
+    w_arm[:, keep_cols] = w[:, keep_cols]
+    set_weights(o, limit_influences(w_arm))
+
+    inv = o.matrix_world.inverted()
+    shoulders = []
+    for side, sgn in (("l", 1.0), ("r", -1.0)):
+        j = inv @ bone_head(arm, f"upperarm_{side}")
+        a = ((inv @ bone_tail(arm, f"upperarm_{side}")) - j).normalized()
+        shoulders.append((sgn, j, a, [(j + a * 0.02, (a + Vector((0.0, 0.0, 1.0))).normalized()), (j - a * 0.07, a)]))
+
+    def near_shoulder(co, sgn, j, a):
+        rel = co - j
+        t = rel.dot(a)
+        return sgn * co.x > 0.02 and t < 0.22 and (rel - a * t).length < 0.3
+
     bm = bmesh.new()
     bm.from_mesh(o.data)
-    deform = bm.verts.layers.deform.active
+    memb = bm.verts.layers.float.new("member")
+    bm.verts.ensure_lookup_table()
+    for v in bm.verts:
+        v[memb] = float(member[v.index])
+    for sgn, j, a, cuts in shoulders:
+        for co, no in cuts:
+            region = [f for f in bm.faces if all(near_shoulder(v.co, sgn, j, a) for v in f.verts)]
+            geom = region + list({e for f in region for e in f.edges}) + list({v for f in region for v in f.verts})
+            bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6, plane_co=co, plane_no=no, clear_inner=True)
     kill = []
     for v in bm.verts:
-        w = sum(wt for gi, wt in v[deform].items() if names[gi].startswith(ARM_BONES))
-        if w < 0.6:
+        cuts = next((c for sgn, j, a, c in shoulders if near_shoulder(v.co, sgn, j, a)), None)
+        if cuts is not None:
+            # (no arm weight at all: the corselet and the back pack)
+            if v[memb] < 0.01 or any((v.co - co).dot(no) < -1e-5 for co, no in cuts):
+                kill.append(v)
+        elif v[memb] < 0.6:
             kill.append(v)
     bmesh.ops.delete(bm, geom=kill, context="VERTS")
+    # Tidy the cut: faces hanging on by one edge, and loose fragments.
+    for _ in range(3):
+        ears = [f for f in bm.faces if sum(1 for e in f.edges if e.is_boundary) >= len(f.edges) - 1]
+        if not ears:
+            break
+        bmesh.ops.delete(bm, geom=ears, context="FACES")
+    seen, small = set(), []
+    for f in bm.faces:
+        if f in seen:
+            continue
+        comp, stack = [], [f]
+        seen.add(f)
+        while stack:
+            g = stack.pop()
+            comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h not in seen:
+                        seen.add(h)
+                        stack.append(h)
+        if len(comp) < 12:
+            small.extend(comp)
+    bmesh.ops.delete(bm, geom=small, context="FACES")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    # Lining: the sleeves reaching the shoulder cuts, doubled inward (same UVs and weights).
+    ring = [v for v in bm.verts if v.is_boundary and any(near_shoulder(v.co, sgn, j, a) for sgn, j, a, _ in shoulders)]
+    sleeves, stack = set(), [f for v in ring for f in v.link_faces]
+    while stack:
+        f = stack.pop()
+        if f not in sleeves:
+            sleeves.add(f)
+            stack.extend(g for e in f.edges for g in e.link_faces if g not in sleeves)
+    sleeves = list(sleeves)
+    geom = sleeves + list({e for f in sleeves for e in f.edges}) + list({v for f in sleeves for v in f.verts})
+    dup = bmesh.ops.duplicate(bm, geom=geom)
+    bmesh.ops.reverse_faces(bm, faces=[g for g in dup["geom"] if isinstance(g, bmesh.types.BMFace)])
+    bm.verts.layers.float.remove(memb)
     bm.to_mesh(o.data)
     bm.free()
-    log("fp arms tris", blib.tri_count([o]))
+    log("fp arms tris", blib.tri_count([o]), "lining faces", len(sleeves))
     return o
 
 
@@ -1419,8 +1685,9 @@ def main():
     unwrap_atlas(diver)
     bake_all(arm, diver)
     final_materials(diver)
+    tuck_sleeve_ends(diver, arm)
     lods = make_lods(diver, arm)
-    arms = make_fp_arms(diver)
+    arms = make_fp_arms(diver, arm)
     bpy.data.objects.remove(body, do_unlink=True)
     log("lod tris", [blib.tri_count([o]) for o in lods])
     blib.save_blend("DiverHD")
