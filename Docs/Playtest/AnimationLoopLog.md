@@ -38,6 +38,7 @@ Frames over 10 cm/s are reported but not gated.
 | 8 | Diagonals, foot-cleanup rework, Idle-matched turns, ball-joint pin, hand grip | 0 / 31 | **0.8–0.9, 3.6; 0.1–0.2 / 0.2–0.3**; every gait passes on two consecutive runs |
 | C1 | Phase C retest after passes D and E (push-off 3.6 m/s², lean, breathing, belt lamp, carry, idle variations, IK allocations) | 0 / 33 | 0.8, 2.7; 0.2 / 0.2; every gait and the idle check pass |
 | C2 | Final retest (scrap pickups rebuilt; no animation changes) | 0 / 33 | 0.7, 2.7; 0.1 / 0.2; every gait and the idle check pass |
+| C3 | Arm skin weights (FixLog 68); no clip changes | 0 / 33 | 0.7, 2.6; 0.1 / 0.2; every gait and the idle check pass |
 
 ## Loop 1: HD diver and source set
 
@@ -263,3 +264,15 @@ Responsiveness:
 
 The idle variations pass. The `station` bot's carry check (with the rebuilt scrap): wrists 7 cm from the grips. The
 belt lamp swings up to 57° while walking and settles at 3.8°.
+
+## Phase C, loop C3 (final)
+
+The diver's skin weights were rebuilt: shoulder and cross-limb errors cleaned, 4 bones per vertex, stray sleeve
+vertices tucked, lined first-person sleeves (FixLog 68). The clips are bit-identical, so the authored gates are
+unchanged (33/33).
+
+The `diver` bot had 0 failures. Walk forward 0.7 / 2.6 cm/s (mean / p95), drift 0.1 / 0.2 cm. Every other gait is
+within the C2 range; turn in place 0.5 / 1.1 cm/s. The capsule moves on frame 1 (5 ms), the pose changes on frame 4
+(23 ms) and the walk blend is past half at 242 ms. The editor ran at 196 fps.
+
+In the first-person carry view, the slivers that used to trail from the sleeves are gone (`after/station_scrap_carried.jpg`).
