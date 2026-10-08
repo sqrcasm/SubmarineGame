@@ -10,7 +10,7 @@ Legend: `[ ]` open, `[x]` done (commit noted), `[~]` partial, `[-]` dropped (rea
 
 Dependency: the cockpit layout change (A1) is done in the Blender generator, so the D2 hull and interior rebuild starts from a walkable layout.
 
-- [x] **A1 (L) Walkable cockpit and a safe helm exit** (PT-001, CR-01, CR-32). *Done: FixLog 1, `debb2b7`.*
+- [x] **A1 (L) Walkable cockpit and a safe helm exit** (PT-001, CR-01, CR-32). *Done: FixLog 1, `850daca`.*
   - Redesign the cockpit floor plan in `build_submarine.py`:
     - widen the B1 bulkhead door;
     - move the seat and console forward so there is a walk-around strip;
@@ -23,46 +23,46 @@ Dependency: the cockpit layout change (A1) is done in the Blender generator, so 
     - otherwise use a validated candidate ring;
     - never place the capsule overlapping collision.
   - PlayMode regression test: sit, stand, walk out of the cockpit, repeat 5×.
-- [x] **A2 (M) Undock from the helm, with feedback** (PT-002, CR-02). *Done: FixLog 2, `debb2b7`.*
+- [x] **A2 (M) Undock from the helm, with feedback** (PT-002, CR-02). *Done: FixLog 2, `850daca`.*
   - New `Submarine/ReleaseClamps` action: hold Q for 0.6 s, with a ring on the dashboard.
   - The lever beside the seat is targetable. The console collision is fitted to the desk.
   - While clamped, throttle input lights the CLAMPED lamp, plays a buzz and shows a one-line tag.
   - The throttle lever and engine spool respond even while clamped (no thrust).
   - `CanUndock` reasons are shown on the dashboard.
-- [x] **A3 (M) Scripted launch and recovery** (PT-003, PT-004, CR-03, CR-04, CR-19). *Done: FixLog 3, `debb2b7`.*
+- [x] **A3 (M) Scripted launch and recovery** (PT-003, PT-004, CR-03, CR-04, CR-19). *Done: FixLog 3, `850daca`.*
   - On release: hatch interlock (refuse while it is open, or auto-close it and wait).
   - The sub stays kinematic and the cradle lowers it about 9 m clear of the pool over about 5 s, with chains, hydraulics and lamps.
   - Hand over to physics with a "clear of the pool" lamp.
   - `maxDepenetrationVelocity` cap; door leaves on a layer that doesn't hit world statics.
   - Pitch restoring torque independent of speed.
   - Redock: a capture zone below the pool with guide lamps, and the reverse kinematic lift.
-- [x] **A4 (S) One input context at a time** (PT-009, PT-011, CR-06, CR-09, CR-10, CR-37). *Done: FixLog 4, `debb2b7` (gamepad untested on hardware).*
+- [x] **A4 (S) One input context at a time** (PT-009, PT-011, CR-06, CR-09, CR-10, CR-37). *Done: FixLog 4, `850daca` (gamepad untested on hardware).*
   - Enable only the map for the current mode.
   - Interaction skips the frame the seat changes.
   - Gamepad look scaled once (deadzone and curve); rebind gamepad Drop.
-- [x] **A5 (S) Fuel soft-lock** (PT-005, CR-05). *Done: FixLog 5, `debb2b7`.*
+- [x] **A5 (S) Fuel soft-lock** (PT-005, CR-05). *Done: FixLog 5, `850daca`.*
   - Starting fuel 140 L.
   - Undock warns when below the round-trip estimate.
   - An emergency tow beacon at sea (paid on return, recovers the sub to the cradle).
-- [x] **A6 (S) Economy exploit and saves** (PT-007, CR-08, CR-16, CR-17). *Done: FixLog 6, `debb2b7`; CR-16 save hardening in FixLog 43.*
+- [x] **A6 (S) Economy exploit and saves** (PT-007, CR-08, CR-16, CR-17). *Done: FixLog 6, `850daca`; CR-16 save hardening in FixLog 43.*
   - Persist collected dock-scrap IDs.
   - Back up the save before overwriting a newer or corrupt file; catch IOExceptions.
   - Clear `expeditionStarted` on redock.
-- [x] **A7 (S) Solo networking** (PT-012, CR-11). Bind loopback for solo play; show an on-screen error if hosting fails. *Done: FixLog 7, `debb2b7`.*
-- [x] **A8 (S) Proxy interaction resolution** (PT-013, CR-07, CR-12). *Done: FixLog 8, `debb2b7`.*
+- [x] **A7 (S) Solo networking** (PT-012, CR-11). Bind loopback for solo play; show an on-screen error if hosting fails. *Done: FixLog 7, `850daca`.*
+- [x] **A8 (S) Proxy interaction resolution** (PT-013, CR-07, CR-12). *Done: FixLog 8, `850daca`.*
   - Nearest *linked* hit wins (RaycastNonAlloc).
   - Interaction copies inflated 2 cm.
   - Interior exit only through an active entry zone; otherwise snap back to the last valid pose.
-- [x] **A9 (S) Warning spam and small correctness** (CR-15, CR-21, CR-29, CR-31, CR-33, CR-35). *Done: FixLog 10, `debb2b7`.*
-- [x] **A10 (S) Input-driven regression tests.** Turn the bot's helm and boarding checks into PlayMode tests (no debug teleports on the tested path), so this class of bug fails CI (CR-34). *Done: `InputDrivenPlaytests.cs` wraps the bot scenarios, `debb2b7`.*
+- [x] **A9 (S) Warning spam and small correctness** (CR-15, CR-21, CR-29, CR-31, CR-33, CR-35). *Done: FixLog 10, `850daca`.*
+- [x] **A10 (S) Input-driven regression tests.** Turn the bot's helm and boarding checks into PlayMode tests (no debug teleports on the tested path), so this class of bug fails CI (CR-34). *Done: `InputDrivenPlaytests.cs` wraps the bot scenarios, `850daca`.*
 
 ## Pass B: placement, alignment and collisions
 
-- [x] **B1 (S) Gangway clear** (PT-006): move the bollards to the pool corners; validator rule for walkway clearance. *Done: FixLog 13, `cb0c80b`.*
-- [x] **B2 (M) Snap set-dressing to supports** (LV-001, LV-005, LV-009, LV-015): a builder helper that raycasts each prop to its support (floor, table, bench, wall) and applies a contact offset. Re-place the toolbox, mugs, wall lamps, chairs, scrap pile, barrels and expedition corner. *Done: FixLog 13, `cb0c80b`.*
-- [x] **B3 (M) Floating mesh parts at the source** (LV-002, LV-003, LV-006, LV-007, LV-008): crate handle brackets, floodlight mounts on the legs, a gas wheel hub, shelf stock placement, the hull cap. Fixed in generators, re-exported, validator clean. *Done: FixLog 14, `cb0c80b`.*
-- [x] **B4 (M) Doors fit their frames** (LV-010, LV-011, LV-012, CR-30): build leaf and frame from one opening definition, hinge on the frame line, 3 cm overlap, a recessed track for the sliding door, a doorway interlock (won't close on a player). Add `DoorFitTests` (EditMode) using `SceneValidator.CheckDoorFit`. *Done: FixLog 14, `cb0c80b`.*
-- [x] **B5 (S) Station doors and colliders** (LV-013, LV-014): two sealed bulkhead doors in the hangar walls (fixing the dead branch), colliders on pillars, legs and large props. *Done: FixLog 13, `cb0c80b`.*
+- [x] **B1 (S) Gangway clear** (PT-006): move the bollards to the pool corners; validator rule for walkway clearance. *Done: FixLog 13, `f142483`.*
+- [x] **B2 (M) Snap set-dressing to supports** (LV-001, LV-005, LV-009, LV-015): a builder helper that raycasts each prop to its support (floor, table, bench, wall) and applies a contact offset. Re-place the toolbox, mugs, wall lamps, chairs, scrap pile, barrels and expedition corner. *Done: FixLog 13, `f142483`.*
+- [x] **B3 (M) Floating mesh parts at the source** (LV-002, LV-003, LV-006, LV-007, LV-008): crate handle brackets, floodlight mounts on the legs, a gas wheel hub, shelf stock placement, the hull cap. Fixed in generators, re-exported, validator clean. *Done: FixLog 14, `f142483`.*
+- [x] **B4 (M) Doors fit their frames** (LV-010, LV-011, LV-012, CR-30): build leaf and frame from one opening definition, hinge on the frame line, 3 cm overlap, a recessed track for the sliding door, a doorway interlock (won't close on a player). Add `DoorFitTests` (EditMode) using `SceneValidator.CheckDoorFit`. *Done: FixLog 14, `f142483`.*
+- [x] **B5 (S) Station doors and colliders** (LV-013, LV-014): two sealed bulkhead doors in the hangar walls (fixing the dead branch), colliders on pillars, legs and large props. *Done: FixLog 13, `f142483`.*
 - [x] **B6 (S) Ruin markers** (LV-004): snap to terrain; extend a far seabed under the markers. *Done: FixLog 13 (snapped to the terrain), 35 (far seabed under every marker).*
 - [x] **B7 (S) Validation suite in CI:** `SceneValidatorTests` (EditMode) fail on any MAJOR floating object or island, door fit, walkway block or pink material. *Done: `Assets/Tests/EditMode/ValidationTests.cs` runs the scene scan (fails on any BLOCKER or MAJOR) and the animation gates (fails on any failing clip); the playtest scenarios are PlayMode tests (`InputDrivenPlaytests`).*
 
