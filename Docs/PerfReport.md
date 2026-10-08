@@ -27,7 +27,7 @@ Target from the brief: **60 FPS at 1080p on an Iris Xe / GTX 1650 laptop**, abou
 
 ### Baseline (before Pass 1)
 
-Development build of commit `a6ca280` plus the capture tooling, 1920x1080 windowed, RTX 4070 SUPER / i7-14700F,
+Development build of commit `fd33be9` plus the capture tooling, 1920x1080 windowed, RTX 4070 SUPER / i7-14700F,
 Direct3D 12. Captured 2026-10-05. The draw-call and batch columns of this capture read 0 because the counter names were
 wrong ("Batches Count" instead of "Total Batches Count"). That is fixed for the Pass 1 capture, where unavailable counters
 now print "n/a". This build has no GC column.
