@@ -167,7 +167,19 @@ ask by RPC.
 
 ## 5. Tried and reverted
 
-(Running list.)
+- **The first foundry plan in the simulation never refitted.** It bought Aux Tanks I and the Economizer I, the route
+  §7 names, but with 9 minutes on site at idle and a 5% reserve the trip needs 286 L against the refit's 280 L. Every
+  "foundry" run silently stayed at the chapel, and its numbers matched the chapel-only row exactly, which is how it
+  showed. The plan was replaced with a search for the cheapest refit that really reaches the foundry (Aux Tanks II,
+  $950), and the shortfall went into the critique as B-2.
+- **The simulation first carried a copy of the tow rule.** It was removed once the rule moved into
+  `EconomyService.ChargeTow` (Q-2).
+- **Growth ×1.75** was the first candidate that met "Q3 needs the foundry" (9% chapel-only). It was rejected for ×1.8
+  (1%), because the hauls are modelled and ×1.75 sits on the line.
+- **R-1, first attempt.** Narrowing the destination columns to 40 still didn't show the plotted course's `<`. The
+  real cause was `CrtPage.AddOption` cutting every amount-less label three columns early. My first change to
+  `AddOption` also shortened options *with* an amount by one column; I caught that before compiling and reverted it,
+  so only amount-less options changed.
 
 ## 6. Test runs
 
@@ -179,9 +191,18 @@ ask by RPC.
 | First version | PlayMode | **11/11 pass** | `run_163209_543`, 461 s: 5 `StationSceneTests` and 6 input-driven scenarios (helm, recovery, doors, pad, nav, quota) |
 | First version | Bot scenarios outside the PlayMode suite | station, edge, ui, diver, views, hero: **0 failed, 0 errors** each | Run through the bridge (`runbot.sh`), with a fresh save each run; the owner's save was backed up first and restored after, SHA-1 `f91e597b…` |
 
+| Pass 1, critique evidence | EditMode, `BalanceSimulation` only | 3/4 pass | `run_165453_839`: Target 2 failed (Q3 chapel-only 96.9%); the first foundry plan never refitted (§5) |
+| Pass 1, critique evidence | `BalanceSimulation`, reworked, plus the sweeps | 4/5 pass | `run_165720_857`, `run_165920_878`: Target 2 still fails on the shipped data (the point of the critique); the sweeps found ×1.8 |
+| Pass 1, critique evidence | `quota` and `recovery` bots with screenshots | 0 failed each | `M1_Screenshots/pass1_before` (12 images) |
+| Pass 1, after the fixes | Compile | 0 errors | Same two pre-existing warnings |
+| Pass 1, after the fixes | EditMode | **57/57 pass** | `run_171550_889`: 49 + 5 simulation + 3 new contract tests (scrub ×2, tow) |
+| Pass 1, after the fixes | `quota` bot | 0 failed (41 checks) | Twice: the first run showed the plotted `<` still missing (§5), the second after the `AddOption` fix |
+| Pass 1, after the fixes | PlayMode | **11/11 pass** | `run_172055_872`, 467 s |
+| Pass 1, after the fixes | Bot scenarios outside the PlayMode suite | station, edge, ui, diver, views, hero: **0 failed, 0 errors** each | Owner's save restored afterwards, SHA-1 `f91e597b…` |
+
 Bot checks added in the first version, and what they showed:
 
-- **`quota`** (36 checks, all pass).
+- **`quota`** (34 checks, all pass).
   - At spawn the board read `QUOTA 0600.00   SOLD 0000.00` / `DIVES LEFT 3   TODAY MARTA PAYS 65%`.
   - A Storm Lantern (value 48) priced `0031.00  0048.00` and sold for $31 at Marta's rate. The slip read
     `MARTA'S RATE 65%` and `SOLD THIS CYCLE 0031.00`.
@@ -193,7 +214,7 @@ Bot checks added in the first version, and what they showed:
     second fired the crew.
   - After firing: $600, no upgrades, stores, hold or carried scrap; cycle 1 at $600. The slip printed
     `NOTICE OF TERMINATION`, and the new crew can launch.
-- **`recovery`** (5 new checks, all pass). The run's recovery, fuel tow and breach tow are its three dives, so it ends
+- **`recovery`** (6 new checks, all pass). The run's recovery, fuel tow and breach tow are its three dives, so it ends
   on audit day.
   - The dash shows `AUDIT DAY. SEE THE BOARD.`
   - Holding C leaves the clamps on, and the dash says `Audit day: close the audit at the expedition board`.
@@ -201,4 +222,38 @@ Bot checks added in the first version, and what they showed:
 
 ## 7. Improvement passes
 
-(Before/after per pass; the critiques are `M1_Pass_N_Critique.md`.)
+### Pass 1
+
+[Critique](M1_Pass_1_Critique.md): 1 BLOCKER, 4 MAJOR to fix, 1 MAJOR finding to record, then MINOR and POLISH.
+
+**How it was judged:**
+- a re-read of the whole diff;
+- a new balance simulation (`BalanceSimulation.cs`: 2,000 seeded runs per crew on the real data, with the real rules
+  and §8's hauls);
+- twelve screenshots of the real terminals, slips and dash, from the `quota` and `recovery` bots
+  (`M1_Screenshots/pass1_before`). I looked at each one before writing the readability section.
+
+**What changed:**
+
+| ID | Severity | Before | After |
+|---|---|---|---|
+| C-1 | BLOCKER | A docked crew with a dry tank and no money can never reach the audit | The board offers to scrub the next dive (two presses) |
+| C-2 | MAJOR | The difficulty changes between dives (CR-17), so a crew can sign on Diver and sell under Salvager | Set from the first launch until the audit |
+| M-1 | MAJOR | Only the buyer's copy of a terminal prints a slip | The server sends every paid slip to every peer |
+| B-1 | MAJOR | A chapel-only crew of three makes Q3 in 97% of runs | Growth ×1.8: chapel-only 1.4%, foundry 100%, Q2 chapel 100%, Q1 with a botch 100% |
+| R-1 | MAJOR | The plotted course's `<`, `RISK` and the third star are cut off | All visible (root cause in `CrtPage.AddOption`) |
+| C-3 | MINOR | Dropped scrap survives a firing | Loose scrap despawned, stash put back |
+| R-3 | MINOR | The sell options show only today's price | `MARTA KEEPS 0017.00 OF 0048.00.` |
+| R-4 | MINOR | The audit warning counts only the hold | Counts hands too |
+| Q-2 | MINOR | The tow fee in code, copied by the simulation | `EconomyService.ChargeTow` and data |
+| C-5, Q-3 | POLISH | Per-peer crew number on the audit slip; three percent formatters | Host's number; one formatter |
+
+**Recorded, not changed:**
+- **B-3:** small crews and fuel; duo ×0.7 recommended (D-92).
+- **B-4:** the hold at risk on every tow, milestone 7.
+- **B-2:** §7's refit note.
+- **M-2, M-3:** co-op.
+- **R-2, R-5, R-6, R-7:** pass 2.
+
+**Re-verification:** compile 0 errors; EditMode 57/57; PlayMode 11/11; all 12 bot scenarios 0 failed, 0 errors (table
+in §6).
