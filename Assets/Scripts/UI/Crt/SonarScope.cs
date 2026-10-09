@@ -8,8 +8,10 @@ namespace SubGame
     /// The helm's sonar scope, drawn on the dash CRT's tube (playtest pass C, UI-002 and UI-006): heading-up, with range
     /// rings, a bearing ring ticked every 10 degrees, the lubber line at the bow, a north mark, the sweep and its
     /// afterglow, sonar returns that fade after the sweep paints them, the plotted ruin as a diamond once it is in range,
-    /// and the course bug: a solid triangle outside the ring at the ruin's bearing. Painter2D into the CRT's render
-    /// texture, under the text rows; <see cref="HelmDisplay"/> feeds it and repaints it every frame while it runs.
+    /// the course bug (a solid triangle outside the ring at the ruin's bearing) and the steering arc: a bold stretch of
+    /// the ring from the bow to the bug with chevrons marching the way to turn (2026-10 playtest: the bug alone was easy
+    /// to misread). Painter2D into the CRT's render texture, under the text rows; <see cref="HelmDisplay"/> feeds it and
+    /// repaints it every frame while it runs.
     /// </summary>
     public sealed class SonarScope : VisualElement
     {
@@ -24,6 +26,8 @@ namespace SubGame
 
         private const int GlowSlices = 14;
         private const float GlowSpan = 42f;
+        private const float SteerDeadband = 5f;
+        private const float ChevronSpacing = 14f;
 
         public Color Ink = new Color32(255, 192, 122, 255);
         /// <summary>The sub's heading in degrees: the scope is heading-up, so world bearings rotate by it.</summary>
@@ -181,6 +185,7 @@ namespace SubGame
             if (!float.IsNaN(CourseBearing))
             {
                 float rel = CourseBearing - Heading;
+                DrawSteer(p, c, radius, Mathf.DeltaAngle(Heading, CourseBearing));
                 // The bug: a solid triangle outside the ring, pointing in.
                 p.fillColor = InkA(1f);
                 p.BeginPath();
@@ -203,6 +208,38 @@ namespace SubGame
                     p.Stroke();
                 }
             }
+        }
+
+        /// <summary>The steering arc: the ring from the bow round to the course (the short way), pulsing, with chevrons
+        /// marching along it toward the bug. Nothing within a few degrees of the course.</summary>
+        private void DrawSteer(Painter2D p, Vector2 c, float radius, float rel)
+        {
+            if (Mathf.Abs(rel) < SteerDeadband) return;
+            float now = UnityEngine.Time.time;
+            float s = Mathf.Sign(rel);
+            p.lineWidth = 14f;
+            p.strokeColor = InkA(0.5f + 0.35f * (0.5f + 0.5f * Mathf.Sin(now * 5f)));
+            p.BeginPath();
+            // Arc angles run clockwise from +X; bearings clockwise from up.
+            p.Arc(c, radius, Angle.Degrees(Mathf.Min(0f, rel) - 90f), Angle.Degrees(Mathf.Max(0f, rel) - 90f));
+            p.Stroke();
+
+            p.lineWidth = 6f;
+            p.strokeColor = InkA(1f);
+            p.BeginPath();
+            float span = Mathf.Abs(rel);
+            for (float k = Mathf.Repeat(now * 1.2f, 1f) * ChevronSpacing; k < span - 4f; k += ChevronSpacing)
+            {
+                float a = s * k * Mathf.Deg2Rad;
+                Vector2 at = Polar(c, radius * 0.93f, s * k);
+                Vector2 travel = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * s;   // along the ring, the way to turn
+                Vector2 outward = new Vector2(Mathf.Sin(a), -Mathf.Cos(a));
+                p.MoveTo(at - travel * 11f + outward * 15f);
+                p.LineTo(at + travel * 11f);
+                p.LineTo(at - travel * 11f - outward * 15f);
+            }
+
+            p.Stroke();
         }
 
         private void DrawReturns(Painter2D p, Vector2 c, float radius)

@@ -4,7 +4,8 @@ material under the synthesis where a real contact sells it (boots, metal hits, h
 Impact Sounds, decoded to Art/AudioSource/cc0/ by convert_cc0.py (see Docs/Credits.md). It also adds the diver's
 helmet breathing loops (AU-004).
 
-Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe" Art/AudioSource/make_audio.py
+Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe" Art/AudioSource/make_audio.py [nav]
+("nav" writes only the navigation cues: the transponder ping, the homing bell and the proximity tick).
 Outputs: Assets/Audio/Sfx/<SfxId>_NN.wav (one-shots, file prefix = SfxId enum name) and Assets/Audio/Loops/*.wav.
 """
 import os
@@ -530,7 +531,55 @@ def deep_ambience(seconds):
     return (rumble + tones) * swell
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# navigation (2026-10 playtest feedback: the open water was too hard to find a way through)
+# ----------------------------------------------------------------------------------------------------------------------
+
+def transponder(i):
+    """The ruin's old pinger through the hydrophone: two thin pips a sixth of a second apart, wavering a little like
+    an ageing crystal, down a long dark tail. Higher, thinner and drier than the boat's own 1.48 kHz sonar ping."""
+    f = 2620.0 * (1.0 + 0.006 * i)
+
+    def pip(seconds, level):
+        t = t_axis(seconds)
+        return sine(f * (1.0 + 0.003 * np.sin(2 * np.pi * 7.0 * t)), seconds) * env_ad(seconds, 0.003, seconds * 0.55, seconds * 0.45) * level
+
+    x = mix(pip(0.11, 1.0), at(pip(0.11, 0.8), 0.17), sine(f / 2.0, 0.3) * env_exp(0.3, 0.08, 0.004) * 0.12)
+    return lowpass(reverb(x, 3.8, 2200, 0.5, 0.03), 4200)
+
+
+def homing_bell(i):
+    """Hadal Rest's homing bell, heard on the way back: a struck bronze bell under water (inharmonic partials over a
+    523 Hz strike tone), warm and slow to die. The one sound out there that means home."""
+    f = 523.0 * (1.0 - 0.01 * i)
+    partials = [(0.5, 0.6, 1.4), (1.0, 1.0, 1.0), (1.19, 0.5, 0.7), (1.5, 0.35, 0.5), (2.0, 0.3, 0.45), (2.51, 0.15, 0.3)]
+    x = sum(sine(f * r, 2.8) * env_exp(2.8, d, 0.004) * g for r, g, d in partials)
+    x = mix(x, bandpass(noise(0.03), 2500, 1.5) * env_exp(0.03, 0.006) * 0.3)
+    return underwater(reverb(x, 3.0, 2000, 0.4), 2200)
+
+
+def echo_tick(i):
+    """The proximity sounder on the dash: a dry tick with a tiny 3 kHz pip, repeated faster as something closes in."""
+    x = sine(3150.0 * (1.0 + 0.02 * (i - 1)), 0.03) * env_exp(0.03, 0.006, 0.0008)
+    x = mix(x, highpass(noise(0.008), 2500) * env_exp(0.008, 0.0015) * 0.5)
+    return reverb(x, 0.25, 6000, 0.12)
+
+
+def make_nav():
+    """Run last, on its own seed, so adding these left every earlier clip byte-identical (and "nav" alone matches)."""
+    global rng
+    rng = np.random.default_rng(2610)
+    sfx("TransponderPing", 2, transponder, 0.8)
+    sfx("HomingBell", 2, homing_bell, 0.8)
+    sfx("EchoTick", 3, echo_tick, 0.7)
+
+
 if __name__ == "__main__":
+    import sys
+    if "nav" in sys.argv[1:]:
+        make_nav()
+        print("nav sfx written")
+        sys.exit(0)
     make_all()
     make_loop("Loop_Engine", 8.0, engine_loop)
     make_loop("Loop_Hum", 6.0, hum_loop, peak=0.6)
@@ -543,4 +592,5 @@ if __name__ == "__main__":
     make_loop("Loop_BreathCalm", 60.0 / 14 * 4, lambda s: breathing(s, 14, 0.8, 0.0, 1), xfade=0.3, peak=0.7)
     make_loop("Loop_BreathExert", 60.0 / 26 * 6, lambda s: breathing(s, 26, 1.0, 0.0, 2), xfade=0.25, peak=0.7)
     make_loop("Loop_BreathFear", 60.0 / 32 * 8, lambda s: breathing(s, 32, 0.9, 1.0, 3), xfade=0.2, peak=0.7)
+    make_nav()
     print("sfx:", len(os.listdir(SFX)), "files; loops:", sorted(os.listdir(LOOPS)))

@@ -1,6 +1,6 @@
 # Animation gates (generated)
 
-`SubGame.EditorTools.Validation.AnimationValidator`, 2026-10-08 09:16, model `Assets/Art/Characters/DiverHD/SK_DiverHD.fbx`, sampled at 120 Hz.
+`SubGame.EditorTools.Validation.AnimationValidator`, 2026-10-09 13:45, model `Assets/Art/Characters/DiverHD/SK_DiverHD.fbx`, sampled at 120 Hz.
 Gates: slide mean < 3 cm/s and p95 < 8 cm/s (at the clip keys); loop seam < 1.0 deg and a velocity kink < 30 deg/s beyond the clip's own neighbouring steps; jitter: joint-rotation power above 10 Hz < 2%; hips jerk < 400 m/s^3 RMS (900 for impact one-shots).
 
 | Clip | Len (s) | Loop | Speed (m/s) | Slide mean / p95 (cm/s) | Stance L/R | Cadence (steps/s) | Loop seam (deg, deg/s) | Jitter (>10 Hz) | Hips jerk (m/s^3) | Result |

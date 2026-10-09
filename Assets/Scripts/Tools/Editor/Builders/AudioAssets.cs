@@ -79,6 +79,12 @@ namespace SubGame.EditorTools
             { SfxId.EngineStart, S(-15f, 3f, 40f) },
             { SfxId.EngineStop, S(-15f, 3f, 40f) },
             { SfxId.Spark, S(-24f, 1f, 10f, "Sfx", 1f, 0.2f, 0.08f) },
+            // Navigation (SubNavigation): the hydrophone plays the ruin's transponder and the station's bell 30 m out
+            // along their true bearing, so the min distance is that 30 m and the level is set by the range instead.
+            // The proximity tick sits on the dash, under the repeating cues.
+            { SfxId.TransponderPing, S(-21f, 30f, 400f, "Sfx", 0.85f, 0.01f, 0.4f) },
+            { SfxId.HomingBell, S(-21f, 30f, 400f, "Sfx", 0.85f, 0.01f, 0.4f) },
+            { SfxId.EchoTick, S(-25f, 0.8f, 8f, "Sfx", 0.7f, 0.02f, 0.05f) },
             // Threat cues are positioned (mostly 3D) so their direction and distance read. At spatial 0.3-0.6 they
             // played at nearly full level wherever they came from.
             { SfxId.DistantMoan, S(-20f, 30f, 400f, "Ambience", 0.8f, 0.15f, 3f) },
@@ -151,6 +157,16 @@ namespace SubGame.EditorTools
             BuildUtil.Log($"sfx library: {entries.Count} sounds, {entries.Sum(e => e.clips.Length)} clips, loudness for {loudness.Count} clips");
             BuildUtil.Log("mix: " + mixLog);
             return library;
+        }
+
+        /// <summary>Rebuilds the SfxLibrary asset in place after clips were added or re-synthesized (the scene's
+        /// AudioDirector already points at it, so no scene rebuild).</summary>
+        [MenuItem("SubGame/Build/Rebuild Sfx Library")]
+        public static string RebuildLibrary()
+        {
+            SfxLibrary library = BuildLibrary(AssetDatabase.LoadAssetAtPath<AudioMixer>(MixerPath));
+            AssetDatabase.SaveAssets();
+            return library != null ? $"sfx library: {library.Entries.Count} sounds" : "no sfx folder";
         }
 
         public static AudioMixerGroup Group(AudioMixer mixer, string name)

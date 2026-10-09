@@ -24,8 +24,8 @@ namespace SubGame
         private readonly VisualElement subtitle;
         private readonly Label subtitleText;
         private readonly VisualElement assist;
-        private readonly Label assistHull, assistFuel, assistDepth, assistState;
-        private readonly VisualElement assistHullKey, assistFuelKey, assistStateKey;
+        private readonly Label assistHull, assistFuel, assistDepth, assistCourse, assistState;
+        private readonly VisualElement assistHullKey, assistFuelKey, assistCourseKey, assistStateKey;
 
         private DiverController cachedLocal;
         private DiverInteractor cachedInteractor;
@@ -37,6 +37,9 @@ namespace SubGame
         private float tagAlpha;
         private float subtitleUntil;
         private int lastHull = int.MinValue, lastFuel = int.MinValue, lastDepth = int.MinValue;
+        private long lastCourse = long.MinValue;
+        private SubmarineVessel navSub;
+        private SubNavigation nav;
         private string lastState;
         private InputAction releaseAction;
         private string lastClampKey;
@@ -67,8 +70,14 @@ namespace SubGame
             assistFuel = UiBuild.Text(assist, string.Empty, "assist__value");
             UiBuild.Text(assist, "DEPTH", "assist__key");
             assistDepth = UiBuild.Text(assist, string.Empty, "assist__value");
+            assistCourseKey = UiBuild.Text(assist, "COURSE", "assist__key");
+            assistCourse = UiBuild.Text(assist, string.Empty, "assist__value");
             assistStateKey = UiBuild.Text(assist, "ALARM", "assist__key");
             assistState = UiBuild.Text(assist, string.Empty, "assist__value assist__value--caution");
+            // Hidden until there is an alarm: the tick only toggles them when the alarm text changes, and "none" is the
+            // starting value, so a first showing with no alarm left an empty ALARM key on the row.
+            UiBuild.Show(assistStateKey, false);
+            UiBuild.Show(assistState, false);
 
             Toast.Shown += OnToast;
         }
@@ -217,6 +226,33 @@ namespace SubGame
             return any;
         }
 
+        /// <summary>The dash CRT's course in plain text (navigation aids, 2026-10), e.g. "040 &gt;&gt; · 0406 M · DIVE 036":
+        /// bearing, which way to turn, range and the depth to go. Rebuilt only when a shown figure changes.</summary>
+        private void TickAssistCourse(SubmarineVessel sub)
+        {
+            if (sub != navSub)
+            {
+                navSub = sub;
+                nav = sub != null ? sub.GetComponent<SubNavigation>() : null;
+            }
+
+            bool show = nav != null && nav.HasCourse && !sub.IsDocked && !sub.IsLaunching;
+            int bearing = show ? Mathf.RoundToInt(nav.CourseBearing) % 360 : 0;
+            int turn = show ? (Mathf.Abs(nav.CourseOffBow) <= 5f ? 0 : nav.CourseOffBow < 0f ? 1 : 2) : 0;
+            int range = show ? Mathf.Clamp(Mathf.RoundToInt(nav.CourseRange), 0, 9999) : 0;
+            int go = show ? Mathf.Clamp(Mathf.RoundToInt(nav.DepthToGo), -999, 999) : 0;
+            if (Mathf.Abs(go) <= 8) go = 0;
+            long key = !show ? -1L : ((((long)bearing * 3 + turn) * 10000 + range) * 2000 + go + 1000) * 2 + (nav.Homeward ? 1 : 0);
+            if (key == lastCourse) return;
+            lastCourse = key;
+            UiBuild.Show(assistCourseKey, show);
+            UiBuild.Show(assistCourse, show);
+            if (!show) return;
+            string vertical = go == 0 ? "DEPTH OK" : (go > 0 ? "DIVE " : "RISE ") + Mathf.Abs(go).ToString("000");
+            assistCourse.text = (nav.Homeward ? "HOME " : string.Empty) + bearing.ToString("000") + (turn == 0 ? " OK" : turn == 1 ? " <<" : " >>")
+                                + " · " + range.ToString("0000") + " M · " + vertical;
+        }
+
         private void TickAssist(DiverController local, bool hidden)
         {
             bool on = GameSettings.AssistHud && local != null && !hidden;
@@ -259,6 +295,8 @@ namespace SubGame
                 lastDepth = depth;
                 assistDepth.text = meters.Get(depth);
             }
+
+            TickAssistCourse(aboard ? sub : null);
 
             if (aboard && releaseAction == null && local.Controls != null && local.Controls.Actions != null)
                 releaseAction = local.Controls.Actions.FindAction("Submarine/ReleaseClamps");

@@ -982,6 +982,103 @@ namespace SubGame.EditorTools
                 Light beacon = PointLight(visuals.transform, "Beacon", Base(new Vector3(-3f, 0f, 1f)) + Vector3.up * 4.6f, new Color(1f, 0.55f, 0.2f), 60f, 420f, LightmapBakeType.Realtime);
                 root.AddComponent<RuinMarker>().Configure(map, beacon, visuals);
             }
+
+            BuildRouteLights(parent);
+        }
+
+        // ------------------------------------------------------------------ route lights (navigation aids, 2026-10)
+
+        private static readonly Vector3 RouteStart = new Vector3(0f, 0f, 60f);
+        private const float RouteSpacing = 40f;
+        private const float RouteStopShort = 30f;
+
+        /// <summary>Adds or replaces the route lights in the open station scene without a rebuild (emission only and not
+        /// static: no re-bake needed).</summary>
+        [MenuItem("SubGame/Build/Upgrade Route Lights")]
+        public static string UpgradeRouteLights()
+        {
+            GameObject world = GameObject.Find("OpenWater");
+            if (world == null) return "no OpenWater in the open scene";
+            Transform old = world.transform.Find("RouteLights");
+            if (old != null) Object.DestroyImmediate(old.gameObject);
+            Physics.SyncTransforms();
+            string summary = BuildRouteLights(world.transform);
+            EditorSceneManager.MarkSceneDirty(world.scene);
+            EditorSceneManager.SaveScene(world.scene);
+            return summary;
+        }
+
+        /// <summary>The old salvage line to each ruin (RouteLights): from the end of the departure lane straight to the
+        /// marker, a lamp every 40 m on an 8 m mast of kit pipe standing in the silt, leaning a little, stopping 30 m
+        /// short of the ruin's own beacon. About one lamp in ten is dead (never two in a row) and one in eight flickers;
+        /// past two thirds of the way to the trench cathedral nearly all are dead. Not static: lit at runtime, out of the
+        /// bake.</summary>
+        private static string BuildRouteLights(Transform parent)
+        {
+            var pipe = AssetDatabase.LoadAssetAtPath<GameObject>(Kit + "SM_Kit_Pipe_4.fbx");
+            var head = AssetDatabase.LoadAssetAtPath<GameObject>(Kit + "SM_Kit_StrobeBeacon.fbx");
+            if (pipe == null || head == null) return "route lights: kit meshes missing";
+            Transform root = Child(parent, "RouteLights");
+            var summary = new System.Text.StringBuilder("route lights:");
+            RuinMarker[] markers = Object.FindObjectsByType<RuinMarker>(FindObjectsInactive.Include).Where(m => m.Map != null).OrderBy(m => m.Map.Id).ToArray();
+            foreach (RuinMarker marker in markers)
+            {
+                string id = marker.Map.Id;
+                Vector3 end = marker.transform.position;
+                var flat = new Vector3(end.x - RouteStart.x, 0f, end.z - RouteStart.z);
+                float length = flat.magnitude - RouteStopShort;
+                if (length <= 0f) continue;
+                Vector3 dir = flat.normalized;
+                int count = Mathf.FloorToInt(length / RouteSpacing) + 1;
+                bool trench = id == "map_cathedral";
+                var line = new GameObject("RouteLights_" + id);
+                line.transform.SetParent(root, false);
+                var visuals = new GameObject("Visuals");
+                visuals.transform.SetParent(line.transform, false);
+                var rng = new System.Random(id.Aggregate(17, (h, ch) => h * 31 + ch));
+                var lenses = new Renderer[count];
+                var states = new byte[count];
+                int dead = 0, flickering = 0;
+                for (int k = 0; k < count; k++)
+                {
+                    Ground(RouteStart + dir * (k * RouteSpacing), out Vector3 ground);
+                    var mast = new GameObject("Lamp_" + k.ToString("00"));
+                    mast.transform.SetParent(visuals.transform, false);
+                    float lean = (float)rng.NextDouble() * 5f, yaw = (float)rng.NextDouble() * 360f;
+                    mast.transform.SetPositionAndRotation(ground + Vector3.down * 0.4f, Quaternion.Euler(0f, yaw, 0f) * Quaternion.Euler(lean, 0f, 0f));
+                    for (int j = 0; j < 2; j++)
+                    {
+                        var segment = (GameObject)PrefabUtility.InstantiatePrefab(pipe, mast.transform);
+                        segment.transform.localPosition = new Vector3(0f, j * 4f, 0f);
+                        segment.transform.localRotation = Quaternion.Euler(0f, 0f, 90f);   // the pipe runs along +X
+                    }
+
+                    var lamp = (GameObject)PrefabUtility.InstantiatePrefab(head, mast.transform);
+                    lamp.transform.localPosition = new Vector3(0f, 8f, 0f);
+                    lamp.transform.localScale = Vector3.one * 2.2f;
+                    foreach (MeshRenderer r in mast.GetComponentsInChildren<MeshRenderer>())
+                    {
+                        r.shadowCastingMode = ShadowCastingMode.Off;
+                        r.receiveGI = ReceiveGI.LightProbes;
+                    }
+
+                    lenses[k] = lamp.GetComponentInChildren<Renderer>();
+                    double roll = rng.NextDouble();
+                    bool late = trench && k > count * 2 / 3;
+                    byte state = late ? (roll < 0.85 ? RouteLights.Dead : RouteLights.Flickering)
+                        : k >= 2 && roll < 0.1 && states[k - 1] != RouteLights.Dead ? RouteLights.Dead
+                        : roll > 0.88 ? RouteLights.Flickering
+                        : RouteLights.Working;
+                    states[k] = state;
+                    if (state == RouteLights.Dead) dead++;
+                    else if (state == RouteLights.Flickering) flickering++;
+                }
+
+                line.AddComponent<RouteLights>().Configure(marker.Map, visuals, lenses, states, RouteSpacing);
+                summary.Append($" {id} {count} lamps ({dead} dead, {flickering} flickering, {length + RouteStopShort:0} m);");
+            }
+
+            return summary.ToString();
         }
 
         // ------------------------------------------------------------------ lighting rig + systems

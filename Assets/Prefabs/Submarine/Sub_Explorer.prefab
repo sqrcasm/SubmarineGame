@@ -1265,6 +1265,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 9899f7b525452c244a20a3e318ab300e, type: 3}
       insertIndex: -1
       addedObject: {fileID: 7798375114330296510}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 9899f7b525452c244a20a3e318ab300e, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 1499741261918772689}
     - targetCorrespondingSourceObject: {fileID: 4308988384658520572, guid: 9899f7b525452c244a20a3e318ab300e, type: 3}
       insertIndex: -1
       addedObject: {fileID: 4702741226383998049}
@@ -2451,6 +2454,28 @@ MonoBehaviour:
   textInterval: 0.2
   warningSeconds: 4
   lampTestSeconds: 1.2
+--- !u!114 &1499741261918772689
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2929224301819554503}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: c797d2c259677d943b0b83bfbc338530, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SubGame.SubNavigation
+  pingFar: 1600
+  pingNear: 40
+  pingInterval: {x: 1.6, y: 7}
+  bellInterval: {x: 2.6, y: 8}
+  pingVolume: {x: 1, y: 0.35}
+  soundOffset: 30
+  aheadWarn: 25
+  bottomWarn: 8
+  tickInterval: {x: 0.1, y: 0.85}
+  quietNearCradle: 60
 --- !u!23 &2936189679853625367 stripped
 MeshRenderer:
   m_CorrespondingSourceObject: {fileID: 925675401064200065, guid: 9899f7b525452c244a20a3e318ab300e, type: 3}

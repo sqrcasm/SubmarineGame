@@ -271,3 +271,28 @@ An unattended critique-and-fix run against the starting scene. Everything is doc
   - The station now reads from the sea by its lamps.
 - **Performance:** `PerfReport.md` (playtest E4).
 - **Retest:** the Phase C loops and the after-scores are at the top of `PlaytestReport.md`.
+
+## 2026-10-09 — Navigation aids and first-person arms (owner feedback)
+
+Two requests after the playtest pass: the ocean was too hard to navigate, and the first-person arms should only show
+when the player does something with their hands.
+
+- **Navigation.** The research and design are in `Playtest/NavigationResearch.md` (Subnautica, Barotrauma, Iron Lung,
+  Dredge, cave-diving guidelines, acoustic pingers). Everything is the boat's own equipment or a thing in the water,
+  and nothing lights the dark:
+  - The course rides on the dash CRT's top rows, where the pilot looks.
+  - A steering arc on the sonar scope shows which way to turn, and the helm card shows `<<`, `>>` or `OK`.
+  - The ruin's depth sits against the boat's (`DIVE 052 M`).
+  - An echo sounder reads the water under the keel and ahead, with a quickening proximity tick.
+  - The hydrophone carries the ruin's transponder (it quickens as you close) and, on the way back, Hadal Rest's homing
+    bell.
+  - Lines of old route lights run out to each ruin, with a flash running toward home. Some are dead; the trench line
+    gives out.
+  - The course now turns home only once the ruin is really reached (it used to turn over a deep ruin).
+  - The opt-in Assist mirror shows the course in plain text.
+- **Arms.** Hidden by default. They show for interacts (doors, terminals, the clamp lever, the lights switch),
+  pick-ups and the ledge climb, while holding scrap, and while the hands are on the helm levers.
+- **Records.** FixLog 69–77, DecisionLog D-65–D-72, PlaytestReport NV-001 and AN-010, StyleGuide (route lights,
+  navigation sounds).
+- **Verification.** A new `nav` playtest scenario and PlayMode test. All 11 bot scenarios pass with 0 failures.
+  EditMode 27/27, PlayMode 10/10, and the scene scan is unchanged (BLOCKER 0, MAJOR 0).

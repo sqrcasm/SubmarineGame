@@ -134,6 +134,21 @@
   "seconds": 1.38,
   "short_term_db": -14.58
  },
+ "EchoTick_00": {
+  "peak_db": -3.1,
+  "seconds": 0.184,
+  "short_term_db": -23.02
+ },
+ "EchoTick_01": {
+  "peak_db": -3.1,
+  "seconds": 0.256,
+  "short_term_db": -23.26
+ },
+ "EchoTick_02": {
+  "peak_db": -3.1,
+  "seconds": 0.254,
+  "short_term_db": -25.22
+ },
  "EngineStart_00": {
   "peak_db": -1.01,
   "seconds": 2.4,
@@ -228,6 +243,16 @@
   "peak_db": -1.01,
   "seconds": 4.0,
   "short_term_db": -9.15
+ },
+ "HomingBell_00": {
+  "peak_db": -1.94,
+  "seconds": 4.317,
+  "short_term_db": -12.99
+ },
+ "HomingBell_01": {
+  "peak_db": -1.94,
+  "seconds": 4.281,
+  "short_term_db": -11.97
  },
  "HullImpactHeavy_00": {
   "peak_db": -1.01,
@@ -513,6 +538,16 @@
   "peak_db": -1.01,
   "seconds": 0.063,
   "short_term_db": -18.65
+ },
+ "TransponderPing_00": {
+  "peak_db": -1.94,
+  "seconds": 4.06,
+  "short_term_db": -10.66
+ },
+ "TransponderPing_01": {
+  "peak_db": -1.94,
+  "seconds": 3.866,
+  "short_term_db": -11.05
  },
  "UiBack_00": {
   "peak_db": -1.01,

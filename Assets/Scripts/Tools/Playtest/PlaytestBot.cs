@@ -111,6 +111,7 @@ namespace SubGame.Playtest
                 "recovery" => RecoveryScenario(),
                 "diver" => DiverScenario(),
                 "pad" => PadScenario(),
+                "nav" => NavScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -2056,10 +2057,14 @@ namespace SubGame.Playtest
                 Log($"  closed prompt: '{(it.HasTarget ? it.Prompt : "none")}'");
                 yield return Shot($"door_{label}_closed");
                 Check(it.HasTarget && it.TargetComponent == door, $"{label}: closed door shows a prompt from 1.3 m");
+                // First-person arms (2026-10): out of view until the hands do something, shown for the reach.
+                Check(d.Animation != null && !d.Animation.ArmsVisible, $"{label}: no first-person arms while standing at the door");
                 if (it.HasTarget && it.TargetComponent == door)
                 {
                     yield return Tap(Key.E);
-                    yield return Wait(2.0f);
+                    yield return WatchArms(2.0f, door == doors[0] ? "door_arms_reach" : null);
+                    Check(armsSeen, $"{label}: the arms show for the reach to open it");
+                    Check(!d.Animation.ArmsVisible, $"{label}: the arms are out of view again once the door is open");
                 }
 
                 Check(door.TargetOpen, $"{label}: E opens it");
@@ -2101,6 +2106,247 @@ namespace SubGame.Playtest
                 Check(!door.TargetOpen, $"{label}: E closes it again");
                 if (initiallyOpen) door.ServerSetOpen(true);
                 yield return Wait(1.5f);
+            }
+        }
+
+        // ------------------------------------------------------------------ scenario: nav (navigation aids, 2026-10)
+
+        /// <summary>
+        /// The navigation aids (2026-10 playtest: the open water was too hard to navigate). Out on the plotted ruin's line:
+        /// the course on the CRT's top rows with the target's depth and the echo sounder, the steering cue both ways on
+        /// the scope and the card, the route lights (only the plotted line burns, flashes running home), the transponder
+        /// quickening as the boat closes, passing high over the ruin no longer turning the course home, arriving turning
+        /// it home with the station's bell, and the proximity ticks when sinking onto the seabed.
+        /// </summary>
+        private IEnumerator NavScenario()
+        {
+            DiverController d = DiverController.Local;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            GameSession session = GameSession.Instance;
+            SubNavigation nav = sub.GetComponent<SubNavigation>();
+            HelmDisplay dash = sub.GetComponent<HelmDisplay>();
+            RuinMarker marker = RuinMarker.ForSelectedMap();
+            Log($"plotted {(session.SelectedMap != null ? session.SelectedMap.Id : "nothing")}, marker {(marker != null ? Fmt(marker.transform.position) : "none")}");
+            if (!Check(nav != null && dash != null && marker != null, "the sub carries its navigation aids and a ruin is plotted")) yield break;
+
+            // Route lights: only the plotted ruin's line burns.
+            RouteLights[] lines = FindObjectsByType<RouteLights>(FindObjectsInactive.Include);
+            RouteLights line = lines.FirstOrDefault(l => l.Map == session.SelectedMap);
+            yield return null;
+            Log("route lines: " + string.Join("; ", lines.Select(l => $"{l.name} {l.LampCount} lamps, visuals {(l.transform.GetChild(0).gameObject.activeSelf ? "on" : "off")}")));
+            if (!Check(line != null && line.LampCount > 3, "the plotted ruin has its line of route lights")) yield break;
+            Check(lines.All(l => l.transform.GetChild(0).gameObject.activeSelf == (l == line)), "only the plotted ruin's line burns");
+
+            // Board, take the helm (the hands go to the levers: the arms show), launch.
+            d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+            yield return Wait(0.5f);
+            Check(d.Animation != null && !d.Animation.ArmsVisible, "no first-person arms while walking aboard");
+            yield return TrySit("nav sit");
+            yield return Wait(0.6f);
+            Check(d.IsSeated && d.Animation.ArmsVisible, "seated at the helm, the arms show with the hands on the levers");
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+            yield return HoldFor(0.9f, Key.C);
+            if (sub.IsDocked && !sub.IsReleasePending)
+            {
+                yield return Wait(0.3f);
+                yield return HoldFor(0.9f, Key.C);
+            }
+
+            yield return WaitLaunched(sub);
+            if (!Check(!sub.IsDocked && !sub.IsLaunching, "launched")) yield break;
+            Rigidbody rb = sub.GetComponent<Rigidbody>();
+            Vector3 ruin = marker.transform.position;
+
+            // 1. Over the line, the ruin 60 degrees to port: course up top, depth and echo sounder below, turn left.
+            Vector3 lamp = line.LampPosition(Mathf.Min(3, line.LampCount - 1));
+            Vector3 along = Flat(ruin - lamp);
+            PlaceSub(rb, lamp + Vector3.up * 10f, Quaternion.LookRotation(Quaternion.Euler(0f, 60f, 0f) * along));
+            yield return Wait(1.2f);
+            string page = dash.PageText;
+            string[] rows = page.Split('\n');
+            Log("dash, ruin to port:\n" + page + NavState(nav));
+            Check(rows.Length > 1 && rows[1].Contains("CRS"), "the course is on the CRT's second row, in view while driving");
+            Check(nav.CourseOffBow < -50f && nav.CourseOffBow > -70f, $"the course lies about 60 degrees to port ({nav.CourseOffBow:0})");
+            Check(page.Contains("TGT DEPTH"), "the dash gives the ruin's depth");
+            Check(page.Contains("BOTTOM") && !float.IsInfinity(nav.BottomClearance) && nav.BottomClearance > 4f && nav.BottomClearance < 25f,
+                $"the echo sounder reads the water under the keel ({nav.BottomClearance:0.0} m)");
+            yield return DashShot("nav_01_scope_steer_port", Seat().transform);
+            yield return Tap(Key.Q);
+            yield return Wait(0.6f);
+            string card = dash.PageText;
+            Log("card, ruin to port:\n" + card);
+            Check(card.Contains("SONAR OFF") && CardCourse(card).Contains("<<"), "with the sonar off the card says turn to port (<<)");
+            yield return DashShot("nav_02_card_steer_port", Seat().transform);
+            PlaceSub(rb, sub.transform.position, Quaternion.LookRotation(Quaternion.Euler(0f, -45f, 0f) * along));
+            yield return Wait(0.6f);
+            Check(CardCourse(dash.PageText).Contains(">>"), $"and to starboard (>>) once the ruin is off the right bow ({nav.CourseOffBow:0})");
+            PlaceSub(rb, sub.transform.position, Quaternion.LookRotation(along));
+            yield return Wait(0.6f);
+            Check(CardCourse(dash.PageText).Contains(" OK "), $"and OK dead ahead ({nav.CourseOffBow:0}): {CardCourse(dash.PageText)}");
+            yield return Tap(Key.Q);
+            yield return Wait(0.5f);
+
+            // The Assist mirror (opt-in) carries the course in plain text, on the same row as the rest.
+            bool assist0 = GameSettings.AssistHud;
+            GameSettings.SetAssistHud(true);
+            yield return Wait(0.6f);
+            VisualElement ui = GameUI.Instance != null ? GameUI.Instance.GetComponent<UIDocument>().rootVisualElement : null;
+            VisualElement panel = ui?.Q(className: "assist");
+            Label course = ui?.Query<Label>(className: "assist__value").ToList().FirstOrDefault(l => l.resolvedStyle.display != DisplayStyle.None && l.text.Contains(" M · ") && l.text.Contains("DIVE"));
+            Log($"assist course: '{(course != null ? course.text : "none")}', panel {(panel != null ? panel.worldBound.ToString() : "none")} in {(ui != null ? ui.worldBound.width.ToString("0") : "?")} px");
+            Check(course != null && course.text.Contains(" OK · "), "the Assist mirror gives the course, the turn and the depth to go");
+            Check(panel != null && ui != null && panel.worldBound.xMax <= ui.worldBound.width, "the Assist row still fits on the screen");
+            yield return Shot("nav_07_assist_course");
+            GameSettings.SetAssistHud(assist0);
+
+            // 2. Down the line from the window: the lamps in the murk, a flash on its way home (two working lamps in a row).
+            int k = 1;
+            while (k < line.LampCount - 2 && (line.State(k) != RouteLights.Working || line.State(k + 1) != RouteLights.Working)) k++;
+            Log($"lamp states: {string.Join("", Enumerable.Range(0, line.LampCount).Select(i => line.State(i) == RouteLights.Dead ? "x" : line.State(i) == RouteLights.Flickering ? "~" : "o"))}; watching lamps {k} and {k + 1}");
+            // At cruising height (the boat's centre a couple of metres over the lamp heads), 25 m short of lamp k.
+            PlaceSub(rb, line.LampPosition(k) + Vector3.up * 2f - along * 25f, Quaternion.LookRotation(along));
+            yield return Wait(1.0f);
+            yield return LookAtPoint(line.LampPosition(k + 1) + Vector3.up * 3f);
+            float waited = 0f;
+            while (waited < 7f && line.Level(k + 1) < 0.85f)
+            {
+                yield return null;
+                waited += Time.deltaTime;
+            }
+
+            yield return Shot("nav_03_route_lights_window");
+            float lag = 0f;
+            while (lag < 3f && line.Level(k) < 0.85f)
+            {
+                yield return null;
+                lag += Time.deltaTime;
+            }
+
+            Check(lag > 0.5f && lag < 2.5f, $"the flash runs down the line toward the station (lamp {k + 1}, then lamp {k} {lag:0.00} s later)");
+            yield return ThirdPersonShot("nav_04_route_lights_outside", sub.transform, new Vector3(7f, 1f, 14f), new Vector3(0f, -3f, 70f));
+            yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+
+            // 3. The hydrophone: the transponder pips from the ruin, quicker close in.
+            PlaceSub(rb, ruin + new Vector3(-700f, 20f, -300f), Quaternion.LookRotation(Flat(ruin - (ruin + new Vector3(-700f, 0f, -300f)))));
+            yield return WaitForPing(nav, 12f);
+            float farInterval = nav.LastPingInterval;
+            SfxId farCue = nav.LastPing;
+            PlaceSub(rb, ruin + new Vector3(0f, 25f, -45f), Quaternion.LookRotation(Vector3.forward));
+            yield return WaitForPing(nav, 12f);
+            float nearInterval = nav.LastPingInterval;
+            Log($"transponder: far {farInterval:0.00} s ({farCue}), near {nearInterval:0.00} s ({nav.LastPing}), pings {nav.PingsPlayed}" + NavState(nav));
+            Check(farCue == SfxId.TransponderPing && nav.LastPing == SfxId.TransponderPing, "the hydrophone plays the ruin's transponder");
+            Check(farInterval > nearInterval * 1.8f, $"the transponder quickens as the boat closes ({farInterval:0.0} s far, {nearInterval:0.0} s near)");
+            Check(toasts.Any(t => t.Contains("transponder")), "the first pip is named on the subtitle line");
+
+            // 4. High over the ruin: the course stays on it and says dive (the old 80 m flat radius turned it home here).
+            PlaceSub(rb, ruin + Vector3.up * 40f, Quaternion.LookRotation(Vector3.forward));
+            yield return Wait(1.0f);
+            page = dash.PageText;
+            Log("dash, 40 m over the ruin:\n" + page + NavState(nav));
+            Check(!nav.Homeward && page.Contains("CRS") && page.Contains("DIVE"), "passing high over the ruin keeps the course on it and says dive");
+            yield return DashShot("nav_05_over_ruin_dive", Seat().transform);
+
+            // 5. Down at the ruin: the course turns home and Hadal Rest's bell rings after the arrival line.
+            PlaceSub(rb, ruin + new Vector3(0f, 8f, -12f), Quaternion.LookRotation(Vector3.forward));
+            yield return Wait(1.0f);
+            page = dash.PageText;
+            rows = page.Split('\n');
+            Log("dash, at the ruin:\n" + page + NavState(nav));
+            Check(nav.Homeward && rows.Length > 1 && rows[1].Contains("HOME"), "reaching the ruin turns the course home");
+            yield return WaitForPing(nav, 14f);
+            Check(nav.LastPing == SfxId.HomingBell, $"the station's homing bell takes over on the way back ({nav.LastPing})");
+            yield return DashShot("nav_06_homeward", Seat().transform);
+
+            // 6. Sinking onto open seabed beside the line: the proximity sounder ticks and the echo row warns.
+            Vector3 beside = line.LampPosition(Mathf.Min(3, line.LampCount - 1)) + Vector3.Cross(Vector3.up, along) * 20f;
+            Vector3 ground = beside;
+            if (Physics.Raycast(beside + Vector3.up * 40f, Vector3.down, out RaycastHit hit, 300f, 1 << GameLayers.Default, QueryTriggerInteraction.Ignore))
+                ground = hit.point;
+            PlaceSub(rb, ground + Vector3.up * 9f, Quaternion.LookRotation(Vector3.forward));
+            yield return Wait(0.5f);
+            int ticks0 = nav.TicksPlayed;
+            bool warned = false;
+            float sink = 0f;
+            Hold(Key.LeftCtrl);
+            while (sink < 4f && nav.BottomClearance > 1.2f)
+            {
+                warned |= nav.Proximity > 0f && dash.PageText.Contains("BOTTOM");
+                yield return null;
+                sink += Time.deltaTime;
+            }
+
+            Release(Key.LeftCtrl);
+            Log($"sinking {sink:0.0} s: ticks {nav.TicksPlayed - ticks0}" + NavState(nav));
+            Check(nav.TicksPlayed - ticks0 >= 2, $"the proximity sounder ticks as the seabed closes in ({nav.TicksPlayed - ticks0} ticks)");
+            Check(warned, "the echo row warns while it ticks");
+            Hold(Key.Space);
+            yield return Wait(1.5f);
+            Release(Key.Space);
+        }
+
+        /// <summary>The helm card's course row (the third).</summary>
+        private static string CardCourse(string page)
+        {
+            string[] rows = page.Split('\n');
+            return rows.Length > 2 ? rows[2] : string.Empty;
+        }
+
+        private static Vector3 Flat(Vector3 v)
+        {
+            v.y = 0f;
+            return v.sqrMagnitude > 1e-6f ? v.normalized : Vector3.forward;
+        }
+
+        private static void PlaceSub(Rigidbody rb, Vector3 position, Quaternion rotation)
+        {
+            rb.position = position;
+            rb.rotation = rotation;
+            rb.linearVelocity = Vector3.zero;
+            rb.angularVelocity = Vector3.zero;
+        }
+
+        private static IEnumerator WaitForPing(SubNavigation nav, float timeout)
+        {
+            int pings = nav.PingsPlayed;
+            float t = 0f;
+            while (t < timeout && nav.PingsPlayed == pings)
+            {
+                yield return null;
+                t += Time.deltaTime;
+            }
+        }
+
+        private static string NavState(SubNavigation n) =>
+            $"\nnav: course {n.CourseBearing:000} off bow {n.CourseOffBow:0} range {n.CourseRange:0} m, target depth {n.TargetDepth:0} (to go {n.DepthToGo:0}), " +
+            $"homeward {n.Homeward}, bottom {n.BottomClearance:0.0} ahead {n.AheadClearance:0.0} proximity {n.Proximity:0.00}, last cue {n.LastPing} every {n.LastPingInterval:0.0} s";
+
+        private bool armsSeen;
+
+        /// <summary>Watches the local diver's first-person arms for a while (armsSeen: they showed at some point), with an
+        /// optional shot once they have been up for half a second (the hand at the handle).</summary>
+        private IEnumerator WatchArms(float seconds, string shotName)
+        {
+            armsSeen = false;
+            float t = 0f, since = -1f;
+            bool shot = shotName == null;
+            while (t < seconds)
+            {
+                DiverAnimator a = DiverController.Local != null ? DiverController.Local.Animation : null;
+                if (a != null && a.ArmsVisible)
+                {
+                    armsSeen = true;
+                    if (since < 0f) since = t;
+                }
+
+                if (!shot && since >= 0f && t - since > 0.5f)
+                {
+                    shot = true;
+                    yield return Shot(shotName);
+                }
+
+                yield return null;
+                t += Time.deltaTime;
             }
         }
 

@@ -344,3 +344,14 @@ Estimated on the target hardware with the throughput ratios in `PerfReport.md`: 
 - **Data-driven audio mix** (loudness-measured targets) and pooled one-shots.
 - **The procedural pipeline itself** (generator scripts, reproducible assets, no license exposure), and the station's written voice: the notices, Marta's rates, the memorial and the log page. The writing is good.
 - **Performance hygiene:** no per-frame allocations or lookups in project code.
+
+---
+
+## After the pass: owner feedback (2026-10-09)
+
+Two requests after the report was delivered, handled on the same branch (FixLog 69–75, DecisionLog D-65–D-72):
+
+| ID | Severity | Issue | Status |
+|---|---|---|---|
+| NV-001 | MAJOR | **The ocean was too hard to navigate.** Six causes: the course row was out of sight while driving (N-1); there was no depth guidance for ruins 101–631 m down (N-2); the course turned home *over* a deep ruin (N-3); the steering cue was a small triangle (N-4); there was nothing to follow in the murk (N-5); and there was no warning before terrain (N-6). Research and design: `NavigationResearch.md`. | FIXED: FixLog 70–75 (course up top, steering arc and turn marks, target depth, echo sounder and proximity ticks, the ruin's transponder and the station's bell on the hydrophone, route lights, home only at the ruin). `nav` bot and PlayMode test |
+| AN-010 | MINOR | **The first-person arms showed all the time**; the owner wants them only while the player does something with their hands (a door, a lever, a pick-up). | FIXED: FixLog 69. Hidden by default; shown for interacts, pick-ups and the ledge climb, while holding scrap and with the hands on the helm levers (D-65). `doors` and `nav` bots |

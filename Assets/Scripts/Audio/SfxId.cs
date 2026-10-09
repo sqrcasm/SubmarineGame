@@ -53,6 +53,11 @@ namespace SubGame
         EngineStop = 77,
         Spark = 78,
 
+        // navigation (the hydrophone and the proximity sounder)
+        TransponderPing = 79,
+        HomingBell = 80,
+        EchoTick = 81,
+
         // ambience
         DistantMoan = 90,
         DistantKnock = 91,

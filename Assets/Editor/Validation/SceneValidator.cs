@@ -119,6 +119,11 @@ namespace SubGame.EditorTools.Validation
         }
 
         /// <summary>Objects that are not static set dressing: FX, water, UI, terrain, the camera rig, particle systems.</summary>
+        /// <summary>Open-water markers built from kit parts (the route lights' masts): they stand along a line across the
+        /// seabed, not on the station's 0.5 m grid, and have no collider by design (DecisionLog D-69). The floating checks
+        /// still apply: they must stand in the silt.</summary>
+        private static bool IsOpenWaterMarker(Transform t) => t.GetComponentInParent<RouteLights>(true) != null;
+
         private static bool IsIgnoredRenderer(Renderer r)
         {
             if (r is ParticleSystemRenderer || r is LineRenderer || r is TrailRenderer || r is SkinnedMeshRenderer) return true;
@@ -685,7 +690,7 @@ namespace SubGame.EditorTools.Validation
             // Large visible props without any collider (walk-through risk).
             foreach (MeshRenderer r in All<MeshRenderer>())
             {
-                if (IsIgnoredRenderer(r)) continue;
+                if (IsIgnoredRenderer(r) || IsOpenWaterMarker(r.transform)) continue;
                 Bounds b = r.bounds;
                 if (b.size.y < 0.6f || b.size.x * b.size.z < 0.15f) continue;
                 Transform root = AssemblyRoot(r.transform);
@@ -768,7 +773,7 @@ namespace SubGame.EditorTools.Validation
                 if (max > 50f || min < 0.02f) Add("Scale", "MINOR", t.gameObject, $"extreme scale {Fmt(s)}");
             }
 
-            foreach (Transform t in All<Transform>().Where(x => x.name.StartsWith("SM_Kit_", StringComparison.Ordinal)))
+            foreach (Transform t in All<Transform>().Where(x => x.name.StartsWith("SM_Kit_", StringComparison.Ordinal) && !IsOpenWaterMarker(x)))
             {
                 Vector3 p = t.position;
                 float ox = Mathf.Abs(p.x - Mathf.Round(p.x * 2f) / 2f), oz = Mathf.Abs(p.z - Mathf.Round(p.z * 2f) / 2f);

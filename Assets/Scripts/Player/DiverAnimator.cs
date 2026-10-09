@@ -22,8 +22,9 @@ namespace SubGame
     /// velocity keeps the boots planted; MotionSpeed only stretches playback beyond the blend ring. The visual body lags
     /// the camera yaw while standing and catches up with a stepping turn clip (body yaw lives on the Model child; the
     /// capsule still turns with the camera). Footsteps and the camera bob come from the clips' FootL/FootR stance curves.
-    /// For the owner the body renders shadow-only and the first-person arms mesh is shown. One-shot actions replicate
-    /// through a small RPC; DiverIK (on the Model) does the feet, look-at and hand IK.
+    /// For the owner the body renders shadow-only and the first-person arms mesh shows only while the hands are busy
+    /// (see UpdateArms). One-shot actions replicate through a small RPC; DiverIK (on the Model) does the feet, look-at
+    /// and hand IK.
     /// </summary>
     public class DiverAnimator : NetworkBehaviour
     {
@@ -52,6 +53,7 @@ namespace SubGame
         private static readonly int IdleGaugeId = Animator.StringToHash("IdleGauge");
         private static readonly int BreathPhaseId = Animator.StringToHash("BreathPhase");
         private static readonly int EmptyStateId = Animator.StringToHash("Empty");
+        private static readonly int CarryStateId = Animator.StringToHash("Carry");
         private static readonly int TurnLeftStateId = Animator.StringToHash("TurnLeft");
         private static readonly int TurnRightStateId = Animator.StringToHash("TurnRight");
 
@@ -72,6 +74,14 @@ namespace SubGame
         [SerializeField] private float turnThreshold = 65f;
         [SerializeField] private float catchUpHalfLife = 0.12f;
 
+        [Header("First-person arms")]
+        [Tooltip("Show the owner's arms while they hold scrap in both hands.")]
+        [SerializeField] private bool armsWhileCarrying = true;
+        [Tooltip("Show the owner's arms while their hands grip the helm levers.")]
+        [SerializeField] private bool armsAtHelm = true;
+        [Tooltip("Seconds the arms stay after a hands action ends, so back-to-back actions do not flicker.")]
+        [SerializeField] private float armsLinger = 0.12f;
+
         private float airborneTime;
         private bool wasDead;
         private float bodyYaw;                 // offset of the Model from the capsule's yaw (degrees)
@@ -87,6 +97,9 @@ namespace SubGame
         private float stepPeriod = 0.6f;
         private int lastFoot;
         private bool ownerView;
+        private float handsHold;               // a hands action was triggered: show the arms before the state switches
+        private float armsLeft;
+        private bool handsOnHelm;
 
         /// <summary>Phase within the current step (0 at heel strike, 1 at the next) and the foot that struck last
         /// (-1 left, +1 right). Valid while walking; the camera bob follows it.</summary>
@@ -120,7 +133,8 @@ namespace SubGame
             SetOwnerView(false);
         }
 
-        /// <summary>The owner sees only the first-person arms; the full body still casts its shadow.</summary>
+        /// <summary>The owner sees only the first-person arms (and those only while the hands are busy); the full body
+        /// still casts its shadow.</summary>
         private void SetOwnerView(bool owner)
         {
             ownerView = owner;
@@ -136,7 +150,7 @@ namespace SubGame
 
             if (armsRenderer != null)
             {
-                armsRenderer.enabled = owner;
+                armsRenderer.enabled = owner && armsLeft > 0f;
                 armsRenderer.shadowCastingMode = ShadowCastingMode.Off;
             }
         }
@@ -156,6 +170,9 @@ namespace SubGame
 
         /// <summary>True while the body renders shadow-only (the owner's first-person view).</summary>
         public bool OwnerView => ownerView;
+
+        /// <summary>True while the owner's first-person arms are drawn (review tooling and tests).</summary>
+        public bool ArmsVisible => armsRenderer != null && armsRenderer.enabled;
 
         /// <summary>Review tooling (PlaytestBot "diver"): the next idle variation starts after this many seconds still.</summary>
         public void DebugIdleSoon(float seconds)
@@ -184,6 +201,7 @@ namespace SubGame
         /// <summary>Piloting: hands go to the ballast (left) and throttle (right) lever knobs. Called on every peer.</summary>
         public void OnSeatChanged(PilotSeat seat)
         {
+            handsOnHelm = false;
             if (ik == null) return;
             if (seat == null || seat.Vessel == null)
             {
@@ -199,6 +217,7 @@ namespace SubGame
             }
 
             ik.SetHelm(ballast != null ? ballast.transform : null, KnobLocal(ballast), throttle != null ? throttle.transform : null, KnobLocal(throttle));
+            handsOnHelm = ballast != null && throttle != null;
         }
 
         /// <summary>The top of a lever's mesh in its own space: where a hand closes on it.</summary>
@@ -222,10 +241,22 @@ namespace SubGame
                     if (controller != null && controller.IsSwimming) break;
                     animator.SetTrigger(JumpId);
                     break;
-                case DiverAction.Climb: animator.SetTrigger(ClimbId); break;
-                case DiverAction.Interact: Action(InteractId); break;
-                case DiverAction.InteractHeavy: Action(InteractHeavyId); break;
-                case DiverAction.PickUp: Action(PickUpId); break;
+                case DiverAction.Climb:
+                    animator.SetTrigger(ClimbId);
+                    handsHold = 0.3f;
+                    break;
+                case DiverAction.Interact:
+                    Action(InteractId);
+                    handsHold = 0.3f;
+                    break;
+                case DiverAction.InteractHeavy:
+                    Action(InteractHeavyId);
+                    handsHold = 0.3f;
+                    break;
+                case DiverAction.PickUp:
+                    Action(PickUpId);
+                    handsHold = 0.3f;
+                    break;
                 case DiverAction.Flinch: Action(FlinchId); break;
                 case DiverAction.IdleLook: Action(IdleLookId); break;
                 case DiverAction.IdleGauge: Action(IdleGaugeId); break;
@@ -262,7 +293,8 @@ namespace SubGame
             wasDead = dead;
             // Carried scrap shows in the hands (CarryVisual, AN-007): the upper body takes the Carry pose.
             if (carry == null) carry = GetComponent<CarryVisual>();
-            animator.SetBool(CarryingId, carry != null && carry.Carrying && !seated && !swimming && !dead);
+            bool carrying = carry != null && carry.Carrying && !seated && !swimming && !dead;
+            animator.SetBool(CarryingId, carrying);
 
             UpdateBodyYaw(v, seated || swimming || dead, dt);
 
@@ -279,6 +311,7 @@ namespace SubGame
             animator.SetFloat(SwimSpeedId, speed, 0.25f, dt);
 
             UpdateActionLayer(dt);
+            UpdateArms(carrying, seated && !dead, dt);
             UpdateGait(grounded && !swimming && !seated && !dead, speed);
             UpdateBreath(owner, speed, dead, dt);
             UpdateIdleVariation(owner, grounded && !swimming && !seated && !dead, speed, dt);
@@ -437,6 +470,37 @@ namespace SubGame
             actionWeight = Mathf.MoveTowards(actionWeight, busy ? 1f : 0f, dt / 0.15f);
             animator.SetLayerWeight(1, actionWeight);
         }
+
+        /// <summary>First-person arms (playtest feedback 2026-10): the owner sees their own arms only while the hands
+        /// do something: an interact or pick-up clip (a door, a terminal, a lever, scrap), the ledge climb, holding
+        /// scrap, and gripping the helm levers. Walking, swimming, flinching and the idle variations keep them out of
+        /// view. The arms appear with the clip's first frames, while the hand is still low, and stay until the clip has
+        /// handed back (its exit transition) plus a short linger.</summary>
+        private void UpdateArms(bool carrying, bool seated, float dt)
+        {
+            if (armsRenderer == null) return;
+            handsHold = Mathf.Max(0f, handsHold - dt);
+            bool busy = handsHold > 0f || HandsClip() || (armsWhileCarrying && carrying) || (armsAtHelm && seated && handsOnHelm);
+            armsLeft = busy ? armsLinger : Mathf.Max(0f, armsLeft - dt);
+            bool show = ownerView && (busy || armsLeft > 0f);
+            if (armsRenderer.enabled != show) armsRenderer.enabled = show;
+        }
+
+        /// <summary>An interact / pick-up (or, when shown, carry) state on the action layer, or the climb on the base
+        /// layer, is playing or being blended into.</summary>
+        private bool HandsClip()
+        {
+            if (animator.layerCount >= 2)
+            {
+                if (IsHandsState(animator.GetCurrentAnimatorStateInfo(1).shortNameHash)) return true;
+                if (animator.IsInTransition(1) && IsHandsState(animator.GetNextAnimatorStateInfo(1).shortNameHash)) return true;
+            }
+
+            if (animator.GetCurrentAnimatorStateInfo(0).shortNameHash == ClimbId) return true;
+            return animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).shortNameHash == ClimbId;
+        }
+
+        private bool IsHandsState(int hash) => hash == InteractId || hash == InteractHeavyId || hash == PickUpId || (armsWhileCarrying && hash == CarryStateId);
 
         /// <summary>Footsteps and the gait phase from the stance curves (heel strike = the curve crossing 0.6).</summary>
         private void UpdateGait(bool walking, float speed)

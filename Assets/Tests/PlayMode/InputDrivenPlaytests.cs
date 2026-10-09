@@ -80,6 +80,9 @@ namespace SubGame.Tests
         [UnityTest, Timeout(300000)]
         public IEnumerator Gamepad_LookWalkPickUpDropPause_ThroughVirtualPad() => Run("pad", 180f);
 
+        [UnityTest, Timeout(400000)]
+        public IEnumerator Navigation_CourseSteeringHydrophoneRouteLights_ThroughRealInput() => Run("nav", 240f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

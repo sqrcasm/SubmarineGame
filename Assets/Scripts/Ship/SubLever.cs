@@ -60,6 +60,8 @@ namespace SubGame
                 case Kind.Clamps:
                     if (vessel.CanUndock(out string reason))
                     {
+                        // The hands do the work (first-person arms show for it): a heavy pull on the clamp lever.
+                        if (diver.Animation != null) diver.Animation.PlayAction(DiverAction.InteractHeavy);
                         vessel.RequestUndock();
                         AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
                     }
@@ -71,6 +73,7 @@ namespace SubGame
 
                     break;
                 case Kind.Lights:
+                    if (diver.Animation != null) diver.Animation.PlayAction(DiverAction.Interact);
                     vessel.RequestToggleLights();
                     AudioDirector.PlayOneShot(SfxId.SwitchClick, transform.position, 1f, transform);
                     break;

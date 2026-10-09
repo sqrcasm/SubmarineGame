@@ -23,6 +23,9 @@ namespace SubGame
 
         public MapDefinition Map => map;
 
+        /// <summary>The boat has reached the ruin inside this distance (3D, metres).</summary>
+        public float ArrivalRadius => arrivalRadius;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => Markers.Clear();
 

@@ -133,6 +133,10 @@ Defined in [`WaterTechDecision.md`](Playtest/WaterTechDecision.md). In short:
   carry. Outline stations with marker lamps along roof edges and deck lines, emission about 28. Light portholes from
   outside with glow discs that face the sea only.
 - **Homing strobe:** a white double flash every 2.5 s (`StationBeacon`), on a fixed rhythm the crew learns.
+- **Route lights** (`RouteLights`, `NavigationResearch.md`): the old salvage line, one lamp every 40 m on an 8 m
+  mast, old-chemical green (0.62, 1, 0.32) at emission 48 peak and 22 % between flashes. They are yellower than the
+  cyan bioluminescence. A flash runs down the line toward home every 6 s. Emission only: they mark the way and light
+  nothing. Some are dead and some flicker; the trench line gives out.
 - **Beams:** floodlights and lamps get scattering shafts dimmed by the water between beam and eye (`SG_LightShaft`).
 - **Lamp code** (annunciators, checklist, cradle guide): amber triangle = caution (1 Hz blink when it wants action),
   green dot = OK, red square = danger (3 Hz). Filament response: warm in about 100 ms, cool in about 300 ms.
@@ -148,6 +152,9 @@ plates for pause and settings.
 Physical and diegetic: every sound has a source in the world. Recorded CC0 layers over the synthesized base for
 impacts and footsteps; reverb per space (hangar long and metallic, sub short and boxy, open water low-passed and
 wide); the helmet adds breathing and gear. Silence is used on purpose; beds duck when tension rises.
+The boat's navigation cues are instruments too (`SubNavigation`). The ruin's transponder is thin, high and wavering:
+dread. The station's homing bell is warm bronze: home. The proximity tick is dry and quickens like a Geiger counter.
+Each plays from where it comes from.
 
 ## 10. Pipeline conventions
 

@@ -9,10 +9,12 @@ namespace SubGame
     /// The dashboard as the HUD (playtest pass C, UI-002 and UI-006). The dash CRT shows, in the Company's text mode:
     /// the launch check while the boat sits in the cradle (fuel against the round trip, hull, the plotted course, the
     /// release hold and the helm's controls in the current device's glyphs); the sonar scope under way, with heading,
-    /// range, real returns from the sweep and the course bug; the helm card when the sonar is switched off; and the
-    /// emergency page when the tank runs dry at sea. Helm warnings print on its bottom rows. Beside it four annunciator
-    /// lamps (CLAMPED, CLEAR, HULL, FUEL) warm and cool like filament lamps, blink at caution (1 Hz) or danger (3 Hz) rates
-    /// and self-test when someone takes the helm. Nothing here is screen-space; the Assist HUD mirrors the critical values.
+    /// range, real returns from the sweep, the course bug and the steering arc; the helm card when the sonar is switched
+    /// off; and the emergency page when the tank runs dry at sea. Under way the course rides on the top rows (the bottom
+    /// ones sit below a pilot's view out of the window), with the target's depth and the echo sounder lower down
+    /// (SubNavigation works them out). Helm warnings print on its bottom rows. Beside it four annunciator lamps (CLAMPED,
+    /// CLEAR, HULL, FUEL) warm and cool like filament lamps, blink at caution (1 Hz) or danger (3 Hz) rates and self-test
+    /// when someone takes the helm. Nothing here is screen-space; the Assist HUD mirrors the critical values.
     /// </summary>
     public sealed class HelmDisplay : MonoBehaviour
     {
@@ -48,6 +50,7 @@ namespace SubGame
         private SubmarineVessel vessel;
         private InteriorCulling culling;
         private SubInstruments instruments;
+        private SubNavigation nav;
         private PilotSeat seat;
         private SonarScope scope;
         private readonly CrtPage page = new CrtPage();
@@ -116,6 +119,9 @@ namespace SubGame
             vessel = GetComponentInParent<SubmarineVessel>();
             culling = GetComponentInParent<InteriorCulling>();
             instruments = GetComponent<SubInstruments>();
+            // Sub prefabs built before the navigation aids lack it.
+            nav = GetComponent<SubNavigation>();
+            if (nav == null) nav = gameObject.AddComponent<SubNavigation>();
             if (vessel != null) seat = vessel.GetComponentInChildren<PilotSeat>(true);
             block = new MaterialPropertyBlock();
             for (int i = 0; i < returnRange.Length; i++) returnRange[i] = -1f;
@@ -240,47 +246,17 @@ namespace SubGame
         {
             float range = Mathf.Max(10f, vessel.Stats.sonarRange);
             page.Add(Pad(" HDG " + D3(Heading()), L(range) + " M "));
-            for (int i = 0; i < 6; i++) page.Blank();
-            string cradle = CradleRow();
-            page.Add(vessel.InRecoveryWindow ? " CRADLE: HOLD STILL" : cradle ?? string.Empty, vessel.InRecoveryWindow ? CrtStyle.Warn : CrtStyle.Normal);
-            page.Add(CourseRow(Homeward ? " HOME " : " CRS "));
+            // The course rides up top: the bottom rows sit below the pilot's view out of the window (2026-10 playtest).
+            page.Add(CourseRow(nav.Homeward ? " HOME " : " CRS "));
+            for (int i = 0; i < 5; i++) page.Blank();
+            if (vessel.InRecoveryWindow) page.Add(" CRADLE: HOLD STILL", CrtStyle.Warn);
+            else page.Add(CradleRow() ?? DepthRow() ?? string.Empty);
+            page.Add(EchoRow(), nav.Proximity > 0f ? CrtStyle.Warn : CrtStyle.Normal);
         }
 
-        // ------------------------------------------------------------------ the way home (PT-015)
+        // ------------------------------------------------------------------ the way there and home (PT-015)
 
-        private const float ArrivedRadius = 80f;
         private const float CradleGuideRadius = 60f;
-        private bool visitedRuin;
-
-        /// <summary>After the ruin has been reached on this dive, the course bug and the course row point home.</summary>
-        private bool Homeward
-        {
-            get
-            {
-                if (vessel.IsDocked) visitedRuin = false;
-                RuinMarker marker = RuinMarker.ForSelectedMap();
-                if (!visitedRuin && marker != null && !vessel.IsDocked)
-                {
-                    Vector3 d = marker.transform.position - vessel.transform.position;
-                    d.y = 0f;
-                    if (d.sqrMagnitude < ArrivedRadius * ArrivedRadius) visitedRuin = true;
-                }
-
-                return visitedRuin;
-            }
-        }
-
-        private Vector3? CourseTarget()
-        {
-            if (Homeward)
-            {
-                DockingPort port = DockingPort.FindNearest(vessel.transform.position, float.MaxValue);
-                return port != null ? port.DockedPosition : (Vector3?)null;
-            }
-
-            RuinMarker marker = RuinMarker.ForSelectedMap();
-            return marker != null ? marker.transform.position : (Vector3?)null;
-        }
 
         /// <summary>Close to the cradle on the way back: bearing, distance and how far to rise or dive into the capture
         /// window (3-14 m under the cradle), e.g. " CRADLE 012 018M RISE 04M".</summary>
@@ -301,12 +277,36 @@ namespace SubGame
 
         private static string L2(float value) => Mathf.Clamp(Mathf.CeilToInt(value), 0, 99).ToString("00");
 
+        /// <summary>The target's depth against the boat's, e.g. " TGT DEPTH 060      DIVE 036 M".</summary>
+        private string DepthRow()
+        {
+            if (!nav.HasCourse) return null;
+            float go = nav.DepthToGo;
+            string vertical = Mathf.Abs(go) <= 8f ? "DEPTH OK " : (go > 0f ? "DIVE " : "RISE ") + L(Mathf.Abs(go)) + " M ";
+            return Pad((nav.Homeward ? " HOME DEPTH " : " TGT DEPTH ") + L(nav.TargetDepth), vertical);
+        }
+
+        /// <summary>The echo sounder: water under the keel, and ahead when something solid is in reach, e.g.
+        /// " BOTTOM 012 M   AHEAD 018 M".</summary>
+        private string EchoRow()
+        {
+            string bottom = BottomText();
+            return nav.AheadClearance < 40f ? Pad(bottom, "AHEAD " + L(nav.AheadClearance) + " M ") : bottom;
+        }
+
+        private string BottomText() => float.IsInfinity(nav.BottomClearance) ? " BOTTOM --- M" : " BOTTOM " + L(nav.BottomClearance) + " M";
+
+        /// <summary>Which way to put the rudder for the course: "&lt;&lt;" or "&gt;&gt;", "OK" within 5 degrees.</summary>
+        private string Steer() => Mathf.Abs(nav.CourseOffBow) <= 5f ? "OK" : nav.CourseOffBow < 0f ? "<<" : ">>";
+
         private void CardPage()
         {
             page.Add(Pad(" HELM", "SONAR OFF "), CrtStyle.Inverse);
             page.Add(FuelHullRow());
-            page.Add(CourseRow(" HDG " + D3(Heading()) + "  CRS "));
-            page.Add(" " + DeviceGlyphs.For(Action(ref sonar, "Submarine/Sonar")) + "  SONAR ON");
+            string head = " HDG " + D3(Heading()) + (nav.Homeward ? " HOME " : " CRS ");
+            page.Add(nav.HasCourse ? Pad(head + D3(nav.CourseBearing) + " " + Steer(), Range(nav.CourseRange)) : head + "---");
+            page.Add(DepthRow() ?? string.Empty);
+            page.Add(Pad(" " + DeviceGlyphs.For(Action(ref sonar, "Submarine/Sonar")) + "  SONAR ON", BottomText().TrimStart() + " "));
             ControlRows(5);
         }
 
@@ -330,14 +330,9 @@ namespace SubGame
             return Pad(" FUEL " + L(vessel.Fuel) + "/" + L(cap) + " L", "HULL " + Mathf.RoundToInt(vessel.Hull01 * 100f).ToString("000") + "% ");
         }
 
-        private string CourseRow(string head)
-        {
-            Vector3? target = CourseTarget();
-            if (!target.HasValue) return head + "---";
-            Vector3 d = target.Value - vessel.transform.position;
-            d.y = 0f;
-            return Pad(head + D3(Bearing(d)), Mathf.RoundToInt(d.magnitude).ToString("0000") + " M ");
-        }
+        private string CourseRow(string head) => nav.HasCourse ? Pad(head + D3(nav.CourseBearing), Range(nav.CourseRange)) : head + "---";
+
+        private static string Range(float metres) => Mathf.Clamp(Mathf.RoundToInt(metres), 0, 9999).ToString("0000") + " M ";
 
         /// <summary>The helm's controls in the current device's glyphs, flowed two or three to a row from the given row.</summary>
         private void ControlRows(int firstRow)
@@ -420,14 +415,11 @@ namespace SubGame
             scope.Sweep = sweep;
             scope.Transmitting = true;
             scope.Ping = instruments != null ? Mathf.Clamp01(1f - instruments.SincePing / 0.4f) : 0f;
-            Vector3? target = CourseTarget();
-            if (target.HasValue)
+            if (nav.HasCourse)
             {
-                Vector3 d = target.Value - vessel.transform.position;
-                d.y = 0f;
-                float bearing = Bearing(d);
+                float bearing = nav.CourseBearing;
                 scope.CourseBearing = bearing;
-                scope.CourseRange01 = d.magnitude / range;
+                scope.CourseRange01 = nav.CourseRange / range;
                 // The ruin answers when the sweep crosses it, then fades like any return.
                 float since = Mathf.Repeat(sweep - Mathf.Repeat(bearing - heading, 360f), 360f) / 360f * interval;
                 float fade = Mathf.Clamp01(1f - since / persistence);

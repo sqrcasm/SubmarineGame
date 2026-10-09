@@ -44,6 +44,24 @@ namespace SubGame.EditorTools
             AssetDatabase.SaveAssets();
         }
 
+        /// <summary>Adds the navigation aids (SubNavigation) to the built sub prefab without a rebuild.</summary>
+        [MenuItem("SubGame/Build/Upgrade Sub Navigation")]
+        public static string UpgradeSubNavigation()
+        {
+            GameObject contents = PrefabUtility.LoadPrefabContents(SubPath);
+            try
+            {
+                if (contents.GetComponent<SubNavigation>() != null) return "SubNavigation already on " + SubPath;
+                contents.AddComponent<SubNavigation>();
+                PrefabUtility.SaveAsPrefabAsset(contents, SubPath);
+                return "added SubNavigation to " + SubPath;
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(contents);
+            }
+        }
+
         // ------------------------------------------------------------------ player
 
         private static GameObject BuildPlayer()
@@ -283,6 +301,7 @@ namespace SubGame.EditorTools
             var lights = inst.AddComponent<SubLights>();
             var audio = inst.AddComponent<SubAudio>();
             var instruments = inst.AddComponent<SubInstruments>();
+            inst.AddComponent<SubNavigation>();
             var surfaces = inst.AddComponent<SubControlSurfaces>();
             surfaces.Configure(BuildUtil.Require(root, "Propeller"), BuildUtil.Require(root, "BowPlanes"), BuildUtil.Require(root, "Rudder"));
 
