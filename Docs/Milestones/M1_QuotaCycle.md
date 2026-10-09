@@ -200,6 +200,16 @@ ask by RPC.
 | Pass 1, after the fixes | PlayMode | **11/11 pass** | `run_172055_872`, 467 s |
 | Pass 1, after the fixes | Bot scenarios outside the PlayMode suite | station, edge, ui, diver, views, hero: **0 failed, 0 errors** each | Owner's save restored afterwards, SHA-1 `f91e597b…` |
 
+| Pass 2 | EditMode | 56 pass, 2 skipped (explicit) | `run_174339_158`: my own pass 2 items in; the suite back to 9.2 s from 37 s |
+| Pass 2 | EditMode, the crew sweep by name | 1/1 | `run_174401_974`, 13.6 s: explicit tests still run when named |
+| Pass 2 | PlayMode, mid-pass | 11/11 | `run_174738_455`, while the independent review ran |
+| Pass 2 | Bots outside the PlayMode suite, mid-pass | 0 failed, 0 errors each | station, edge, ui, diver, views, hero |
+| Pass 2, after the review's fixes | Compile | 0 errors | — |
+| Pass 2, after the review's fixes | EditMode | **61/61 pass, plus 2 explicit** | `run_180813_338`, 8.9 s |
+| Pass 2, after the review's fixes | `quota` bot | 0 failed (48 checks) | Adds the double tap, the stale sale, the stale upgrade and NEW EXPEDITION's cleanup |
+| Pass 2, after the review's fixes | PlayMode | **11/11 pass** | `run_181100_121`, 467 s |
+| Pass 2, after the review's fixes | Bots outside the PlayMode suite | station, edge, ui, diver, views, hero: **0 failed, 0 errors** each | The owner's save restored, SHA-1 `f91e597b…` |
+
 Bot checks added in the first version, and what they showed:
 
 - **`quota`** (34 checks, all pass).
@@ -257,3 +267,36 @@ Bot checks added in the first version, and what they showed:
 
 **Re-verification:** compile 0 errors; EditMode 57/57; PlayMode 11/11; all 12 bot scenarios 0 failed, 0 errors (table
 in §6).
+
+### Pass 2
+
+[Critique](M1_Pass_2_Critique.md). This time I added a second pair of eyes: a separate reviewer given only the brief
+and the diff, with instructions to find failing scenarios. It found **one MAJOR** I had missed and six MINOR. My own
+re-read found the scrub race, the slow suite and the screenshot side effect; the reviewer found the scrub race
+independently.
+
+**What changed:**
+
+| ID | Severity | Before | After |
+|---|---|---|---|
+| R2-1 † | **MAJOR** | A double-click on a short audit fires the crew (about 150 ms) | The confirming press must come 0.5–4 s after the arming one; any option repeated within 0.3 s is ignored |
+| P2-1 | MINOR | Two crew members scrubbing at once lose two dives | Requests carry the count they saw; stale ones are refused |
+| R2-2 † | MINOR | The difficulty is free between an audit and the launch, while money moves | Fixed by the cycle's first sale, purchase, repair, launch or scrub |
+| R2-3 † | MINOR | NEW EXPEDITION keeps hands and loose scrap | Shares the firing start-over |
+| R2-4 † | MINOR | Quitting at sea is a free tow and dodges a breach's flood | Charged and flooded on load; the breach rule is in Core, as data |
+| R2-5 † | MINOR | A Company-rate sale can land at 65% after the audit closes | Refused when the rate changed; a met audit with pieces unsold takes two presses |
+| R2-6 †, R2-7 † | MINOR | No reach check on the difficulty; a double upgrade buy | Reach check; requests carry the level seen |
+| P2-2 | MINOR | The contract unreadable at 3 m | Double-size idle screens on the board and the exchange |
+| P2-3, P2-4 | MINOR | EditMode 37 s; screenshots written on every test run | 8.9 s (explicit sweeps); screenshots opt-in |
+| P2-5, P2-6, P2-7, R2-10 † | POLISH | No audit-day cue; `DIVES LEFT` during a dive; plain termination notice; silent difficulty reset | `AUDIT DUE` slip and bell; `DIVE 1/3 AT SEA`; RUST notice; the difficulty on the slip |
+| R2-8 †, R2-9 †, P2-8 | POLISH | Stale comments, an unused parameter, an inferred row | Cleaned |
+
+**Re-verification:**
+- Compile 0 errors.
+- EditMode 61/61, plus 2 explicit sweeps (8.9 s).
+- PlayMode 11/11.
+- All 12 bot scenarios 0 failed, 0 errors (`quota` 48 checks).
+- Balance unchanged.
+
+**Open after pass 2:** no BLOCKER or MAJOR defect. The one MAJOR *finding* still open, B-3 (small crews and fuel),
+needs the owner's call (see §8).
