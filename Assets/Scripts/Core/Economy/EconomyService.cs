@@ -192,10 +192,14 @@ namespace SubGame.Core
 
         // ---------- Expedition setup ----------
 
+        /// <summary>The difficulty is part of the contract (Pass 1, C-2): it can change only until the cycle's first launch
+        /// fixes the quota, and again once the audit opens the next cycle. (CR-17 had it change between any two dives,
+        /// which let a crew sign a quota on one difficulty and sell under another's prices.)</summary>
         public TransactionResult SetDifficulty(DifficultyDefinition difficulty)
         {
             if (difficulty == null) return TransactionResult.Fail(TransactionStatus.Invalid, "Unknown difficulty.");
-            if (state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.Locked, "Difficulty is locked once the expedition has launched.");
+            if (state.expeditionStarted || state.quotaFixed)
+                return TransactionResult.Fail(TransactionStatus.Locked, "The difficulty is set for this contract until the audit.");
             state.difficultyId = difficulty.Id;
             ResizeQuota();
             return new TransactionResult(TransactionStatus.Ok, 0, 0f, $"Difficulty set to {difficulty.DisplayName}.");
@@ -264,10 +268,43 @@ namespace SubGame.Core
         {
             if (!state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.NothingToDo, "No dive under way.");
             state.expeditionStarted = false;
-            state.divesLeft = Mathf.Max(0, state.divesLeft - 1);
-            if (state.divesLeft == 0) state.auditDay = true;
+            UseDive();
             return new TransactionResult(TransactionStatus.Ok, 0, 1f,
                 state.auditDay ? "Last dive in. Audit day." : $"Dive logged. {state.divesLeft} before the audit.");
+        }
+
+        /// <summary>True when the crew can't launch for want of fuel: docked, no dive under way, a dry tank.</summary>
+        public bool CanScrubDive => !state.auditDay && !state.expeditionStarted && state.subFuel <= FuelModel.DryTank;
+
+        /// <summary>
+        /// Writes off the next dive (Pass 1, C-1). A crew in the cradle with a dry tank and no money for fuel can't launch,
+        /// so without this its cycle would never reach the audit. The Company counts the dive as made, with nothing to show
+        /// for it; the last one opens audit day like any other.
+        /// </summary>
+        public TransactionResult ScrubDive()
+        {
+            if (state.auditDay) return TransactionResult.Fail(TransactionStatus.Locked, "Audit day: close the audit at the expedition board.");
+            if (state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.Locked, "A dive is under way.");
+            if (state.subFuel > FuelModel.DryTank) return TransactionResult.Fail(TransactionStatus.Invalid, "The tank isn't dry: the dive can launch.");
+            UseDive();
+            return new TransactionResult(TransactionStatus.Ok, 0, 1f,
+                state.auditDay ? "Last dive scrubbed. Audit day." : $"Dive scrubbed. {state.divesLeft} before the audit.");
+        }
+
+        private void UseDive()
+        {
+            state.quotaFixed = true;
+            state.divesLeft = Mathf.Max(0, state.divesLeft - 1);
+            if (state.divesLeft == 0) state.auditDay = true;
+        }
+
+        /// <summary>The station's tow (CR-05, D-13): a share of the funds, at least the minimum, never more than the crew
+        /// has. Returns the fee.</summary>
+        public int ChargeTow()
+        {
+            int fee = Mathf.Min(state.money, Mathf.Max(config.TowFeeMinimum, Mathf.FloorToInt(state.money * config.TowFeeFraction)));
+            state.money -= fee;
+            return fee;
         }
 
         /// <summary>

@@ -18,6 +18,10 @@ namespace SubGame.Core
         [Header("Prices")]
         [SerializeField] private float fuelPricePerLiter = 2f;
         [SerializeField] private float repairPricePerHullPoint = 4f;
+        [Tooltip("The emergency tow takes this share of the funds...")]
+        [SerializeField, Range(0f, 1f)] private float towFeeFraction = 0.25f;
+        [Tooltip("...but at least this much (never more than the crew has).")]
+        [SerializeField, Min(0)] private int towFeeMinimum = 60;
         [SerializeField] private string currencySymbol = "$";
 
         [Header("Player")]
@@ -55,6 +59,8 @@ namespace SubGame.Core
         public float StartingHullFraction => startingHullFraction;
         public float FuelPricePerLiter => fuelPricePerLiter;
         public float RepairPricePerHullPoint => repairPricePerHullPoint;
+        public float TowFeeFraction => towFeeFraction;
+        public int TowFeeMinimum => towFeeMinimum;
         public string CurrencySymbol => currencySymbol;
         public int CarrySlots => carrySlots;
         public int FirstQuota => firstQuota;
@@ -114,6 +120,12 @@ namespace SubGame.Core
             difficulties = allDifficulties;
             defaultDifficulty = difficulty;
             defaultMap = map;
+        }
+
+        public void EditorSetupTow(float feeFraction, int feeMinimum)
+        {
+            towFeeFraction = feeFraction;
+            towFeeMinimum = feeMinimum;
         }
 
         public void EditorSetupContract(int quota, float growth, int step, int dives, float[] crewMultipliers, float broker,

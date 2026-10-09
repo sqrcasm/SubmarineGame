@@ -127,15 +127,73 @@ namespace SubGame.Tests
         }
 
         [Test]
-        public void DifficultyChange_ResizesTheQuota_OnlyBeforeTheFirstLaunch()
+        public void Difficulty_ResizesTheQuota_ThenIsSetForTheContract()
         {
             Assert.IsTrue(economy.SetDifficulty(data.Hard).Success);
             Assert.AreEqual(750, state.quotaTarget, "solo on Hard");
             Assert.IsTrue(economy.SetDifficulty(data.Normal).Success);
             Assert.AreEqual(600, state.quotaTarget);
             Dive();
-            Assert.IsTrue(economy.SetDifficulty(data.Hard).Success, "docked between dives the difficulty can change (CR-17)");
-            Assert.AreEqual(600, state.quotaTarget, "but the signed quota does not");
+            // Pass 1, C-2: CR-17 let it change between dives, so a crew could sign on one difficulty and sell under another.
+            TransactionResult change = economy.SetDifficulty(data.Hard);
+            Assert.AreEqual(TransactionStatus.Locked, change.Status, "docked between dives the contract's difficulty stays");
+            StringAssert.Contains("contract", change.Message);
+            Assert.AreEqual("normal", state.difficultyId);
+            Dive();
+            Dive();
+            Assert.AreEqual(TransactionStatus.Locked, economy.SetDifficulty(data.Hard).Status, "on audit day too");
+            economy.SellScrap(Scrap(1000));
+            Assert.IsTrue(economy.CloseAudit(1).Met);
+            Assert.IsTrue(economy.SetDifficulty(data.Hard).Success, "the next contract opens with the difficulty free again");
+            Assert.AreEqual(Contract.Quota(data.Config, 2, data.Hard, 1), state.quotaTarget, "and the new quota follows it");
+        }
+
+        [Test]
+        public void ScrubDive_UsesADive_OnlyWithADryTank()
+        {
+            // Pass 1, C-1: docked, dry and broke, a crew could never launch, so its cycle never reached the audit.
+            Assert.IsFalse(economy.CanScrubDive, "fuel in the tank: launch instead");
+            Assert.AreEqual(TransactionStatus.Invalid, economy.ScrubDive().Status);
+            state.subFuel = 0f;
+            state.money = 0;
+            Assert.IsTrue(economy.CanScrubDive);
+            TransactionResult scrub = economy.ScrubDive();
+            Assert.IsTrue(scrub.Success, scrub.Message);
+            Assert.AreEqual(2, state.divesLeft);
+            Assert.IsTrue(state.quotaFixed, "a scrubbed dive signs the contract like a launch");
+            Assert.AreEqual(0, state.money, "it costs nothing but the dive");
+            Assert.IsTrue(economy.ScrubDive().Success);
+            Assert.IsTrue(economy.ScrubDive().Success);
+            Assert.IsTrue(state.auditDay, "the last one opens audit day");
+            Assert.IsFalse(economy.CanScrubDive);
+            Assert.AreEqual(TransactionStatus.Locked, economy.ScrubDive().Status);
+            Assert.IsTrue(economy.CloseAudit(1).Fired, "and the audit ends the contract");
+        }
+
+        [Test]
+        public void ScrubDive_IsRefusedUnderWay()
+        {
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.subFuel = 0f;   // dry at sea: that's the tow beacon's job, not the board's
+            Assert.IsFalse(economy.CanScrubDive);
+            Assert.AreEqual(TransactionStatus.Locked, economy.ScrubDive().Status);
+            Assert.AreEqual(3, state.divesLeft);
+        }
+
+        [Test]
+        public void Tow_TakesAShareOfTheFunds_AtLeastTheMinimum_NeverMoreThanHeld()
+        {
+            state.money = 600;
+            Assert.AreEqual(150, economy.ChargeTow(), "a quarter of 600");
+            Assert.AreEqual(450, state.money);
+            state.money = 100;
+            Assert.AreEqual(60, economy.ChargeTow(), "the $60 minimum");
+            state.money = 40;
+            Assert.AreEqual(40, economy.ChargeTow(), "never more than the crew has");
+            Assert.AreEqual(0, state.money);
+            data.Config.EditorSetupTow(0.5f, 10);
+            state.money = 30;
+            Assert.AreEqual(15, economy.ChargeTow(), "the share and the minimum are data");
         }
 
         [Test]

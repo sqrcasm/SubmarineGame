@@ -68,9 +68,11 @@ namespace SubGame.Tests
                 new List<ItemDefinition> { Gear, Flare }, new List<ItemDefinition> { Flare },
                 new List<UpgradeDefinition> { Hull, Tanks, Engine }, new List<MapDefinition> { Trench, Locked },
                 new List<DifficultyDefinition> { Normal, Hard }, Normal, Trench);
-            // The contract as GameplayLoop §3 states it: Q1 1,000, ×1.5 to the nearest 50, three dives, solo ×0.6,
-            // two ×0.85, three or more ×1, Marta 65 %, the Company 100 %, overtime 20 %.
+            // The contract as the milestone 1 brief states it: Q1 1,000, x1.5 to the nearest 50, three dives, solo x0.6,
+            // two x0.85, three or more x1, Marta 65 %, the Company 100 %, overtime 20 %. (The tuned data in Assets/Data
+            // grows x1.8; BalanceSimulation checks that. These tests check the arithmetic, and x1.5 has a midpoint.)
             Config.EditorSetupContract(1000, 1.5f, 50, 3, new[] { 0.6f, 0.85f, 1f }, 0.65f, 1f, 0.2f);
+            Config.EditorSetupTow(0.25f, 60);
         }
 
         private T Make<T>() where T : ScriptableObject

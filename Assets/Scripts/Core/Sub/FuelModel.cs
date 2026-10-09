@@ -21,6 +21,9 @@ namespace SubGame.Core
     /// <summary>Fuel burn math shared by the submarine, the HUD's range estimate and the tests.</summary>
     public static class FuelModel
     {
+        /// <summary>At or below this the tank is dry: the engine is dead and the sub can't launch.</summary>
+        public const float DryTank = 0.001f;
+
         /// <summary>Liters per second for the given absolute throttle (0..1) and ballast pump use (0..1).</summary>
         public static float BurnRate(SubmarineStatsDefinition definition, in SubmarineStats stats, float throttle01, float ballast01)
         {

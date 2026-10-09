@@ -87,7 +87,7 @@ namespace SubGame
         public float MaxHull => Mathf.Max(1f, stats.maxHull);
         public float Fuel01 => fuel.Value / FuelCapacity;
         public float Hull01 => hull.Value / MaxHull;
-        public bool HasPower => fuel.Value > 0.001f;
+        public bool HasPower => fuel.Value > FuelModel.DryTank;
         public bool Emergency => Hull01 < emergencyHullFraction || !HasPower;
         public SubmarineStats Stats => stats;
         public SubmarineStatsDefinition Definition => definition;
