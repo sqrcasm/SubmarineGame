@@ -1,0 +1,204 @@
+# Milestone 1: The Quota Cycle
+
+Running log for milestone 1 of [`GameplayLoop.md`](../GameplayLoop.md) §14: quota, dives left, Marta's cut, the
+audit, overtime, firing and the board display. Written as the work happened, newest entries at the bottom of each
+section. Branch `feature/quota-cycle`, from `fix/playtest-pass@7b5fa4f`. Decisions are D-73 onward in
+[`DecisionLog.md`](../Playtest/DecisionLog.md); fixes from the improvement passes are FixLog rows 78 onward.
+
+**Scope** (from the owner's brief, 2026-10-09): quota state in `ExpeditionState` with a save migration; data-driven
+quota math (Q1 $1,000, ×1.5 rounded to $50, difficulty and crew-size multipliers); a dive is a launch that ends docked
+or towed, three per cycle; Marta pays 65% off audit day, the Company 100% on it, stacked on the difficulty's scrap
+multiplier, and every sale counts toward the quota at the price paid; the audit closes at the expedition board,
+launches are refused until it does, met pays 20% of the overshoot and opens the next cycle, missed fires the crew
+(termination notice, then a full reset). The display is diegetic only. **Out of scope:** air, ruins, monsters,
+conditions, the wanted list, the Crews board.
+
+## 1. Starting point
+
+- **Working tree.** `git status` showed `Docs/DevLog.md` modified (the proposal's DevLog entry) and
+  `Docs/GameplayLoop.md` untracked. As the owner asked, I didn't touch them and asked first. The owner chose
+  "commit them for me, separately", so they went in as `e729b43 Docs: gameplay loop proposal` on the new branch,
+  before any milestone work.
+- **Editor.** Unity 6000.5.9f1 was open on the project (project lock), so everything ran through the `AgentBridge`
+  (`Temp/AgentBridge`), not batch mode.
+- **Baseline.** EditMode 27/27 pass (`run_161322_423`) before any change.
+- **Data that differs from the design doc.** §8 says the start is "$600 and 35% fuel". The real
+  `GameConfig.asset` and `DataAssetBuilder` start at **70%** (140 L), raised by D-13 in the playtest pass because 70 L
+  couldn't make the chapel round trip. The simulation in the improvement passes uses the real 70%.
+
+## 2. Design as built (first version)
+
+**The rules live in `SubGame.Core`**, and the server is the only one that runs them. Clients only read the state and
+ask by RPC.
+
+- **The contract fields** (`ExpeditionState` v2): `cycle`, `quotaTarget`, `quotaCrew`, `quotaFixed`, `soldThisCycle`,
+  `divesLeft`, `auditDay`. They ride in the same JSON snapshot every client already gets, so a late joiner receives
+  the current cycle with the rest of the ledger.
+- **The quota** is a pure function, `Contract.Quota(config, cycle, difficulty, crew)`.
+  - The base chain starts at Q1 and multiplies by the growth, rounded to the step at every cycle: 1,000, 1,500,
+    2,250, 3,400, 5,100.
+  - Then the difficulty multiplier and the crew-size multiplier (solo, two, three or more) apply, and the result is
+    rounded to the step again, never below one step.
+  - The arithmetic is `decimal`, because 1,275 (cycle 2 for two) sits exactly on a $50 midpoint and float noise would
+    round it either way depending on the multiplier.
+- **Today's rate** is `Contract.SaleRate`: Marta's 65% (the broker's cut is the rest), or the Company's 100% on audit
+  day. It is multiplied with the difficulty's scrap multiplier per piece, and halves round up.
+  - `SellScrap` adds the price paid to `money`, `totalEarned` and `soldThisCycle`.
+- **A dive** is used when it ends, in `EconomyService.EndDive`, called from `GameSession.ServerEndExpedition`, which
+  runs when the cradle's winch finishes. A recovery, a fuel tow and a breach tow all end there.
+  - The launch (`BeginDive`) fixes the quota and marks the dive under way.
+  - After the last dive `auditDay` is set.
+- **The quota follows the crew** (`SetCrew`, on client connect and disconnect) and the difficulty until the cycle's
+  first launch fixes it. The host starts the session alone, so a quota fixed when the cycle opened would give every
+  co-op crew the solo quota for cycle 1.
+- **On load**, `EconomyService.Resume` does two things:
+  - It opens cycle 1 for a ledger without a contract (a new one, or a migrated version-1 save).
+  - It ends a dive that was under way when the game closed. The sub always respawns in the cradle, so quitting at sea
+    is the same as coming home, and the dive is used.
+- **The audit** (`CloseAudit`) is refused off audit day.
+  - **Met:** overtime is 20% of the overshoot (paid as money; it doesn't count toward the next quota), and the next
+    cycle opens with its quota sized for the crew at the board.
+  - **Missed:** the ledger is overwritten in place with `ExpeditionState.CreateNew` (through JSON, so no field can be
+    missed), and the server also takes what the divers are carrying.
+- **Launching on audit day** is refused in `SubmarineVessel.CanUndock`. That runs on the server in `UndockRpc`, and
+  it's also what the helm hold and the clamp lever ask. The check comes before the fuel check, because fuel wouldn't
+  help.
+
+**What the player sees** (all diegetic; nothing new on the screen):
+
+| Where | What |
+|---|---|
+| Expedition board, top two rows (so the idle screen shows them across the hangar) | `QUOTA 0600.00   SOLD 0000.00` (green with `MET` once met); `DIVES LEFT 3   TODAY MARTA PAYS 65%`. On audit day: `AUDIT DAY. TODAY THE COMPANY PAYS 100%` and option 1, `CLOSE THE AUDIT ... SHORT 0150.00` or `QUOTA MET` |
+| Salvage exchange | `MARTA PAYS 65% OF VALUE. HER CUT 35%.` / `THE COMPANY PAYS 100% ON AUDIT DAY.`; every piece in hand and the hold priced in two columns, `MARTA` and `COMPANY`. On audit day, only the Company's |
+| Sale slip | Adds `MARTA'S RATE 65%` (or `COMPANY RATE`), `SOLD THIS CYCLE` and `QUOTA` |
+| Audit slip (every peer's board printer) | Quota, sold, overtime, `QUOTA MET`, the next quota and dives. A miss prints the `NOTICE OF TERMINATION`, with the shortfall and `VESSEL, STORES AND CARGO REVERT TO THE COMPANY` |
+| Helm dash, docked on audit day | `AUDIT DAY. SEE THE BOARD.` in place of `HOLD C RELEASE CLAMPS`; holding C buzzes `Audit day: close the audit at the expedition board` |
+| Pre-dive checklist | Step 1, `PLOT A COURSE AT THE EXPEDITION BOARD`, opens again on audit day, so its NEXT lamp blinks toward the board |
+
+## 3. What was built, file by file
+
+**Core (`SubGame.Core`)**
+
+- `Core/Economy/Contract.cs` (new): the pure terms.
+  - `BaseQuota`, `CrewMultiplier`, `Quota` and `Price`.
+  - `SaleRate` and `Overtime`.
+  - `StartCycle`, which opens a cycle on the ledger.
+- `Core/Economy/EconomyService.cs`:
+  - Selling: `SaleRate`, `PriceOf`, `QuoteScrap(scrap, rate)`, and `SellScrap` at today's rate counting toward the
+    quota.
+  - The contract: `OpenContract`, `Resume`, `SetCrew`, `BeginDive`, `EndDive` and `CloseAudit`.
+  - `SetDifficulty` resizes an unfixed quota.
+  - The `AuditResult` struct.
+- `Core/Session/ExpeditionState.cs`: version 2 and the seven contract fields. `CreateNew(config, crew)` opens cycle 1.
+- `Core/Save/SaveSystem.cs`: the v1 → v2 migration (`MigrateToContract`). It clears the contract to "none" and drops a
+  dive under way from before the contract.
+- `Core/Data/GameConfig.cs`: the contract terms as data, plus `EditorSetupContract`.
+  - `firstQuota`, `quotaGrowth`, `quotaStep`, `divesPerCycle`, `crewQuotaMultipliers`.
+  - `brokerRate`, `companyRate`, `overtimeRate`.
+- `Core/Data/DifficultyDefinition.cs`: `quotaMultiplier`.
+
+**Data**
+
+- `Tools/Editor/Builders/DataAssetBuilder.cs` sets the contract and the difficulty quota multipliers: Salvager ×0.85,
+  Diver ×1, Abyssal ×1.2.
+- It was re-run through the bridge (`exec SubGame.EditorTools.DataAssetBuilder.Build`). The `.asset` diffs are only
+  the new fields and two difficulty descriptions.
+
+**Game (Assembly-CSharp)**
+
+- `Session/GameSession.cs`:
+  - `CrewSize`; `Resume` on spawn; `SetCrew` on connect and disconnect.
+  - `ServerBeginExpedition` and `ServerEndExpedition` call `BeginDive` and `EndDive`.
+  - `RequestCloseAudit` → `CloseAuditRpc` (server, at the board), then `AuditClosedRpc` to every peer.
+  - `ServerRepossessCarried`.
+  - The host's "start over" sizes the new ledger for the crew.
+- `Ship/SubmarineVessel.cs`: the audit-day refusal in `CanUndock`.
+- `Ship/HelmDisplay.cs`: the launch page's audit-day row.
+- `Station/LaunchChecklist.cs`: step 1 opens again on audit day.
+- `Station/TerminalPages.cs`: the board's contract rows and the audit option; the exchange's two-column prices
+  (`PriceRow`, `PriceHeads`).
+- `Station/StationTerminal.cs`:
+  - `Confirm` (the two-press close) and `OnAuditClosed` (the slip and the status line on every peer).
+  - The shared `ReceiptHeader`; the sale slip's rate and quota lines; `PageText` and `Printer` for the bot.
+- `Station/ReceiptPrinter.cs`: `LastLines`, for the bot.
+
+**Tests and tools**
+
+- `Tests/EditMode/QuotaTests.cs` (new, 22 tests), covering:
+  - the quota chain, both multipliers, the midpoint, the data-driven terms and overtime;
+  - the new cycle, crew sizing and difficulty sizing;
+  - the dive counter and the audit-day launch refusal;
+  - both rates, the stacking with difficulty, and selling nothing;
+  - the audit refused, met, exact and missed (field-for-field reset), and the next quota sized for the crew;
+  - reloading mid-dive and on audit day, and the v1 migration.
+- `Tests/EditMode/TestData.cs`: the contract terms set explicitly, and Hard at quota ×1.25.
+- `Tests/EditMode/EconomyTests.cs`: two price assertions updated on purpose, now off audit day at 65%:
+  - `SellScrap` 100 → 65.
+  - Hard scrap 75 → 49; the old 75 is now asserted on audit day.
+- `Tests/PlayMode/StationSceneTests.cs`: the sale is now 3 × 26 = 78, not 3 × 40, and `soldThisCycle` is checked.
+- `Tools/Playtest/PlaytestBot.cs`:
+  - The `recovery` scenario now ends on audit day. It checks that the dash says so, that holding C is refused with
+    the reason, the board's screen, and the checklist lamp.
+  - New `quota` scenario: a whole contract on the real terminals, cycle 1 met, then cycle 2 closed short and fired.
+- `Tests/PlayMode/InputDrivenPlaytests.cs`: wraps the new scenario.
+
+## 4. Problems hit and how they were solved
+
+- **The doc's starting fuel is out of date.** §8 says 35%, but the data is 70% (D-13). Logged in §1; the simulation
+  uses the real data.
+- **The quota can't be fixed when the cycle opens.** The host's session spawns before anyone else connects, so a
+  quota fixed at cycle start would size every co-op crew's first quota for one player. The fix is to follow the crew
+  until the first launch (D-74).
+- **Midpoint rounding.** 1,500 × 0.85 = 1,275 is exactly between 1,250 and 1,300. `0.85f` is 0.8500000238, so float
+  math rounds it up, and the double `0.85` rounds it down. Prices hit the same problem: `0.65f` × 50 = 32.4999988.
+  The fix is to do all contract arithmetic in `decimal` from the typed value (`(decimal)0.85f` is exactly 0.85), with
+  halves rounding up. A test pins the 1,275 case (D-75, D-76).
+- **The migration needs the data.** `SaveSystem` has no `GameConfig`, and the quota needs one. The migration clears
+  the contract to "none" (cycle 0), and `EconomyService.Resume` opens cycle 1 once the session has the data and the
+  crew size. A test covers the pair (D-79).
+- **Firing has to reset a state that three things hold**: the session, its economy, and the quote service. Swapping
+  the object would mean re-pointing all three, and missing one leaves a stale ledger. The fix is
+  `JsonUtility.FromJsonOverwrite` from `CreateNew`. A test compares the result with a new expedition's JSON, field
+  for field.
+- **Method named like the type.** A `TerminalPages.Contract(...)` method would have shadowed `SubGame.Core.Contract`
+  inside that class. Renamed to `ContractRows` before it compiled.
+- **The validator logs.** Each EditMode run rewrites `Docs/Playtest/Logs/static_scan.md` and `animation_gates.md`
+  with a new timestamp and nothing else. They're restored before each commit, so the history isn't noise.
+
+## 5. Tried and reverted
+
+(Running list.)
+
+## 6. Test runs
+
+| When | Suite | Result | Notes |
+|---|---|---|---|
+| Baseline, before any change | EditMode | 27/27 pass | `run_161322_423` |
+| First version | Compile | 0 errors | Two warnings, both pre-existing in the team's code (`MonsterSpawner`, `Player`) |
+| First version | EditMode | **49/49 pass** | `run_162820_497`: 27 existing plus 22 in `QuotaTests` |
+| First version | PlayMode | **11/11 pass** | `run_163209_543`, 461 s: 5 `StationSceneTests` and 6 input-driven scenarios (helm, recovery, doors, pad, nav, quota) |
+| First version | Bot scenarios outside the PlayMode suite | station, edge, ui, diver, views, hero: **0 failed, 0 errors** each | Run through the bridge (`runbot.sh`), with a fresh save each run; the owner's save was backed up first and restored after, SHA-1 `f91e597b…` |
+
+Bot checks added in the first version, and what they showed:
+
+- **`quota`** (36 checks, all pass).
+  - At spawn the board read `QUOTA 0600.00   SOLD 0000.00` / `DIVES LEFT 3   TODAY MARTA PAYS 65%`.
+  - A Storm Lantern (value 48) priced `0031.00  0048.00` and sold for $31 at Marta's rate. The slip read
+    `MARTA'S RATE 65%` and `SOLD THIS CYCLE 0031.00`.
+  - Three dives, then audit day: the board read `CLOSE THE AUDIT .... SHORT 0569.00`, and the clamps refused
+    (`Audit day: close the audit at the expedition board`).
+  - The hold (six pieces) sold for $600 at 100%. The audit closed met: $631 against $600, overtime $6, cycle 2
+    opened at $900.
+  - Cycle 2: three dives and nothing sold. The first press warned (`SHORT 0900.00. SELECT AGAIN TO CLOSE.`), and the
+    second fired the crew.
+  - After firing: $600, no upgrades, stores, hold or carried scrap; cycle 1 at $600. The slip printed
+    `NOTICE OF TERMINATION`, and the new crew can launch.
+- **`recovery`** (5 new checks, all pass). The run's recovery, fuel tow and breach tow are its three dives, so it ends
+  on audit day.
+  - The dash shows `AUDIT DAY. SEE THE BOARD.`
+  - Holding C leaves the clamps on, and the dash says `Audit day: close the audit at the expedition board`.
+  - The board calls the audit, and the checklist's NEXT lamp is back on step 1.
+
+## 7. Improvement passes
+
+(Before/after per pass; the critiques are `M1_Pass_N_Critique.md`.)
