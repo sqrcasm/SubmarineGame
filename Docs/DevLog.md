@@ -296,3 +296,17 @@ when the player does something with their hands.
   navigation sounds).
 - **Verification.** A new `nav` playtest scenario and PlayMode test. All 11 bot scenarios pass with 0 failures.
   EditMode 27/27, PlayMode 10/10, and the scene scan is unchanged (BLOCKER 0, MAJOR 0).
+
+## 2026-10-09 — Gameplay loop proposal (owner request)
+
+The owner asked for a gameplay loop that combines Lethal Company and Barotrauma. Written up in `GameplayLoop.md`:
+
+- **The contract:** a quota due at an audit after three dives, selling to Marta at her cut or holding for the
+  Company rate, and getting fired.
+- **The dive:** air banks as the visible clock, plus the Stir, a noise-driven escalation that wakes monsters in the
+  ruin and draws threats to the hull.
+- **The crew:** hard-hat divers on hoses with a wired phone, and a tender aboard keeping the boat alive.
+- **What else is in it:** one-rule monsters built on the team's `GazeMonster` and `RoamMonster`, economy starting
+  points sized from `FuelModel`, a map of every change onto existing code, risks, a build order and open decisions.
+
+Design only; no code or data changed.
