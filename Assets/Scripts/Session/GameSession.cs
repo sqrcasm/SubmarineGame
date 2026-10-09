@@ -30,6 +30,42 @@ namespace SubGame
         /// <summary>Raised on every peer when the Company closes an audit (the expedition board prints the slip).</summary>
         public static event Action<AuditResult> AuditClosed;
 
+        /// <summary>Raised on every peer when a paid transaction's slip feeds out of a terminal's printer, so every copy of
+        /// that terminal prints the same slip (Pass 1, M-1).</summary>
+        public static event Action<Slip> SlipPrinted;
+
+        /// <summary>A transaction slip, the same on every peer.</summary>
+        public readonly struct Slip
+        {
+            public readonly TerminalKind Kind;
+            public readonly string Label;
+            public readonly int MoneyDelta;
+            public readonly int Balance;
+            public readonly int CrewNumber;
+            /// <summary>For a sale, the rate paid in percent (and whose: the Company's on audit day, else Marta's), with the
+            /// quota progress after it. -1 for anything else.</summary>
+            public readonly int RatePercent;
+            public readonly bool CompanyRate;
+            public readonly int Sold;
+            public readonly int Quota;
+
+            public Slip(TerminalKind kind, string label, int moneyDelta, int balance, int crewNumber, int ratePercent, bool companyRate, int sold, int quota)
+            {
+                Kind = kind;
+                Label = label;
+                MoneyDelta = moneyDelta;
+                Balance = balance;
+                CrewNumber = crewNumber;
+                RatePercent = ratePercent;
+                CompanyRate = companyRate;
+                Sold = sold;
+                Quota = quota;
+            }
+        }
+
+        /// <summary>The number a crew member signs slips with.</summary>
+        public static int CrewNumber(ulong clientId) => 4471 + (int)clientId;
+
         [SerializeField] private GameConfig config;
         [SerializeField] private bool persist = true;
         [SerializeField] private string saveSlot = SaveSystem.DefaultSlot;
@@ -96,6 +132,7 @@ namespace SubGame
             StateChanged = null;
             TransactionCompleted = null;
             AuditClosed = null;
+            SlipPrinted = null;
         }
 
         public string FormatMoney(int amount) => config != null ? config.FormatMoney(amount) : "$" + amount;
@@ -196,6 +233,12 @@ namespace SubGame
                 sub.GetComponent<NetworkObject>().Spawn(true);
             }
 
+            ServerSpawnStash();
+        }
+
+        /// <summary>The station's one-off scrap (the dock stash) that this ledger hasn't taken yet.</summary>
+        private void ServerSpawnStash()
+        {
             List<ScrapSpawnPoint> points = ScrapSpawnPoint.All;
             for (int i = 0; i < points.Count; i++)
             {
@@ -206,6 +249,19 @@ namespace SubGame
                 int value = p.PresetValue > 0 ? p.PresetValue : p.Item.RollValue(Random);
                 ServerSpawnScrap(new CarriedItem(index, value), p.transform.position, p.transform.rotation, p.SpawnId);
             }
+        }
+
+        /// <summary>A fired crew's world goes with its ledger (Pass 1, C-3): scrap left lying in the station is taken, and
+        /// the dock stash is put back, so the new crew starts as a new expedition does. (Before, a crew about to be fired
+        /// could drop its scrap on the deck, close the audit short and sell it after.)</summary>
+        private void ServerResetScrap()
+        {
+            foreach (ScrapPickup pickup in FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude))
+            {
+                if (pickup != null && pickup.IsSpawned) pickup.NetworkObject.Despawn(true);
+            }
+
+            ServerSpawnStash();
         }
 
         /// <summary>Records that the scrap from a spawn point was taken, so it does not respawn on the next session.</summary>
@@ -306,6 +362,26 @@ namespace SubGame
             Reply(clientId, result, successSound);
         }
 
+        /// <summary>A paid transaction: committed and answered as usual, then every peer's terminal of this kind prints the
+        /// slip (Pass 1, M-1: the requester's own copy of the terminal used to be the only one that printed). A sale's slip
+        /// also carries the rate paid and the quota progress.</summary>
+        private void CompletePaid(in TransactionResult result, ulong clientId, SfxId successSound, TerminalKind kind, string label)
+        {
+            Complete(result, clientId, successSound);
+            if (!result.Success || result.MoneyDelta == 0) return;
+            bool sale = kind == TerminalKind.Salvage && result.MoneyDelta > 0;
+            SlipRpc((int)kind, label, result.MoneyDelta, state.money, CrewNumber(clientId), sale ? Mathf.RoundToInt(economy.SaleRate * 100f) : -1,
+                state.auditDay, state.soldThisCycle, state.quotaTarget);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void SlipRpc(int kind, string label, int moneyDelta, int balance, int crewNumber, int ratePercent, bool companyRate, int sold, int quota)
+        {
+            SlipPrinted?.Invoke(new Slip((TerminalKind)kind, label, moneyDelta, balance, crewNumber, ratePercent, companyRate, sold, quota));
+        }
+
+        private static string Liters(float liters) => Mathf.RoundToInt(liters).ToString("000");
+
         private bool SubDocked()
         {
             SubmarineVessel sub = SubmarineVessel.Main;
@@ -367,7 +443,8 @@ namespace SubGame
                 return;
             }
 
-            Complete(economy.BuyFuel(liters), sender, SfxId.FuelPump);
+            TransactionResult result = economy.BuyFuel(liters);
+            CompletePaid(result, sender, SfxId.FuelPump, TerminalKind.FuelPump, "DIESEL BLEND " + Liters(result.Amount) + " L");
         }
 
         [Rpc(SendTo.Server)]
@@ -381,7 +458,7 @@ namespace SubGame
                 return;
             }
 
-            Complete(economy.RepairHull(), sender, SfxId.Repair);
+            CompletePaid(economy.RepairHull(), sender, SfxId.Repair, TerminalKind.Workshop, "HULL PATCH");
         }
 
         [Rpc(SendTo.Server)]
@@ -402,7 +479,9 @@ namespace SubGame
                 return;
             }
 
-            Complete(economy.BuyUpgrade(config.Upgrades[index]), sender, SfxId.UpgradeInstall);
+            UpgradeDefinition upgrade = config.Upgrades[index];
+            TransactionResult result = economy.BuyUpgrade(upgrade);
+            CompletePaid(result, sender, SfxId.UpgradeInstall, TerminalKind.Workshop, upgrade.DisplayName.ToUpperInvariant() + " MK " + Mathf.RoundToInt(result.Amount));
         }
 
         [Rpc(SendTo.Server)]
@@ -410,7 +489,8 @@ namespace SubGame
         {
             ItemDefinition item = index >= 0 && index < config.Items.Count ? config.Items[index] : null;
             if (RefuseAway(rpcParams.Receive.SenderClientId, TerminalKind.Supplies)) return;
-            Complete(economy.BuySupply(item), rpcParams.Receive.SenderClientId, SfxId.UiBuy);
+            CompletePaid(economy.BuySupply(item), rpcParams.Receive.SenderClientId, SfxId.UiBuy, TerminalKind.Supplies,
+                item != null ? item.DisplayName.ToUpperInvariant() : "REQUISITION");
         }
 
         [Rpc(SendTo.Server)]
@@ -429,7 +509,7 @@ namespace SubGame
                 scrapScratch.Add(new ScrapRecord(id, c.Value));
             }
 
-            Complete(economy.SellScrap(scrapScratch), sender, SfxId.UiSell);
+            CompletePaid(economy.SellScrap(scrapScratch), sender, SfxId.UiSell, TerminalKind.Salvage, "SALVAGE  " + scrapScratch.Count.ToString("00") + " PCS");
         }
 
         [Rpc(SendTo.Server)]
@@ -447,7 +527,7 @@ namespace SubGame
             scrapScratch.AddRange(state.cargoHold);
             TransactionResult result = economy.SellScrap(scrapScratch);
             if (result.Success) state.cargoHold.Clear();
-            Complete(result, sender, SfxId.UiSell);
+            CompletePaid(result, sender, SfxId.UiSell, TerminalKind.Salvage, "CARGO HOLD  " + scrapScratch.Count.ToString("00") + " PCS");
         }
 
         [Rpc(SendTo.Server)]
@@ -538,8 +618,13 @@ namespace SubGame
                 return;
             }
 
-            // Fired: the hold, stores and upgrades went with the ledger (reset in place); what the divers carry goes too.
-            if (audit.Fired) ServerRepossessCarried();
+            // Fired: the hold, stores and upgrades went with the ledger (reset in place); what the divers carry and what lies
+            // in the station go too, and the dock stash is put back for the new crew.
+            if (audit.Fired)
+            {
+                ServerRepossessCarried();
+                ServerResetScrap();
+            }
             Debug.Log($"[Quota] audit, cycle {audit.Cycle}: sold {audit.Sold} of {audit.Quota}, " +
                       (audit.Met ? $"met, overtime {audit.Overtime}, next quota {audit.NextQuota}" : "missed: crew terminated, new ledger"));
             ServerCommit();
@@ -557,6 +642,26 @@ namespace SubGame
             AuditClosed?.Invoke(audit);
         }
 
+        public void RequestScrubDive() => ScrubDiveRpc();
+
+        /// <summary>Docked with a dry tank, the crew writes off the next dive at the board (Pass 1, C-1), so a crew with no
+        /// money for fuel still reaches its audit.</summary>
+        [Rpc(SendTo.Server)]
+        private void ScrubDiveRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (RefuseAway(sender, TerminalKind.ExpeditionBoard)) return;
+            if (!SubDocked())
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "The sub is away."), SfxId.None);
+                return;
+            }
+
+            TransactionResult result = economy.ScrubDive();
+            if (result.Success) Debug.Log($"[Quota] {result.Message} Cycle {state.cycle}: sold {state.soldThisCycle} of {state.quotaTarget}.");
+            Complete(result, sender, SfxId.LeverClunk);
+        }
+
         private void ServerRepossessCarried()
         {
             foreach (DiverController diver in DiverController.All)
@@ -570,12 +675,12 @@ namespace SubGame
 
         // ------------------------------------------------------------------ expedition flow (server)
 
-        /// <summary>Emergency tow fee: a quarter of the funds, at least $60, never more than the crew has.</summary>
+        /// <summary>Emergency tow fee (<see cref="EconomyService.ChargeTow"/>: a share of the funds, at least the minimum,
+        /// never more than the crew has).</summary>
         public int ServerChargeTow()
         {
             if (!IsServer || state == null) return 0;
-            int fee = Mathf.Min(state.money, Mathf.Max(60, state.money / 4));
-            state.money -= fee;
+            int fee = economy.ChargeTow();
             ServerCommit();
             return fee;
         }
@@ -590,8 +695,8 @@ namespace SubGame
             ServerCommit();
         }
 
-        /// <summary>Back in the cradle, docked or towed home: the dive is used (the last one makes it audit day), and the
-        /// difficulty can be changed again before the next launch (CR-17).</summary>
+        /// <summary>Back in the cradle, docked or towed home: the dive is used (the last one makes it audit day). The
+        /// difficulty stays set until the audit (Pass 1, C-2).</summary>
         public void ServerEndExpedition()
         {
             if (!IsServer) return;

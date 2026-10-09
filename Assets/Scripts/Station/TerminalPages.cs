@@ -6,11 +6,15 @@ namespace SubGame
     /// <summary>
     /// The text-mode pages of the Company terminals (playtest pass C): the same economy as before, written the way the
     /// Company's machines print it (fixed-width amounts, deadpan jargon, at most 40 columns). Every option is a request
-    /// to the server; the answer comes back through GameSession.TransactionCompleted to the terminal's status line.
+    /// to the server; the answer comes back through GameSession.TransactionCompleted to the terminal's status line, and a
+    /// paid transaction's slip through GameSession.SlipPrinted to every peer's printer.
     /// </summary>
     public static class TerminalPages
     {
         private static string L(float liters) => Mathf.RoundToInt(liters).ToString("000");
+
+        /// <summary>A rate as the Company prints it: "65%".</summary>
+        internal static string Percent(float rate) => Mathf.RoundToInt(rate * 100f) + "%";
 
         public static void Fuel(CrtPage page, GameSession session, StationTerminal terminal)
         {
@@ -35,19 +39,12 @@ namespace SubGame
                 int cost = session.Quotes.QuoteFuel(Mathf.Min(liters, space));
                 bool ok = docked && fits && cost <= session.Money;
                 float buy = liters;
-                page.AddOption(key++, "ADD  " + L(liters) + " L", fits ? CrtPage.Money(cost) : "NO ROOM", () =>
-                {
-                    terminal.Pending("DIESEL BLEND " + L(Mathf.Min(buy, space)) + " L", true);
-                    session.RequestBuyFuel(buy);
-                }, ok);
+                page.AddOption(key++, "ADD  " + L(liters) + " L", fits ? CrtPage.Money(cost) : "NO ROOM", () => session.RequestBuyFuel(buy), ok);
             }
 
             int fullCost = session.Quotes.QuoteFuel(space);
-            page.AddOption(key, space < 0.5f ? "TANK FULL" : "FILL TANK  " + L(space) + " L", space < 0.5f ? null : CrtPage.Money(fullCost), () =>
-            {
-                terminal.Pending("DIESEL BLEND " + L(space) + " L", true);
-                session.RequestBuyFuel(space + 1f);
-            }, docked && space >= 0.5f && session.Money > 0);
+            page.AddOption(key, space < 0.5f ? "TANK FULL" : "FILL TANK  " + L(space) + " L", space < 0.5f ? null : CrtPage.Money(fullCost),
+                () => session.RequestBuyFuel(space + 1f), docked && space >= 0.5f && session.Money > 0);
             page.Blank();
             page.Add(docked ? " PUMP READY. HOSE SEATED." : " HOSE WON'T REACH. DOCK THE SUB FIRST.", docked ? CrtStyle.Normal : CrtStyle.Warn);
         }
@@ -67,9 +64,13 @@ namespace SubGame
             return left.PadRight(CrtPage.Columns - 1 - tail.Length) + tail;
         }
 
+        /// <summary>What Marta keeps of a sale, said at the moment of selling (Pass 1, R-3). Nothing on audit day.</summary>
+        private static string Cut(bool audit, int now, int full) => audit || full <= 0 ? null : "MARTA KEEPS " + CrtPage.Money(full - now) + " OF " + CrtPage.Money(full) + ".";
+
         /// <summary>
         /// The salvage exchange (milestone 1): every piece priced at Marta's rate beside the Company's, so the cost of
-        /// selling before audit day is on the screen, not in the manual. On audit day there is only the Company's.
+        /// selling before audit day is on the screen, not in the manual, and each sell option says what Marta keeps.
+        /// On audit day there is only the Company's price.
         /// </summary>
         public static void Salvage(CrtPage page, GameSession session, StationTerminal terminal)
         {
@@ -96,7 +97,7 @@ namespace SubGame
                 page.Blank();
 
             page.Add(PriceHeads(" IN YOUR HANDS", !audit));
-            int handTotal = 0;
+            int handNow = 0, handFull = 0;
             if (inv == null || inv.Count == 0)
             {
                 page.Add("   NOTHING. BRING SALVAGE FROM THE RUINS.", CrtStyle.Dim);
@@ -107,29 +108,22 @@ namespace SubGame
                 {
                     CarriedItem c = inv[i];
                     ItemDefinition def = c.ItemIndex >= 0 && c.ItemIndex < config.Items.Count ? config.Items[c.ItemIndex] : null;
-                    int now = quotes.PriceOf(c.Value, today);
-                    handTotal += now;
+                    int now = quotes.PriceOf(c.Value, today), full = quotes.PriceOf(c.Value, company);
+                    handNow += now;
+                    handFull += full;
                     string name = "   " + (def != null ? def.DisplayName.ToUpperInvariant() : "SCRAP");
-                    page.Add(PriceRow(name, audit ? null : CrtPage.Money(now), CrtPage.Money(quotes.PriceOf(c.Value, company))));
+                    page.Add(PriceRow(name, audit ? null : CrtPage.Money(now), CrtPage.Money(full)));
                 }
             }
 
+            // The hold row follows the pieces directly: the page needs the row for the sell options' line of detail.
             var hold = session.State.cargoHold;
-            int holdNow = quotes.QuoteScrap(hold, today);
+            int holdNow = quotes.QuoteScrap(hold, today), holdFull = quotes.QuoteScrap(hold, company);
+            page.Add(PriceRow(" CARGO HOLD " + hold.Count.ToString("00") + " PCS", audit ? null : CrtPage.Money(holdNow), CrtPage.Money(holdFull)));
             page.Blank();
-            page.Add(PriceRow(" CARGO HOLD " + hold.Count.ToString("00") + " PCS", audit ? null : CrtPage.Money(holdNow),
-                CrtPage.Money(quotes.QuoteScrap(hold, company))));
-            page.Blank();
-            page.AddOption(1, "SELL WHAT I CARRY", CrtPage.Money(handTotal), () =>
-            {
-                terminal.Pending("SALVAGE  " + (inv != null ? inv.Count : 0).ToString("00") + " PCS", true);
-                session.RequestSellCarried();
-            }, inv != null && inv.Count > 0);
-            page.AddOption(2, "UNLOAD AND SELL THE HOLD", CrtPage.Money(holdNow), () =>
-            {
-                terminal.Pending("CARGO HOLD  " + hold.Count.ToString("00") + " PCS", true);
-                session.RequestSellHold();
-            }, hold.Count > 0 && StationTerminal.SubDocked);
+            page.AddOption(1, "SELL WHAT I CARRY", CrtPage.Money(handNow), session.RequestSellCarried, inv != null && inv.Count > 0, Cut(audit, handNow, handFull));
+            page.AddOption(2, "UNLOAD AND SELL THE HOLD", CrtPage.Money(holdNow), session.RequestSellHold, hold.Count > 0 && StationTerminal.SubDocked,
+                Cut(audit, holdNow, holdFull));
         }
 
         public static void Supplies(CrtPage page, GameSession session, StationTerminal terminal)
@@ -146,11 +140,8 @@ namespace SubGame
                 if (item == null) continue;
                 int owned = session.State.GetStoreCount(item.Id);
                 ItemDefinition captured = item;
-                page.AddOption(key++, item.DisplayName.ToUpperInvariant() + " (" + owned + ")", CrtPage.Money(item.BuyPrice), () =>
-                {
-                    terminal.Pending(captured.DisplayName.ToUpperInvariant(), true);
-                    session.RequestBuySupply(captured);
-                }, item.BuyPrice <= session.Money, item.Description);
+                page.AddOption(key++, item.DisplayName.ToUpperInvariant() + " (" + owned + ")", CrtPage.Money(item.BuyPrice),
+                    () => session.RequestBuySupply(captured), item.BuyPrice <= session.Money, item.Description);
             }
         }
 
@@ -162,11 +153,8 @@ namespace SubGame
             bool docked = StationTerminal.SubDocked;
             page.Add(" HULL  " + CrtPage.Bar(s.subHull / maxHull, 20) + " " + L(s.subHull) + "/" + L(maxHull));
             int repair = session.Quotes.QuoteRepair();
-            page.AddOption(1, repair <= 0 ? "HULL IS SOUND" : "PATCH THE HULL", repair <= 0 ? null : CrtPage.Money(repair), () =>
-            {
-                terminal.Pending("HULL PATCH", true);
-                session.RequestRepair();
-            }, repair > 0 && docked && session.Money > 0, "Rivets, plates and sealant, fitted in the cradle.");
+            page.AddOption(1, repair <= 0 ? "HULL IS SOUND" : "PATCH THE HULL", repair <= 0 ? null : CrtPage.Money(repair), session.RequestRepair,
+                repair > 0 && docked && session.Money > 0, "Rivets, plates and sealant, fitted in the cradle.");
             page.Add(" REFITS                          MK");
             var upgrades = session.Config.Upgrades;
             int key = 2;
@@ -179,22 +167,30 @@ namespace SubGame
                 int cost = session.Quotes.QuoteUpgrade(u);
                 UpgradeDefinition captured = u;
                 string label = u.DisplayName.ToUpperInvariant() + "  " + level + "/" + u.MaxLevel;
-                page.AddOption(key++, label, next != null && cost >= 0 ? CrtPage.Money(cost) : "MAXED", () =>
-                {
-                    terminal.Pending(captured.DisplayName.ToUpperInvariant() + " MK " + (level + 1), true);
-                    session.RequestBuyUpgrade(captured);
-                }, next != null && cost >= 0 && cost <= session.Money && docked, next != null ? "NEXT: " + next.summary : u.Description);
+                page.AddOption(key++, label, next != null && cost >= 0 ? CrtPage.Money(cost) : "MAXED", () => session.RequestBuyUpgrade(captured),
+                    next != null && cost >= 0 && cost <= session.Money && docked, next != null ? "NEXT: " + next.summary : u.Description);
             }
 
             if (!docked) page.Add(" SUB AWAY. REFITS NEED THE CRADLE.", CrtStyle.Warn);
         }
 
-        /// <summary>A rate as the Company prints it: "65%".</summary>
-        private static string Percent(float rate) => Mathf.RoundToInt(rate * 100f) + "%";
+        /// <summary>Pieces nobody has sold yet: the hold and every diver's hands (Pass 1, R-4). After the audit they go at
+        /// Marta's rate.</summary>
+        private static int Unsold(ExpeditionState s)
+        {
+            int pieces = s.cargoHold.Count;
+            foreach (DiverController diver in DiverController.All)
+            {
+                if (diver != null && diver.Inventory != null) pieces += diver.Inventory.Count;
+            }
+
+            return pieces;
+        }
 
         /// <summary>
-        /// The contract at the top of the board (milestone 1), where the idle screen shows it to the whole hangar: the
-        /// quota against what has been sold, the dives left and today's rate. On audit day the audit is the first option.
+        /// The contract at the top of the board (milestone 1): the quota against what has been sold, the dives left and
+        /// today's rate, the first thing on the page. On audit day the audit is the first option; docked with a dry tank,
+        /// the scrub (Pass 1, C-1).
         /// </summary>
         private static void ContractRows(CrtPage page, GameSession session, StationTerminal terminal, ref int key)
         {
@@ -206,21 +202,42 @@ namespace SubGame
             if (!s.auditDay)
             {
                 page.Add(" DIVES LEFT " + s.divesLeft + "   TODAY MARTA PAYS " + Percent(config.BrokerRate));
+                if (!session.Quotes.CanScrubDive || !StationTerminal.SubDocked) return;
+                // Docked and dry: a crew with no money for fuel could never reach the audit without this.
+                page.AddOption(key++, "SCRUB THE NEXT DIVE", "TANK DRY", () =>
+                {
+                    if (!terminal.Confirm("scrub", "A DIVE IS LOST. SELECT AGAIN TO SCRUB.")) return;
+                    session.RequestScrubDive();
+                }, true, "Tank dry. Buy fuel, or the Company logs the dive as made, empty.");
                 return;
             }
 
             page.Add(" AUDIT DAY. TODAY THE COMPANY PAYS " + Percent(config.CompanyRate), CrtStyle.Warn);
             int shortBy = s.quotaTarget - s.soldThisCycle;
+            int unsold = Unsold(s);
             string detail = !met ? "Closing short ends the contract. The exchange pays " + Percent(config.CompanyRate) + " today."
-                : s.cargoHold.Count > 0 ? "Quota met. Sell the hold first: " + Percent(config.CompanyRate) + " today, " + Percent(config.BrokerRate) + " after the audit."
+                : unsold > 0 ? "Quota met. " + unsold.ToString("00") + " pieces unsold: " + Percent(config.CompanyRate) + " today, " + Percent(config.BrokerRate) + " after."
                 : "Quota met. Overtime pays " + Percent(config.OvertimeRate) + " of the sales over quota.";
             page.AddOption(key++, "CLOSE THE AUDIT", met ? "QUOTA MET" : "SHORT " + CrtPage.Money(shortBy), () =>
             {
                 // Closing short fires the crew and wipes the ledger: it takes a second press.
                 if (!met && !terminal.Confirm("audit", "SHORT " + CrtPage.Money(shortBy) + ". SELECT AGAIN TO CLOSE.")) return;
-                terminal.Pending("QUOTA AUDIT", false);
                 session.RequestCloseAudit();
             }, true, detail);
+        }
+
+        /// <summary>One destination row, fitted to the 40 columns (Pass 1, R-1: the old 18-wide name column pushed the
+        /// plotted course's "<" and the third risk star off the screen):
+        /// "  2  THE SUNKEN CHAPEL 0420 140M  **  <". Risk shows up to three stars.</summary>
+        private static string DestinationLabel(MapDefinition map, bool plotted)
+        {
+            string name = map.Unlocked ? map.DisplayName.ToUpperInvariant() : "UNCHARTED";
+            if (name.Length > 17) name = name.Substring(0, 17);
+            string figures = map.Unlocked
+                ? Mathf.RoundToInt(map.DistanceMeters).ToString("0000") + " " + Mathf.RoundToInt(map.MaxDepthMeters).ToString("000") + "M  " +
+                  new string('*', Mathf.Clamp(map.ThreatLevel, 0, 3)).PadRight(3)
+                : "  --  --   ?? ";
+            return name.PadRight(17) + " " + figures + (plotted ? " <" : string.Empty);
         }
 
         public static void Expedition(CrtPage page, GameSession session, StationTerminal terminal)
@@ -229,41 +246,35 @@ namespace SubGame
             ExpeditionState s = session.State;
             int key = 1;
             ContractRows(page, session, terminal, ref key);
-            page.Add(" DESTINATION            DIST  DEPTH  RISK");
+            bool offering = key > 1;   // the audit or the scrub took a row
+            page.Add(" DESTINATION           DIST DEPTH RISK");
             for (int i = 0; i < config.Maps.Count; i++)
             {
                 MapDefinition map = config.Maps[i];
                 if (map == null) continue;
                 bool selected = map.Id == s.selectedMapId;
-                string risk = new string('*', Mathf.Clamp(map.ThreatLevel, 0, 5));
-                string name = map.Unlocked ? map.DisplayName.ToUpperInvariant() : "UNCHARTED";
-                if (name.Length > 18) name = name.Substring(0, 18);
-                string label = name.PadRight(18) + (map.Unlocked ? Mathf.RoundToInt(map.DistanceMeters).ToString("0000") + "  " + Mathf.RoundToInt(map.MaxDepthMeters).ToString("000") + "M  " + risk.PadRight(5) : "   --    --   ??");
                 MapDefinition captured = map;
-                page.AddOption(key++, label + (selected ? " <" : string.Empty), null, () =>
-                {
-                    terminal.Pending(null, false);
-                    session.RequestSelectMap(captured);
-                }, map.Unlocked && !selected, map.Unlocked ? map.Description : "Uncharted. The hydrophones pick up singing.");
+                page.AddOption(key++, DestinationLabel(map, selected), null, () => session.RequestSelectMap(captured),
+                    map.Unlocked && !selected, map.Unlocked ? map.Description : "Uncharted. The hydrophones pick up singing.");
             }
 
-            page.Add(" DIFFICULTY" + (s.expeditionStarted ? "  (LOCKED FOR THIS EXPEDITION)" : string.Empty));
+            // The difficulty is part of the contract (Pass 1, C-2): set until the audit once the first dive launches.
+            page.Add(" DIFFICULTY" + (s.quotaFixed || s.expeditionStarted ? "  (SET FOR THIS CONTRACT)" : string.Empty));
             DifficultyDefinition current = session.Difficulty;
+            bool open = !s.quotaFixed && !s.expeditionStarted;
             for (int i = 0; i < config.Difficulties.Count && key <= 9; i++)
             {
                 DifficultyDefinition d = config.Difficulties[i];
                 if (d == null) continue;
                 DifficultyDefinition captured = d;
-                page.AddOption(key++, d.DisplayName.ToUpperInvariant() + (d == current ? " <" : string.Empty), null, () =>
-                {
-                    terminal.Pending(null, false);
-                    session.RequestSetDifficulty(captured);
-                }, (!s.expeditionStarted || d == current) && d != current, d.Description);
+                page.AddOption(key++, d.DisplayName.ToUpperInvariant() + (d == current ? " <" : string.Empty), null,
+                    () => session.RequestSetDifficulty(captured), open && d != current, d.Description);
             }
 
-            // On audit day the round trip gives way to the audit row (the board has 11 rows between header and status).
+            // When the audit or the scrub takes a row, the round trip gives way (the board has 11 rows between header and
+            // status).
             MapDefinition target = session.SelectedMap;
-            if (!s.auditDay && target != null && session.Stats.maxSpeed > 0f && config.SubmarineStats != null)
+            if (!offering && target != null && session.Stats.maxSpeed > 0f && config.SubmarineStats != null)
             {
                 float need = FuelModel.RoundTrip(config.SubmarineStats, session.Stats, target.DistanceMeters);
                 bool enough = s.subFuel >= need;

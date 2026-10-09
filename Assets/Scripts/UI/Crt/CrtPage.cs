@@ -46,13 +46,16 @@ namespace SubGame
 
         public void Blank() => Add(string.Empty);
 
-        /// <summary>An option row: "  1  ADD 025 L ........ 031.20", with its key in column 3.</summary>
+        /// <summary>An option row: "  1  ADD 025 L ........ 031.20", with its key in column 3. Without an amount there
+        /// are no dot leaders to leave room for, so the label may run to the last column (milestone 1: the expedition
+        /// board's plotted-course marker was being cut three columns early).</summary>
         public Option AddOption(int key, string label, string amount, Action run, bool enabled = true, string detail = null)
         {
             string head = "  " + key + "  " + label + " ";
             string tail = amount == null ? string.Empty : " " + amount;
             int room = Columns - tail.Length - 1;
-            if (head.Length > room - 2) head = head.Substring(0, Math.Max(0, room - 2)) + " ";
+            if (amount != null && head.Length > room - 2) head = head.Substring(0, Math.Max(0, room - 2)) + " ";
+            else if (amount == null && head.Length > Columns) head = head.Substring(0, Columns - 1) + " ";
             int dots = Columns - head.Length - tail.Length - 1;
             string row = amount == null ? head : head + new string('.', Math.Max(1, dots)) + tail;
             int line = Add(row, enabled ? CrtStyle.Normal : CrtStyle.Dim);

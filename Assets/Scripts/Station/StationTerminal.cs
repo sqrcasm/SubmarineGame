@@ -59,8 +59,6 @@ namespace SubGame
         private string status;
         private CrtStyle statusStyle;
         private int openedFrame;
-        private string pendingLabel;
-        private bool pendingReceipt;
         private CrtPage page;
         private float stateDirtyAt = -1f;
         private string armed;
@@ -111,6 +109,7 @@ namespace SubGame
         {
             GameSession.StateChanged += OnStateChanged;
             GameSession.AuditClosed += OnAuditClosed;
+            GameSession.SlipPrinted += OnSlip;
             All.Add(this);
         }
 
@@ -119,6 +118,7 @@ namespace SubGame
             All.Remove(this);
             GameSession.StateChanged -= OnStateChanged;
             GameSession.AuditClosed -= OnAuditClosed;
+            GameSession.SlipPrinted -= OnSlip;
             if (Focused == this) End();
         }
 
@@ -155,7 +155,6 @@ namespace SubGame
             openedFrame = Time.frameCount;
             status = "AWAITING SELECTION";
             statusStyle = CrtStyle.Normal;
-            pendingLabel = null;
             armed = null;
             UIState.PushBlock();
             GameSession.TransactionCompleted += OnResult;
@@ -332,9 +331,9 @@ namespace SubGame
                 else if (result.MoneyDelta > 0) status = "PAID OUT " + CrtPage.Money(result.MoneyDelta) + "   BALANCE " + CrtPage.Money(session != null ? session.Money : 0);
                 else status = string.IsNullOrEmpty(result.Message) ? "DONE" : result.Message.ToUpperInvariant();
                 statusStyle = CrtStyle.Ok;
-                // The kiosk's relay closes on the sale (UI-007: the machine acts, not just the number).
+                // The kiosk's relay closes on the sale (UI-007: the machine acts, not just the number). The slip comes from
+                // the server to every peer (OnSlip).
                 AudioDirector.PlayOneShot(SfxId.LeverClunk, crt.transform.position, 0.45f);
-                if (pendingReceipt && result.MoneyDelta != 0 && printer != null) printer.Print(ReceiptLines(result, session));
             }
             else
             {
@@ -342,41 +341,42 @@ namespace SubGame
                 statusStyle = CrtStyle.Warn;
             }
 
-            pendingLabel = null;
-            pendingReceipt = false;
             Render(false);
         }
 
         private const string Rule = "--------------------------";
 
-        /// <summary>The slip's head: the station, this terminal, the time and the crew number.</summary>
-        private void ReceiptHeader(List<string> lines)
+        /// <summary>The slip's head: the station, this terminal, the time and the number of the crew member it is for.</summary>
+        private void ReceiptHeader(List<string> lines, int crewNumber)
         {
-            int crew = 4471 + (Unity.Netcode.NetworkManager.Singleton != null ? (int)Unity.Netcode.NetworkManager.Singleton.LocalClientId : 0);
             lines.Add("HADAL REST STATION");
             lines.Add(Pad(displayName.ToUpperInvariant(), "TERM " + terminalNumber.ToString("00")));
-            lines.Add(Pad(DateTime.Now.ToString("dd MMM  HH:mm").ToUpperInvariant(), "CREW " + crew));
+            lines.Add(Pad(DateTime.Now.ToString("dd MMM  HH:mm").ToUpperInvariant(), "CREW " + crewNumber));
             lines.Add(Rule);
         }
 
-        private string[] ReceiptLines(TransactionResult result, GameSession session)
+        /// <summary>Every peer's copy of this terminal prints the same slip for a paid transaction (Pass 1, M-1).</summary>
+        private void OnSlip(GameSession.Slip slip)
         {
-            bool payout = result.MoneyDelta > 0;
-            int money = session != null ? session.Money : 0;
+            if (slip.Kind != kind || printer == null) return;
+            printer.Print(ReceiptLines(slip));
+        }
+
+        private string[] ReceiptLines(in GameSession.Slip slip)
+        {
+            bool payout = slip.MoneyDelta > 0;
             var lines = new List<string>(14);
-            ReceiptHeader(lines);
-            lines.Add(Pad(pendingLabel ?? "TRANSACTION", payout ? CrtPage.Money(result.MoneyDelta).TrimStart('0') : CrtPage.Money(-result.MoneyDelta).TrimStart('0')));
+            ReceiptHeader(lines, slip.CrewNumber);
+            lines.Add(Pad(string.IsNullOrEmpty(slip.Label) ? "TRANSACTION" : slip.Label, CrtPage.Money(Mathf.Abs(slip.MoneyDelta)).TrimStart('0')));
             lines.Add(Rule);
-            lines.Add(Pad(payout ? "PAID OUT" : "TOTAL", CrtPage.Money(Mathf.Abs(result.MoneyDelta))));
-            lines.Add(Pad("BALANCE", CrtPage.Money(money)));
-            if (payout && kind == TerminalKind.Salvage && session != null && session.State != null)
+            lines.Add(Pad(payout ? "PAID OUT" : "TOTAL", CrtPage.Money(Mathf.Abs(slip.MoneyDelta))));
+            lines.Add(Pad("BALANCE", CrtPage.Money(slip.Balance)));
+            if (slip.RatePercent >= 0)
             {
                 // A sale says who bought it and how far it got the crew toward the quota (milestone 1).
-                ExpeditionState s = session.State;
-                float rate = session.Quotes.SaleRate;
-                lines.Add(Pad(s.auditDay ? "COMPANY RATE" : "MARTA'S RATE", Mathf.RoundToInt(rate * 100f) + "%"));
-                lines.Add(Pad("SOLD THIS CYCLE", CrtPage.Money(s.soldThisCycle)));
-                lines.Add(Pad("QUOTA", CrtPage.Money(s.quotaTarget)));
+                lines.Add(Pad(slip.CompanyRate ? "COMPANY RATE" : "MARTA'S RATE", slip.RatePercent + "%"));
+                lines.Add(Pad("SOLD THIS CYCLE", CrtPage.Money(slip.Sold)));
+                lines.Add(Pad("QUOTA", CrtPage.Money(slip.Quota)));
             }
 
             lines.Add(Rule);
@@ -427,15 +427,15 @@ namespace SubGame
         {
             GameConfig config = GameSession.ActiveConfig;
             var lines = new List<string>(20);
-            ReceiptHeader(lines);
+            // The audit is the whole crew's, so every peer's slip carries the same number: the host's (Pass 1, C-5).
+            ReceiptHeader(lines, GameSession.CrewNumber(Unity.Netcode.NetworkManager.ServerClientId));
             lines.Add(Pad("QUOTA AUDIT", "CYCLE " + a.Cycle.ToString("00")));
             lines.Add(Pad("QUOTA", CrtPage.Money(a.Quota)));
             lines.Add(Pad("SOLD THIS CYCLE", CrtPage.Money(a.Sold)));
             if (a.Met)
             {
-                int rate = config != null ? Mathf.RoundToInt(config.OvertimeRate * 100f) : 0;
                 lines.Add(Pad("OVER QUOTA", CrtPage.Money(a.Sold - a.Quota)));
-                lines.Add(Pad("OVERTIME " + rate + "%", CrtPage.Money(a.Overtime)));
+                lines.Add(Pad("OVERTIME " + TerminalPages.Percent(config != null ? config.OvertimeRate : 0f), CrtPage.Money(a.Overtime)));
                 lines.Add(Rule);
                 lines.Add("QUOTA MET");
                 lines.Add(Pad("NEXT QUOTA", CrtPage.Money(a.NextQuota)));
@@ -512,13 +512,6 @@ namespace SubGame
             page.Footer($" [{DeviceGlyphs.Move}] SELECT  [{DeviceGlyphs.Confirm}] CONFIRM  [{DeviceGlyphs.Back}] EXIT");
             selected = Mathf.Clamp(selected, 0, Mathf.Max(0, page.Options.Count - 1));
             crt.Show(page, page.Options.Count > 0 ? selected : -1, typeOn);
-        }
-
-        /// <summary>Records what the next transaction is for (the receipt's line item).</summary>
-        internal void Pending(string label, bool receipt)
-        {
-            pendingLabel = label;
-            pendingReceipt = receipt;
         }
 
         internal static bool SubDocked => SubmarineVessel.Main != null && SubmarineVessel.Main.IsDocked;

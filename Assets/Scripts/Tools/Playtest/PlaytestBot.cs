@@ -1341,6 +1341,15 @@ namespace SubGame.Playtest
             int heard = toasts.Count;
             yield return HoldFor(0.9f, Key.C);
             yield return Wait(0.5f);
+            Transform dashScreen = FindDeep(sub.transform, "Screen_Sonar");
+            if (dashScreen != null)
+            {
+                SetGameView(1920, 1080);
+                yield return LookAtPoint(dashScreen.position + sub.transform.up * 0.05f);
+                yield return Wait(0.4f);
+                yield return MilestoneShot("12_dash_audit_day_refused");
+                yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
+            }
             Check(sub.IsDocked && !sub.IsReleasePending && !sub.IsLaunching, "holding C on audit day leaves the clamps on");
             Check(toasts.Skip(heard).Any(m => m.Contains("Audit day")), "and the helm says to close the audit at the expedition board");
             StationTerminal board = Terminal(TerminalKind.ExpeditionBoard);
@@ -2416,6 +2425,9 @@ namespace SubGame.Playtest
             Check(board.PageText.Contains("QUOTA " + CrtPage.Money(quota1)) && board.PageText.Contains("SOLD " + CrtPage.Money(0))
                   && board.PageText.Contains("DIVES LEFT " + config.DivesPerCycle) && board.PageText.Contains("MARTA PAYS 65%"),
                 "the board's idle screen shows the quota, what's sold, the dives left and today's rate");
+            SetGameView(1920, 1080);
+            yield return LookAtScreenFrom(board, 3f);
+            yield return MilestoneShot("01_board_idle_3m");
 
             // ---- sell a piece of the dock scrap to Marta
             ScrapPickup scrap = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).OrderBy(p => Vector3.Distance(p.transform.position, d.Position)).FirstOrDefault();
@@ -2426,6 +2438,7 @@ namespace SubGame.Playtest
             int marta = session.Quotes.PriceOf(value, config.BrokerRate), company = session.Quotes.PriceOf(value, config.CompanyRate);
             yield return OpenTerminal(exchange);
             Log("exchange, cycle 1:\n" + exchange.PageText);
+            yield return MilestoneShot("02_exchange_marta_vs_company");
             Check(exchange.PageText.Contains("MARTA") && exchange.PageText.Contains("COMPANY")
                   && exchange.PageText.Contains(CrtPage.Money(marta) + "  " + CrtPage.Money(company)),
                 $"the exchange prices the piece at Marta's rate beside the Company's ({marta} vs {company})");
@@ -2438,8 +2451,8 @@ namespace SubGame.Playtest
             Log("sale slip:\n" + (slip != null ? string.Join("\n", slip) : "(none)"));
             Check(slip != null && slip.Any(l => l.StartsWith("MARTA'S RATE") && l.EndsWith("65%")) && slip.Any(l => l.StartsWith("SOLD THIS CYCLE")),
                 "the slip says Marta's rate and how much is sold toward the quota");
-            yield return Tap(Key.Escape);
-            yield return Wait(0.4f);
+            yield return LookAtSlip(exchange);
+            yield return MilestoneShot("03_sale_slip");
 
             // ---- three dives: one is used each time the sub is back in the cradle
             for (int i = 1; i <= config.DivesPerCycle; i++)
@@ -2447,6 +2460,17 @@ namespace SubGame.Playtest
                 yield return QuickDive(sub);
                 s = session.SnapshotState();
                 Check(sub.IsDocked && s.divesLeft == config.DivesPerCycle - i && !s.expeditionStarted, $"dive {i} home: {s.divesLeft} left");
+                if (i != 1) continue;
+                // Pass 1, C-2: from the first launch the difficulty is the contract's. Its keys are refused.
+                string difficulty0 = s.difficultyId;
+                yield return OpenTerminal(board);
+                Log("board after the first dive:\n" + board.PageText);
+                Check(board.PageText.Contains("SET FOR THIS CONTRACT"), "after the first launch the board says the difficulty is set for the contract");
+                yield return Tap(Key.Digit4);   // keys 1-3 are the destinations, 4 the first difficulty
+                yield return Wait(0.6f);
+                Check(session.SnapshotState().difficultyId == difficulty0 && board.PageText.Contains("NOT AVAILABLE"), "and a difficulty key is refused");
+                yield return Tap(Key.Escape);
+                yield return Wait(0.4f);
             }
 
             Check(s.auditDay, "after the last dive it is audit day");
@@ -2462,6 +2486,7 @@ namespace SubGame.Playtest
             int holdCompany = session.Quotes.QuoteScrap(session.State.cargoHold, config.CompanyRate);
             yield return OpenTerminal(exchange);
             Log("exchange, audit day:\n" + exchange.PageText);
+            yield return MilestoneShot("04_exchange_audit_day");
             Check(exchange.PageText.Contains("AUDIT DAY") && exchange.PageText.Contains("COMPANY") && !exchange.PageText.Contains("MARTA  COMPANY"),
                 "on audit day the exchange shows only the Company's price");
             money0 = session.Money;
@@ -2478,6 +2503,7 @@ namespace SubGame.Playtest
             yield return OpenTerminal(board);
             Log("board, quota met:\n" + board.PageText);
             Check(board.PageText.Contains("QUOTA MET"), "with the quota met the audit row says so");
+            yield return MilestoneShot("05_board_audit_day_met");
             yield return Tap(Key.Digit1);
             yield return Wait(2.8f);
             s = session.SnapshotState();
@@ -2491,18 +2517,38 @@ namespace SubGame.Playtest
             Check(slip != null && slip.Contains("QUOTA MET") && slip.Any(l => l.StartsWith("NEXT QUOTA") && l.EndsWith(CrtPage.Money(quota2))),
                 "the board prints the audit slip with the next quota");
             Check(board.PageText.Contains("QUOTA MET"), "and its status line says quota met");
-            yield return Tap(Key.Escape);
-            yield return Wait(0.4f);
+            yield return MilestoneShot("06_board_after_audit");
+            yield return LookAtSlip(board);
+            yield return MilestoneShot("07_audit_slip");
             Check(session.Quotes.SaleRate < 0.99f, "after the audit Marta buys again");
 
-            // ---- cycle 2: stock up, carry a piece, dive three times, sell nothing
+            // ---- cycle 2: stock up, carry a piece, dive twice, sell nothing
             Check(session.DebugBuyUpgrade("upg_tanks").Success, "an upgrade bought in cycle 2");
             session.State.AddStores("supply_patch_kit", 2);
             session.State.cargoHold.Add(new ScrapRecord("scrap_idol", 200));
-            for (int i = 1; i <= config.DivesPerCycle; i++) yield return QuickDive(sub);
+            for (int i = 1; i < config.DivesPerCycle; i++) yield return QuickDive(sub);
+
+            // ---- Pass 1, C-1: a dry tank in the cradle. The board offers to scrub the last dive (two presses).
+            session.State.subFuel = 0f;
+            session.State.money = 0;
+            yield return OpenTerminal(board);
+            Log("board, tank dry:\n" + board.PageText);
+            Check(board.PageText.Contains("SCRUB THE NEXT DIVE"), "docked with a dry tank the board offers to scrub the dive");
+            yield return MilestoneShot("08a_board_scrub");
+            yield return Tap(Key.Digit1);
+            yield return Wait(0.5f);
+            Check(session.SnapshotState().divesLeft == 1 && board.PageText.Contains("SELECT AGAIN"), "the first press only warns");
+            yield return Tap(Key.Digit1);
+            yield return Wait(0.8f);
             s = session.SnapshotState();
-            Check(s.auditDay && s.cycle == 2, "cycle 2's audit day");
+            Check(s.auditDay && s.cycle == 2 && s.divesLeft == 0, "the second scrubs it: cycle 2's audit day");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
             d.Inventory.ServerTryAdd(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_lantern")), 50));
+            // Pass 1, C-3: a piece left on the deck before the audit closes short.
+            session.ServerSpawnScrap(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_compass")), 77), d.Position + d.transform.forward * 1.2f, Quaternion.identity);
+            yield return Wait(0.3f);
+            int stashSpots = ScrapSpawnPoint.All.Count(p => p != null && p.Item != null);
 
             // ---- close it short: two presses, then fired
             yield return OpenTerminal(board);
@@ -2512,6 +2558,7 @@ namespace SubGame.Playtest
             s = session.SnapshotState();
             Log("board after one press:\n" + board.PageText);
             Check(s.cycle == 2 && s.auditDay && board.PageText.Contains("SELECT AGAIN"), "short, the first press only warns");
+            yield return MilestoneShot("08_board_short_first_press");
             yield return Tap(Key.Digit1);
             yield return Wait(2.8f);
             s = session.SnapshotState();
@@ -2520,13 +2567,77 @@ namespace SubGame.Playtest
                 "fired: the contract starts again at cycle 1");
             Check(s.money == config.StartingMoney && s.upgrades.Count == 0 && s.shipStores.Count == 0 && s.cargoHold.Count == 0 && d.Inventory.Count == 0,
                 "and the ledger is a new expedition's: money, upgrades, stores, hold and the diver's hands");
+            ScrapPickup[] lying = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).Where(p => p != null && p.IsSpawned).ToArray();
+            Log($"scrap in the station after firing: {lying.Length} pieces, {lying.Count(p => p.ServerSpawnId != null)} from the stash (stash spots {stashSpots})");
+            Check(!lying.Any(p => p.ServerSpawnId == null) && lying.Count(p => p.ServerSpawnId != null) == stashSpots,
+                "the piece left on the deck went too, and the dock stash is back for the new crew");
             slip = board.Printer != null ? board.Printer.LastLines : null;
             Log("termination slip:\n" + (slip != null ? string.Join("\n", slip) : "(none)"));
             Check(slip != null && slip.Contains("NOTICE OF TERMINATION") && slip.Any(l => l.StartsWith("SHORTFALL")), "the board prints the termination notice");
             Check(board.PageText.Contains("CONTRACT TERMINATED"), "and its status line says so");
-            yield return Tap(Key.Escape);
-            yield return Wait(0.4f);
+            yield return MilestoneShot("09_board_terminated");
+            yield return LookAtSlip(board);
+            yield return MilestoneShot("10_termination_slip");
+            yield return LookAtScreenFrom(board, 3f);
+            yield return MilestoneShot("11_board_idle_new_ledger");
             Check(sub.CanUndock(out _), "the new crew can launch");
+        }
+
+        /// <summary>Milestone 1 evidence: Docs/Milestones/M1_Screenshots/{tag}/{name}.jpg, the tag from the subgame.m1tag
+        /// pref (so a pass's before and after sit side by side).</summary>
+        private IEnumerator MilestoneShot(string name)
+        {
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Milestones", "M1_Screenshots",
+                PlayerPrefs.GetString("subgame.m1tag", "latest"));
+            Directory.CreateDirectory(dir);
+            yield return ShotTo(Path.Combine(dir, name + ".jpg"));
+        }
+
+        /// <summary>Stands back from a terminal and looks at its screen, as a diver crossing the hangar would.</summary>
+        private IEnumerator LookAtScreenFrom(StationTerminal t, float distance)
+        {
+            if (StationTerminal.Focused == t)
+            {
+                yield return Tap(Key.Escape);
+                yield return Wait(0.4f);
+            }
+
+            Vector3 screen = t.Crt != null && t.Crt.Screen != null ? t.Crt.Screen.bounds.center : InteractPoint(t);
+            Vector3 face = t.transform.forward;
+            face.y = 0f;
+            Vector3 stand = screen + face.normalized * distance;
+            stand.y = 0.02f;
+            DiverController.Local.DebugTeleportWorld(stand, screen);
+            yield return Wait(0.6f);
+            yield return LookAtPoint(screen, 0.5f);
+            yield return Wait(0.6f);
+        }
+
+        /// <summary>Steps back from a terminal and looks at the slip hanging from its printer.</summary>
+        private IEnumerator LookAtSlip(StationTerminal t)
+        {
+            if (StationTerminal.Focused == t)
+            {
+                yield return Tap(Key.Escape);
+                yield return Wait(0.4f);
+            }
+
+            MeshRenderer slip = t.Printer != null ? t.Printer.GetComponentsInChildren<MeshRenderer>().FirstOrDefault(r => r.name == "Receipt") : null;
+            if (slip == null)
+            {
+                Log("  (no slip hanging)");
+                yield break;
+            }
+
+            Vector3 at = slip.bounds.center;
+            Vector3 face = t.Printer.transform.forward;
+            face.y = 0f;
+            Vector3 stand = at + face.normalized * 0.55f;
+            stand.y = 0.02f;
+            DiverController.Local.DebugTeleportWorld(stand, at);
+            yield return Wait(0.5f);
+            yield return LookAtPoint(at, 0.4f);
+            yield return Wait(0.4f);
         }
 
         private IEnumerator PickUp(ScrapPickup scrap)
