@@ -75,7 +75,9 @@ namespace SubGame
             GameSession session = GameSession.Instance;
             SubmarineVessel sub = SubmarineVessel.Main;
             DiverController me = DiverController.Local;
-            bool course = session != null && session.SelectedMap != null;
+            // On audit day step 1 ("plot a course at the expedition board") opens again, so its NEXT lamp sends the crew
+            // to the board, where the audit closes (milestone 1).
+            bool course = session != null && session.SelectedMap != null && (session.State == null || !session.State.auditDay);
             bool fuel = course && sub != null && sub.HasPower && !sub.LowFuelForTrip;
             bool aboard = sub != null && me != null && me.CurrentInterior != null && me.CurrentInterior == sub.Interior;
             PilotSeat seat = sub != null ? sub.Seat : null;

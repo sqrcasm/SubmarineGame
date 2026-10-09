@@ -212,13 +212,21 @@ namespace SubGame
                 return false;
             }
 
+            // Milestone 1: after the cycle's last dive the Company wants its audit before anything else leaves the
+            // cradle. Checked first, because fuel wouldn't help. Runs on the server too (UndockRpc), so it holds in co-op.
+            GameSession session = GameSession.Instance;
+            if (session != null && session.State != null && session.State.auditDay)
+            {
+                reason = "Audit day: close the audit at the expedition board";
+                return false;
+            }
+
             if (!HasPower)
             {
                 reason = "Tank empty: buy fuel at the pump";
                 return false;
             }
 
-            GameSession session = GameSession.Instance;
             if (session != null && session.SelectedMap == null)
             {
                 reason = "No destination: set one at the expedition board";

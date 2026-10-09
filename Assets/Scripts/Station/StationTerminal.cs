@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using SubGame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -62,12 +63,27 @@ namespace SubGame
         private bool pendingReceipt;
         private CrtPage page;
         private float stateDirtyAt = -1f;
+        private string armed;
+        private float armedUntil;
 
         public TerminalKind Kind => kind;
         public string DisplayName => displayName;
         public string Eyebrow => eyebrow;
         public string Flavor => flavor;
         public CrtDisplay Crt => crt;
+        public ReceiptPrinter Printer => printer;
+
+        /// <summary>The page last sent to the screen, one line per row (for the playtest bot).</summary>
+        public string PageText
+        {
+            get
+            {
+                if (page == null) return string.Empty;
+                var sb = new System.Text.StringBuilder();
+                foreach ((string text, CrtStyle _) in page.Lines) sb.Append(text).Append('\n');
+                return sb.ToString();
+            }
+        }
 
         public void Configure(TerminalKind newKind, string newName, string newEyebrow, string newFlavor, string newPrompt, Light lamp)
         {
@@ -94,6 +110,7 @@ namespace SubGame
         private void OnEnable()
         {
             GameSession.StateChanged += OnStateChanged;
+            GameSession.AuditClosed += OnAuditClosed;
             All.Add(this);
         }
 
@@ -101,6 +118,7 @@ namespace SubGame
         {
             All.Remove(this);
             GameSession.StateChanged -= OnStateChanged;
+            GameSession.AuditClosed -= OnAuditClosed;
             if (Focused == this) End();
         }
 
@@ -138,6 +156,7 @@ namespace SubGame
             status = "AWAITING SELECTION";
             statusStyle = CrtStyle.Normal;
             pendingLabel = null;
+            armed = null;
             UIState.PushBlock();
             GameSession.TransactionCompleted += OnResult;
             Camera cam = diver.PlayerCamera;
@@ -328,26 +347,116 @@ namespace SubGame
             Render(false);
         }
 
+        private const string Rule = "--------------------------";
+
+        /// <summary>The slip's head: the station, this terminal, the time and the crew number.</summary>
+        private void ReceiptHeader(List<string> lines)
+        {
+            int crew = 4471 + (Unity.Netcode.NetworkManager.Singleton != null ? (int)Unity.Netcode.NetworkManager.Singleton.LocalClientId : 0);
+            lines.Add("HADAL REST STATION");
+            lines.Add(Pad(displayName.ToUpperInvariant(), "TERM " + terminalNumber.ToString("00")));
+            lines.Add(Pad(DateTime.Now.ToString("dd MMM  HH:mm").ToUpperInvariant(), "CREW " + crew));
+            lines.Add(Rule);
+        }
+
         private string[] ReceiptLines(TransactionResult result, GameSession session)
         {
-            DateTime now = DateTime.Now;
-            int crew = 4471 + (Unity.Netcode.NetworkManager.Singleton != null ? (int)Unity.Netcode.NetworkManager.Singleton.LocalClientId : 0);
             bool payout = result.MoneyDelta > 0;
             int money = session != null ? session.Money : 0;
-            return new[]
+            var lines = new List<string>(14);
+            ReceiptHeader(lines);
+            lines.Add(Pad(pendingLabel ?? "TRANSACTION", payout ? CrtPage.Money(result.MoneyDelta).TrimStart('0') : CrtPage.Money(-result.MoneyDelta).TrimStart('0')));
+            lines.Add(Rule);
+            lines.Add(Pad(payout ? "PAID OUT" : "TOTAL", CrtPage.Money(Mathf.Abs(result.MoneyDelta))));
+            lines.Add(Pad("BALANCE", CrtPage.Money(money)));
+            if (payout && kind == TerminalKind.Salvage && session != null && session.State != null)
             {
-                "HADAL REST STATION",
-                Pad(displayName.ToUpperInvariant(), "TERM " + terminalNumber.ToString("00")),
-                Pad(now.ToString("dd MMM  HH:mm").ToUpperInvariant(), "CREW " + crew),
-                "--------------------------",
-                Pad(pendingLabel ?? "TRANSACTION", payout ? CrtPage.Money(result.MoneyDelta).TrimStart('0') : CrtPage.Money(-result.MoneyDelta).TrimStart('0')),
-                "--------------------------",
-                Pad(payout ? "PAID OUT" : "TOTAL", CrtPage.Money(Mathf.Abs(result.MoneyDelta))),
-                Pad("BALANCE", CrtPage.Money(money)),
-                "--------------------------",
-                payout ? "WEIGHED TWICE, PAID ONCE" : "CREW LOSS NOT REFUNDABLE",
-                "KEEP THIS SLIP",
-            };
+                // A sale says who bought it and how far it got the crew toward the quota (milestone 1).
+                ExpeditionState s = session.State;
+                float rate = session.Quotes.SaleRate;
+                lines.Add(Pad(s.auditDay ? "COMPANY RATE" : "MARTA'S RATE", Mathf.RoundToInt(rate * 100f) + "%"));
+                lines.Add(Pad("SOLD THIS CYCLE", CrtPage.Money(s.soldThisCycle)));
+                lines.Add(Pad("QUOTA", CrtPage.Money(s.quotaTarget)));
+            }
+
+            lines.Add(Rule);
+            lines.Add(payout ? "WEIGHED TWICE, PAID ONCE" : "CREW LOSS NOT REFUNDABLE");
+            lines.Add("KEEP THIS SLIP");
+            return lines.ToArray();
+        }
+
+        // ------------------------------------------------------------------ the audit (milestone 1)
+
+        /// <summary>
+        /// Two-step confirmation for an option that can't be undone (closing the audit short fires the crew): the first
+        /// press arms it and warns on the status line, a second press within 4 s goes through.
+        /// </summary>
+        internal bool Confirm(string what, string warning)
+        {
+            if (armed == what && Time.unscaledTime <= armedUntil)
+            {
+                armed = null;
+                return true;
+            }
+
+            armed = what;
+            armedUntil = Time.unscaledTime + 4f;
+            status = warning;
+            statusStyle = CrtStyle.Warn;
+            AudioDirector.PlayUI(SfxId.UiDeny);
+            return false;
+        }
+
+        /// <summary>Every peer's expedition board prints the same audit slip; the one in use also shows the verdict on its
+        /// status line. A missed quota's slip is the termination notice.</summary>
+        private void OnAuditClosed(AuditResult audit)
+        {
+            if (kind != TerminalKind.ExpeditionBoard) return;
+            if (printer != null) printer.Print(AuditSlip(audit));
+            Vector3 at = crt != null ? crt.transform.position : transform.position;
+            AudioDirector.PlayOneShot(audit.Met ? SfxId.Register : SfxId.Alarm, at, audit.Met ? 0.9f : 0.7f);
+            if (Focused != this) return;
+            status = !audit.Met ? "CONTRACT TERMINATED. NEW LEDGER OPENED."
+                : audit.Overtime > 0 ? "QUOTA MET. OVERTIME " + CrtPage.Money(audit.Overtime)
+                : "QUOTA MET.";
+            statusStyle = audit.Met ? CrtStyle.Ok : CrtStyle.Warn;
+            Render(false);
+        }
+
+        private string[] AuditSlip(in AuditResult a)
+        {
+            GameConfig config = GameSession.ActiveConfig;
+            var lines = new List<string>(20);
+            ReceiptHeader(lines);
+            lines.Add(Pad("QUOTA AUDIT", "CYCLE " + a.Cycle.ToString("00")));
+            lines.Add(Pad("QUOTA", CrtPage.Money(a.Quota)));
+            lines.Add(Pad("SOLD THIS CYCLE", CrtPage.Money(a.Sold)));
+            if (a.Met)
+            {
+                int rate = config != null ? Mathf.RoundToInt(config.OvertimeRate * 100f) : 0;
+                lines.Add(Pad("OVER QUOTA", CrtPage.Money(a.Sold - a.Quota)));
+                lines.Add(Pad("OVERTIME " + rate + "%", CrtPage.Money(a.Overtime)));
+                lines.Add(Rule);
+                lines.Add("QUOTA MET");
+                lines.Add(Pad("NEXT QUOTA", CrtPage.Money(a.NextQuota)));
+                lines.Add(a.NextDives == 1 ? "DUE AFTER 1 DIVE" : "DUE AFTER " + a.NextDives + " DIVES");
+                lines.Add(Rule);
+                lines.Add("THE COMPANY IS SATISFIED");
+            }
+            else
+            {
+                lines.Add(Pad("SHORTFALL", CrtPage.Money(a.Quota - a.Sold)));
+                lines.Add(Rule);
+                lines.Add("NOTICE OF TERMINATION");
+                lines.Add("CONTRACT VOID AS OF TODAY");
+                lines.Add("VESSEL, STORES AND CARGO");
+                lines.Add("REVERT TO THE COMPANY");
+                lines.Add(Rule);
+                lines.Add("NEW CREW LEDGER OPENED");
+            }
+
+            lines.Add("KEEP THIS SLIP");
+            return lines.ToArray();
         }
 
         private static string Pad(string left, string right)

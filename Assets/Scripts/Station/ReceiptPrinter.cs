@@ -26,8 +26,12 @@ namespace SubGame
 
         public void Configure(Transform slotTransform) => slot = slotTransform;
 
+        /// <summary>The text of the last slip printed (for the playtest bot).</summary>
+        public string[] LastLines { get; private set; }
+
         public void Print(string[] lines)
         {
+            LastLines = lines;
             if (slot == null) slot = transform;
             if (current != null) TearOff(current);
             if (feeding != null) StopCoroutine(feeding);

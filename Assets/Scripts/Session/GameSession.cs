@@ -27,6 +27,9 @@ namespace SubGame
         /// <summary>Raised on the requesting peer when one of its transactions completes.</summary>
         public static event Action<TransactionResult> TransactionCompleted;
 
+        /// <summary>Raised on every peer when the Company closes an audit (the expedition board prints the slip).</summary>
+        public static event Action<AuditResult> AuditClosed;
+
         [SerializeField] private GameConfig config;
         [SerializeField] private bool persist = true;
         [SerializeField] private string saveSlot = SaveSystem.DefaultSlot;
@@ -92,6 +95,7 @@ namespace SubGame
             Instance = null;
             StateChanged = null;
             TransactionCompleted = null;
+            AuditClosed = null;
         }
 
         public string FormatMoney(int amount) => config != null ? config.FormatMoney(amount) : "$" + amount;
@@ -114,11 +118,17 @@ namespace SubGame
                     Toast.Show(loaded == LoadResult.NewerVersion ? "Save from a newer version kept aside. New expedition." : "Save damaged: kept aside. New expedition.", 6f);
                 }
 
-                if (loaded != LoadResult.Loaded || state == null) state = ExpeditionState.CreateNew(config);
+                if (loaded != LoadResult.Loaded || state == null) state = ExpeditionState.CreateNew(config, CrewSize);
                 if (config != null && config.FindMap(state.selectedMapId) == null && config.DefaultMap != null) state.selectedMapId = config.DefaultMap.Id;
                 economy = new EconomyService(config, state);
                 quotes = economy;
+                // A save from before the quota opens cycle 1 here, and a dive that was under way when the game closed
+                // ends here: the sub is back in the cradle, so the dive is used.
+                bool atSea = state.expeditionStarted;
+                if (economy.Resume(CrewSize) && atSea)
+                    Debug.Log($"[Quota] the last session closed at sea: that dive is used ({state.divesLeft} left, audit day {state.auditDay})");
                 NetworkManager.OnClientConnectedCallback += OnClientConnected;
+                NetworkManager.OnClientDisconnectCallback += OnClientDisconnected;
                 ServerSpawnWorld();
                 Save();
                 RaiseChanged();
@@ -134,7 +144,11 @@ namespace SubGame
             if (IsServer)
             {
                 Save();
-                if (NetworkManager != null) NetworkManager.OnClientConnectedCallback -= OnClientConnected;
+                if (NetworkManager != null)
+                {
+                    NetworkManager.OnClientConnectedCallback -= OnClientConnected;
+                    NetworkManager.OnClientDisconnectCallback -= OnClientDisconnected;
+                }
             }
 
             if (Instance == this) Instance = null;
@@ -145,9 +159,30 @@ namespace SubGame
             if (IsServer) Save();
         }
 
+        /// <summary>Players in the session, the host included (server only). The quota is sized for it until the
+        /// cycle's first launch.</summary>
+        private int CrewSize => NetworkManager != null && NetworkManager.IsServer ? Mathf.Max(1, NetworkManager.ConnectedClientsIds.Count) : 1;
+
         private void OnClientConnected(ulong clientId)
         {
-            if (clientId != NetworkManager.ServerClientId) SnapshotRpc(JsonUtility.ToJson(state), RpcTarget.Single(clientId, RpcTargetUse.Temp));
+            if (clientId == NetworkManager.ServerClientId || state == null) return;
+            // A late joiner gets the current cycle. Joining before the cycle's first launch also resizes its quota, and
+            // then every peer needs the new snapshot.
+            if (economy.SetCrew(CrewSize)) ServerCommit();
+            else SnapshotRpc(JsonUtility.ToJson(state), RpcTarget.Single(clientId, RpcTargetUse.Temp));
+        }
+
+        private void OnClientDisconnected(ulong clientId)
+        {
+            if (!IsSpawned || state == null || clientId == NetworkManager.ServerClientId || NetworkManager.ShutdownInProgress) return;
+            // The leaving player may still be in the list while the callback runs.
+            int crew = 0;
+            foreach (ulong id in NetworkManager.ConnectedClientsIds)
+            {
+                if (id != clientId) crew++;
+            }
+
+            if (economy.SetCrew(Mathf.Max(1, crew))) ServerCommit();
         }
 
         private void ServerSpawnWorld()
@@ -308,6 +343,7 @@ namespace SubGame
         public void RequestTakeCargo() => TakeRpc();
         public void RequestSelectMap(MapDefinition map) => SelectMapRpc(IndexOf(config.Maps, map));
         public void RequestSetDifficulty(DifficultyDefinition difficulty) => DifficultyRpc(IndexOf(config.Difficulties, difficulty));
+        public void RequestCloseAudit() => CloseAuditRpc();
         public void RequestResetSave() => ResetRpc();
 
         private static int IndexOf<T>(IReadOnlyList<T> list, T item) where T : class
@@ -481,11 +517,55 @@ namespace SubGame
                 return;
             }
 
-            state = ExpeditionState.CreateNew(config);
+            state = ExpeditionState.CreateNew(config, CrewSize);
             if (config.DefaultMap != null) state.selectedMapId = config.DefaultMap.Id;
             economy = new EconomyService(config, state);
             quotes = economy;
             Complete(new TransactionResult(TransactionStatus.Ok, 0, 0f, "New expedition ledger opened."), sender, SfxId.Register);
+        }
+
+        // ------------------------------------------------------------------ the audit (GameplayLoop §3)
+
+        [Rpc(SendTo.Server)]
+        private void CloseAuditRpc(RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (RefuseAway(sender, TerminalKind.ExpeditionBoard)) return;
+            AuditResult audit = economy.CloseAudit(CrewSize);
+            if (!audit.Closed)
+            {
+                Reply(sender, audit.ToTransaction(), SfxId.None);
+                return;
+            }
+
+            // Fired: the hold, stores and upgrades went with the ledger (reset in place); what the divers carry goes too.
+            if (audit.Fired) ServerRepossessCarried();
+            Debug.Log($"[Quota] audit, cycle {audit.Cycle}: sold {audit.Sold} of {audit.Quota}, " +
+                      (audit.Met ? $"met, overtime {audit.Overtime}, next quota {audit.NextQuota}" : "missed: crew terminated, new ledger"));
+            ServerCommit();
+            Reply(sender, audit.ToTransaction(), audit.Met ? SfxId.Register : SfxId.None);
+            AuditClosedRpc(audit.Cycle, audit.Quota, audit.Sold, audit.Overtime, audit.NextQuota, audit.NextDives, audit.Met);
+        }
+
+        /// <summary>Every peer's copy of the board prints the same slip (sent after the snapshot and the reply).</summary>
+        [Rpc(SendTo.Everyone)]
+        private void AuditClosedRpc(int cycle, int quota, int sold, int overtime, int nextQuota, int nextDives, bool met)
+        {
+            AuditResult audit = met
+                ? AuditResult.Passed(cycle, quota, sold, overtime, nextQuota, nextDives, string.Empty)
+                : AuditResult.Terminated(cycle, quota, sold, string.Empty);
+            AuditClosed?.Invoke(audit);
+        }
+
+        private void ServerRepossessCarried()
+        {
+            foreach (DiverController diver in DiverController.All)
+            {
+                if (diver == null || diver.Inventory == null) continue;
+                diver.Inventory.ServerTakeAll(carriedScratch);
+            }
+
+            carriedScratch.Clear();
         }
 
         // ------------------------------------------------------------------ expedition flow (server)
@@ -500,18 +580,23 @@ namespace SubGame
             return fee;
         }
 
+        /// <summary>The clamps let go: the dive is under way and the cycle's quota is fixed. (Audit day never gets here:
+        /// <see cref="SubmarineVessel.CanUndock"/> refuses the launch; only a forced debug launch can.)</summary>
         public void ServerBeginExpedition()
         {
             if (!IsServer) return;
-            state.expeditionStarted = true;
+            TransactionResult dive = economy.BeginDive();
+            if (!dive.Success) Debug.LogWarning("[Quota] forced launch not counted: " + dive.Message);
             ServerCommit();
         }
 
+        /// <summary>Back in the cradle, docked or towed home: the dive is used (the last one makes it audit day), and the
+        /// difficulty can be changed again before the next launch (CR-17).</summary>
         public void ServerEndExpedition()
         {
             if (!IsServer) return;
-            // Back in the cradle: the difficulty can be changed again before the next launch (CR-17).
-            state.expeditionStarted = false;
+            TransactionResult dive = economy.EndDive();
+            if (dive.Success) Debug.Log($"[Quota] {dive.Message} Cycle {state.cycle}: sold {state.soldThisCycle} of {state.quotaTarget}.");
             ServerCommit();
         }
 

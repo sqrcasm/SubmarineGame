@@ -232,6 +232,11 @@ namespace SubGame
             {
                 page.Add(" SEALING THE HATCH_");
             }
+            else if (GameSession.Instance != null && GameSession.Instance.State != null && GameSession.Instance.State.auditDay)
+            {
+                // No launch until the audit closes: the dash says where to go instead of offering the clamps.
+                page.Add(" AUDIT DAY. SEE THE BOARD.", CrtStyle.Warn);
+            }
             else
             {
                 float hold = seat != null ? seat.ReleaseProgress : 0f;
