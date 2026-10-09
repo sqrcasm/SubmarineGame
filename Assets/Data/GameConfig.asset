@@ -17,10 +17,12 @@ MonoBehaviour:
   startingHullFraction: 1
   fuelPricePerLiter: 2
   repairPricePerHullPoint: 4
+  towFeeFraction: 0.25
+  towFeeMinimum: 60
   currencySymbol: $
   carrySlots: 4
   firstQuota: 1000
-  quotaGrowth: 1.5
+  quotaGrowth: 1.8
   quotaStep: 50
   divesPerCycle: 3
   crewQuotaMultipliers:

@@ -114,10 +114,14 @@ namespace SubGame.EditorTools
 
             var config = BuildUtil.LoadOrCreate<GameConfig>(ConfigPath);
             config.EditorSetup(600, 0.7f, 1f, 2f, 4f, 4, stats, allItems, stock, upgrades, maps, difficulties, difficulties[1], maps[0]);
-            // The contract (GameplayLoop §3, milestone 1): Q1 1,000, then x1.5 to the nearest 50; three dives a cycle;
-            // quota x0.6 solo, x0.85 for two, x1 for three or more; Marta pays 65 %, the Company 100 % on audit day;
-            // overtime 20 % of the overshoot.
-            config.EditorSetupContract(1000, 1.5f, 50, 3, new[] { 0.6f, 0.85f, 1f }, 0.65f, 1f, 0.2f);
+            // The contract (GameplayLoop §3, milestone 1): Q1 1,000, then x1.8 to the nearest 50 (1,800, 3,250, 5,850);
+            // three dives a cycle; quota x0.6 solo, x0.85 for two, x1 for three or more; Marta pays 65 %, the Company 100 %
+            // on audit day; overtime 20 % of the overshoot. The growth was x1.5 in the design; the balance simulation found
+            // that three good chapel dives (about $2,700 at the Company rate) carried x1.5's Q3 of $2,250 in 97 % of runs,
+            // so Q3 didn't need the foundry. At x1.8 a chapel-only crew makes Q3 in 1 % (Pass 1, B-1).
+            config.EditorSetupContract(1000, 1.8f, 50, 3, new[] { 0.6f, 0.85f, 1f }, 0.65f, 1f, 0.2f);
+            // The emergency tow (CR-05, D-13): a quarter of the funds, at least $60.
+            config.EditorSetupTow(0.25f, 60);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");
