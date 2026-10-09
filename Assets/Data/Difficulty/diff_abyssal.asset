@@ -14,9 +14,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: SubGame.Core::SubGame.Core.DifficultyDefinition
   id: diff_abyssal
   displayName: Abyssal
-  description: Dear fuel, stingy buyers, brittle hulls and hungry things.
+  description: Dear fuel, stingy buyers, brittle hulls, hungry things and a hungrier
+    Company.
   fuelCostMultiplier: 1.35
   scrapValueMultiplier: 0.85
   monsterAggression: 1.6
   hullDamageMultiplier: 1.4
   upgradeCostMultiplier: 1.2
+  quotaMultiplier: 1.2

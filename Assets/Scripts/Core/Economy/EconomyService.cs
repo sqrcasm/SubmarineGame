@@ -95,22 +95,34 @@ namespace SubGame.Core
 
         // ---------- Scrap ----------
 
-        public int QuoteScrap(IReadOnlyList<ScrapRecord> scrap)
+        /// <summary>What the salvage exchange pays today: Marta's rate (her broker's cut taken), or the Company's on
+        /// audit day.</summary>
+        public float SaleRate => Contract.SaleRate(config, state);
+
+        /// <summary>What one piece of this value sells for at the given rate, the difficulty's scrap multiplier included.</summary>
+        public int PriceOf(int value, float rate) => Contract.Price(value, ScrapValueMultiplier, rate);
+
+        /// <summary>What the scrap sells for today.</summary>
+        public int QuoteScrap(IReadOnlyList<ScrapRecord> scrap) => QuoteScrap(scrap, SaleRate);
+
+        public int QuoteScrap(IReadOnlyList<ScrapRecord> scrap, float rate)
         {
             int total = 0;
-            for (int i = 0; i < scrap.Count; i++) total += Mathf.RoundToInt(scrap[i].value * ScrapValueMultiplier);
+            for (int i = 0; i < scrap.Count; i++) total += PriceOf(scrap[i].value, rate);
             return total;
         }
 
-        /// <summary>Credits the crew for the given scrap. The caller removes the items from wherever they were carried.</summary>
+        /// <summary>Credits the crew for the given scrap at today's rate. The sale counts toward the quota at the price
+        /// paid. The caller removes the items from wherever they were carried.</summary>
         public TransactionResult SellScrap(IReadOnlyList<ScrapRecord> scrap)
         {
             if (scrap == null || scrap.Count == 0) return TransactionResult.Fail(TransactionStatus.NothingToDo, "No scrap to sell.");
             int total = QuoteScrap(scrap);
             state.money += total;
             state.totalEarned += total;
+            state.soldThisCycle += total;
             return new TransactionResult(TransactionStatus.Ok, total, scrap.Count,
-                $"Sold {scrap.Count} item{(scrap.Count == 1 ? "" : "s")} for {config.FormatMoney(total)}.");
+                $"Sold {scrap.Count} item{(scrap.Count == 1 ? "" : "s")} to {(state.auditDay ? "the Company" : "Marta")} for {config.FormatMoney(total)}.");
         }
 
         // ---------- Supplies ----------
@@ -185,6 +197,7 @@ namespace SubGame.Core
             if (difficulty == null) return TransactionResult.Fail(TransactionStatus.Invalid, "Unknown difficulty.");
             if (state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.Locked, "Difficulty is locked once the expedition has launched.");
             state.difficultyId = difficulty.Id;
+            ResizeQuota();
             return new TransactionResult(TransactionStatus.Ok, 0, 0f, $"Difficulty set to {difficulty.DisplayName}.");
         }
 
@@ -195,5 +208,133 @@ namespace SubGame.Core
             state.selectedMapId = map.Id;
             return new TransactionResult(TransactionStatus.Ok, 0, 0f, $"Course plotted for {map.DisplayName}.");
         }
+
+        // ---------- The contract (quota cycle, GameplayLoop §3) ----------
+
+        /// <summary>Opens cycle 1 on a ledger with no contract yet (a new one, or a save from before the quota). True
+        /// when it opened one.</summary>
+        public bool OpenContract(int crew)
+        {
+            if (state.cycle >= 1) return false;
+            Contract.StartCycle(config, state, 1, crew);
+            return true;
+        }
+
+        /// <summary>
+        /// A ledger the server has just loaded or created. Opens the contract if it has none, and ends a dive that was
+        /// under way when it was saved: the sub always comes back in the cradle, so quitting at sea is the same as
+        /// coming home, and the dive is used. True when the state changed.
+        /// </summary>
+        public bool Resume(int crew)
+        {
+            bool changed = OpenContract(crew);
+            if (state.expeditionStarted) changed |= EndDive().Success;
+            changed |= SetCrew(crew);
+            return changed;
+        }
+
+        /// <summary>Sizes the quota to the crew until the cycle's first launch fixes it. True when the state changed.</summary>
+        public bool SetCrew(int crew)
+        {
+            crew = Mathf.Max(1, crew);
+            if (state.quotaFixed || state.cycle < 1 || crew == state.quotaCrew) return false;
+            state.quotaCrew = crew;
+            ResizeQuota();
+            return true;
+        }
+
+        private void ResizeQuota()
+        {
+            if (state.quotaFixed || state.cycle < 1) return;
+            state.quotaTarget = Contract.Quota(config, state.cycle, Difficulty, Mathf.Max(1, state.quotaCrew));
+        }
+
+        /// <summary>A launch. Refused on audit day; otherwise the cycle's quota is fixed and the dive is under way.</summary>
+        public TransactionResult BeginDive()
+        {
+            if (state.auditDay) return TransactionResult.Fail(TransactionStatus.Locked, "Audit day: close the audit at the expedition board.");
+            state.quotaFixed = true;
+            state.expeditionStarted = true;
+            return new TransactionResult(TransactionStatus.Ok, 0, 0f, "Dive under way.");
+        }
+
+        /// <summary>The sub is back in the cradle, docked or towed home. The dive uses one of the cycle's dives; after
+        /// the last one it is audit day.</summary>
+        public TransactionResult EndDive()
+        {
+            if (!state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.NothingToDo, "No dive under way.");
+            state.expeditionStarted = false;
+            state.divesLeft = Mathf.Max(0, state.divesLeft - 1);
+            if (state.divesLeft == 0) state.auditDay = true;
+            return new TransactionResult(TransactionStatus.Ok, 0, 1f,
+                state.auditDay ? "Last dive in. Audit day." : $"Dive logged. {state.divesLeft} before the audit.");
+        }
+
+        /// <summary>
+        /// Closes the audit at the expedition board (audit day only). Met: overtime on the sales above the quota, then
+        /// the next cycle opens with its quota sized for this crew. Missed: the crew is fired and the ledger starts over
+        /// as a new expedition: money, fuel, hull, upgrades, stores, hold and contract.
+        /// </summary>
+        public AuditResult CloseAudit(int crew)
+        {
+            if (!state.auditDay) return AuditResult.Refused($"No audit until the last dive is in ({state.divesLeft} left).");
+            int cycle = state.cycle, quota = state.quotaTarget, sold = state.soldThisCycle;
+            if (sold >= quota)
+            {
+                int overtime = Contract.Overtime(config, quota, sold);
+                state.money += overtime;
+                state.totalEarned += overtime;
+                Contract.StartCycle(config, state, cycle + 1, crew);
+                return AuditResult.Passed(cycle, quota, sold, overtime, state.quotaTarget, state.divesLeft,
+                    overtime > 0 ? $"Quota met. Overtime {config.FormatMoney(overtime)}." : "Quota met.");
+            }
+
+            // Reset in place rather than swapped for a new object, so everything holding this state (the session, its
+            // quote service) sees the new ledger. Through JSON, so no field can be missed.
+            JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(ExpeditionState.CreateNew(config, crew)), state);
+            return AuditResult.Terminated(cycle, quota, sold, "Quota missed. Contract terminated.");
+        }
+    }
+
+    /// <summary>What the Company decided at an audit: printed on the expedition board's slip on every peer.</summary>
+    public readonly struct AuditResult
+    {
+        /// <summary>Ok when an audit closed; Locked when it isn't audit day.</summary>
+        public readonly TransactionStatus Status;
+        public readonly bool Met;
+        public readonly int Cycle;
+        public readonly int Quota;
+        public readonly int Sold;
+        public readonly int Overtime;
+        /// <summary>The next cycle's quota and dives (0 when the crew was fired).</summary>
+        public readonly int NextQuota;
+        public readonly int NextDives;
+        public readonly string Message;
+
+        public bool Closed => Status == TransactionStatus.Ok;
+        public bool Fired => Closed && !Met;
+
+        public AuditResult(TransactionStatus status, bool met, int cycle, int quota, int sold, int overtime, int nextQuota, int nextDives, string message)
+        {
+            Status = status;
+            Met = met;
+            Cycle = cycle;
+            Quota = quota;
+            Sold = sold;
+            Overtime = overtime;
+            NextQuota = nextQuota;
+            NextDives = nextDives;
+            Message = message;
+        }
+
+        public static AuditResult Refused(string message) => new AuditResult(TransactionStatus.Locked, false, 0, 0, 0, 0, 0, 0, message);
+
+        public static AuditResult Passed(int cycle, int quota, int sold, int overtime, int nextQuota, int nextDives, string message) =>
+            new AuditResult(TransactionStatus.Ok, true, cycle, quota, sold, overtime, nextQuota, nextDives, message);
+
+        public static AuditResult Terminated(int cycle, int quota, int sold, string message) =>
+            new AuditResult(TransactionStatus.Ok, false, cycle, quota, sold, 0, 0, 0, message);
+
+        public TransactionResult ToTransaction() => new TransactionResult(Status, Overtime, 0f, Message);
     }
 }

@@ -104,15 +104,20 @@ namespace SubGame.EditorTools
                 Map("map_cathedral", "Trench Cathedral", "Uncharted. The hydrophones pick up singing.", "Ruin_Cathedral", 2100f, 640f, 5, false, water),
             };
 
+            // The last column is the quota multiplier (milestone 1): it compounds with the scrap price multiplier.
             var difficulties = new List<DifficultyDefinition>
             {
-                Difficulty("diff_salvager", "Salvager", "Forgiving seas: cheaper fuel, better prices, softer knocks, lazier monsters.", 0.8f, 1.2f, 0.6f, 0.7f, 0.85f),
-                Difficulty("diff_diver", "Diver", "The intended experience.", 1f, 1f, 1f, 1f, 1f),
-                Difficulty("diff_abyssal", "Abyssal", "Dear fuel, stingy buyers, brittle hulls and hungry things.", 1.35f, 0.85f, 1.6f, 1.4f, 1.2f),
+                Difficulty("diff_salvager", "Salvager", "Forgiving seas: cheaper fuel, better prices, softer knocks, lazier monsters, lighter quotas.", 0.8f, 1.2f, 0.6f, 0.7f, 0.85f, 0.85f),
+                Difficulty("diff_diver", "Diver", "The intended experience.", 1f, 1f, 1f, 1f, 1f, 1f),
+                Difficulty("diff_abyssal", "Abyssal", "Dear fuel, stingy buyers, brittle hulls, hungry things and a hungrier Company.", 1.35f, 0.85f, 1.6f, 1.4f, 1.2f, 1.2f),
             };
 
             var config = BuildUtil.LoadOrCreate<GameConfig>(ConfigPath);
             config.EditorSetup(600, 0.7f, 1f, 2f, 4f, 4, stats, allItems, stock, upgrades, maps, difficulties, difficulties[1], maps[0]);
+            // The contract (GameplayLoop §3, milestone 1): Q1 1,000, then x1.5 to the nearest 50; three dives a cycle;
+            // quota x0.6 solo, x0.85 for two, x1 for three or more; Marta pays 65 %, the Company 100 % on audit day;
+            // overtime 20 % of the overshoot.
+            config.EditorSetupContract(1000, 1.5f, 50, 3, new[] { 0.6f, 0.85f, 1f }, 0.65f, 1f, 0.2f);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");
@@ -175,10 +180,10 @@ namespace SubGame.EditorTools
             return m;
         }
 
-        private static DifficultyDefinition Difficulty(string id, string name, string desc, float fuel, float scrap, float aggression, float hull, float upgrades)
+        private static DifficultyDefinition Difficulty(string id, string name, string desc, float fuel, float scrap, float aggression, float hull, float upgrades, float quota)
         {
             var d = BuildUtil.LoadOrCreate<DifficultyDefinition>($"{Root}/Difficulty/{id}.asset");
-            d.EditorSetup(id, name, desc, fuel, scrap, aggression, hull, upgrades);
+            d.EditorSetup(id, name, desc, fuel, scrap, aggression, hull, upgrades, quota);
             EditorUtility.SetDirty(d);
             return d;
         }

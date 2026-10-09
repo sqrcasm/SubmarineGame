@@ -128,9 +128,12 @@ namespace SubGame.Tests
             Assert.AreEqual(fuel + 40f, sub.Fuel, 0.5f, "vessel should see the fuel bought at the pump");
 
             int before = session.Money;
+            int soldBefore = session.SnapshotState().soldThisCycle;
             TransactionResult sold = session.DebugSellScrap(3, 40);
             Assert.IsTrue(sold.Success, sold.Message);
-            Assert.AreEqual(before + 120, session.Money, "Diver difficulty sells at x1");
+            // Milestone 1: off audit day the exchange is Marta's, at 65 % (Diver's scrap x1): 3 x 26. It was 3 x 40.
+            Assert.AreEqual(before + 78, session.Money, "Marta pays 65 % on Diver");
+            Assert.AreEqual(soldBefore + 78, session.SnapshotState().soldThisCycle, "the sale counts toward the quota at the price paid");
 
             before = session.Money;
             TransactionResult upgrade = session.DebugBuyUpgrade("upg_tanks");

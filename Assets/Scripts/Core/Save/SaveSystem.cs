@@ -121,9 +121,28 @@ namespace SubGame.Core
                 return LoadResult.NewerVersion;
             }
 
-            // Future migrations: if (state.version < 2) { ... }
+            if (state.version < 2) MigrateToContract(state);
             state.version = ExpeditionState.CurrentVersion;
             return LoadResult.Loaded;
+        }
+
+        /// <summary>
+        /// Version 2 added the contract (the quota cycle). A save from before it starts at cycle 1 with a fresh quota:
+        /// the contract fields are cleared to "no contract yet" and <see cref="EconomyService.OpenContract"/> opens cycle
+        /// 1 once the session knows the data and the crew. A dive that was under way when it was saved predates the
+        /// contract, so it doesn't count against the first cycle (the sub is back in the cradle on load either way).
+        /// Money, fuel, hull, upgrades, stores and hold carry over.
+        /// </summary>
+        private static void MigrateToContract(ExpeditionState state)
+        {
+            state.cycle = 0;
+            state.quotaTarget = 0;
+            state.quotaCrew = 0;
+            state.quotaFixed = false;
+            state.soldThisCycle = 0;
+            state.divesLeft = 0;
+            state.auditDay = false;
+            state.expeditionStarted = false;
         }
 
         /// <summary>Moves an unreadable save to "slot.unreadable-yyyyMMdd-HHmmss" and returns that slot name.</summary>

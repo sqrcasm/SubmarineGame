@@ -20,3 +20,4 @@ MonoBehaviour:
   monsterAggression: 1
   hullDamageMultiplier: 1
   upgradeCostMultiplier: 1
+  quotaMultiplier: 1

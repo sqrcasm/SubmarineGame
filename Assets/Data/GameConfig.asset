@@ -19,6 +19,17 @@ MonoBehaviour:
   repairPricePerHullPoint: 4
   currencySymbol: $
   carrySlots: 4
+  firstQuota: 1000
+  quotaGrowth: 1.5
+  quotaStep: 50
+  divesPerCycle: 3
+  crewQuotaMultipliers:
+  - 0.6
+  - 0.85
+  - 1
+  brokerRate: 0.65
+  companyRate: 1
+  overtimeRate: 0.2
   submarineStats: {fileID: 11400000, guid: a678b2572058fcc4caac3d1e228a8689, type: 2}
   items:
   - {fileID: 11400000, guid: 8bada106d027a1a49a8b75521405e7a1, type: 2}

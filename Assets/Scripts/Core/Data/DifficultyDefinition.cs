@@ -17,6 +17,8 @@ namespace SubGame.Core
         [SerializeField, Min(0f)] private float monsterAggression = 1f;
         [SerializeField, Min(0.1f)] private float hullDamageMultiplier = 1f;
         [SerializeField, Min(0.1f)] private float upgradeCostMultiplier = 1f;
+        [Tooltip("Scales every quota the Company sets (with the crew-size multiplier, GameConfig).")]
+        [SerializeField, Min(0.1f)] private float quotaMultiplier = 1f;
 
         public string Id => id;
         public string DisplayName => displayName;
@@ -26,11 +28,13 @@ namespace SubGame.Core
         public float MonsterAggression => monsterAggression;
         public float HullDamageMultiplier => hullDamageMultiplier;
         public float UpgradeCostMultiplier => upgradeCostMultiplier;
+        public float QuotaMultiplier => quotaMultiplier;
 
 #if UNITY_EDITOR
         public void EditorSetup(string newId, string newName, string newDescription, float fuelCost, float scrapValue,
-            float aggression, float hullDamage, float upgradeCost)
+            float aggression, float hullDamage, float upgradeCost, float quota = 1f)
         {
+            quotaMultiplier = quota;
             id = newId;
             displayName = newName;
             description = newDescription;

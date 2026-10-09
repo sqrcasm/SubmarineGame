@@ -38,14 +38,33 @@ namespace SubGame.Core
     [Serializable]
     public class ExpeditionState
     {
-        public const int CurrentVersion = 1;
+        /// <summary>2: the contract (quota cycle) fields. A version-1 save is migrated by <see cref="SaveSystem"/>.</summary>
+        public const int CurrentVersion = 2;
 
         public int version = CurrentVersion;
         public int money;
         public long totalEarned;
         public string difficultyId;
         public string selectedMapId;
+        /// <summary>True from the launch until the sub is back in the cradle (docked or towed): a dive is under way.</summary>
         public bool expeditionStarted;
+
+        // The contract (GameplayLoop §3). Kept by EconomyService; read by the expedition board and the salvage exchange.
+        /// <summary>The quota cycle, from 1. 0 means no contract is open yet (a new ledger, or a save from before the quota).</summary>
+        public int cycle;
+        /// <summary>What the crew must have sold by this cycle's audit.</summary>
+        public int quotaTarget;
+        /// <summary>The crew size the quota was sized for.</summary>
+        public int quotaCrew;
+        /// <summary>Set at the cycle's first launch. Until then the quota follows the crew size and the difficulty.</summary>
+        public bool quotaFixed;
+        /// <summary>Paid for scrap this cycle, at the prices actually paid.</summary>
+        public int soldThisCycle;
+        /// <summary>Dives left before the audit. A dive is used when it ends: docked in the cradle or towed home.</summary>
+        public int divesLeft;
+        /// <summary>The cycle's last dive is in: the exchange pays the Company rate, and no launch until the audit closes.</summary>
+        public bool auditDay;
+
         public float subFuel;
         public float subHull;
         /// <summary>Fuel paid for but not yet charged, in money units (-0.5..0.5): the pump rounds each sale to whole
@@ -57,7 +76,8 @@ namespace SubGame.Core
         /// <summary>One-off loot already taken (e.g. the dock stash), by spawn id, so it does not respawn each session.</summary>
         public List<string> collectedSpawns = new List<string>();
 
-        public static ExpeditionState CreateNew(GameConfig config)
+        /// <summary>A new expedition: the starting money, fuel and hull, and cycle 1 of the contract sized for the crew.</summary>
+        public static ExpeditionState CreateNew(GameConfig config, int crew = 1)
         {
             var state = new ExpeditionState
             {
@@ -69,6 +89,7 @@ namespace SubGame.Core
             var stats = SubmarineStats.Compute(config.SubmarineStats, state, config);
             state.subFuel = stats.fuelCapacity * config.StartingFuelFraction;
             state.subHull = stats.maxHull * config.StartingHullFraction;
+            Contract.StartCycle(config, state, 1, crew);
             return state;
         }
 

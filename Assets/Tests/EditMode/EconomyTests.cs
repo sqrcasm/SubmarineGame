@@ -98,7 +98,11 @@ namespace SubGame.Tests
             Assert.IsTrue(economy.SetDifficulty(data.Hard).Success);
             Assert.AreEqual(30, economy.QuoteFuel(10f));
             var scrap = new List<ScrapRecord> { new ScrapRecord("scrap_gear", 100), new ScrapRecord("scrap_gear", 50) };
-            Assert.AreEqual(75, economy.QuoteScrap(scrap));
+            // Marta's 65 % stacks with Hard's x0.5 per piece: 32.5 rounds up to 33, 16.25 down to 16. (Before the
+            // quota cycle every day paid the full x0.5: 75.)
+            Assert.AreEqual(49, economy.QuoteScrap(scrap));
+            state.auditDay = true;
+            Assert.AreEqual(75, economy.QuoteScrap(scrap), "the Company rate (100 %) stacks with the difficulty the same way");
         }
 
         [Test]
@@ -115,8 +119,11 @@ namespace SubGame.Tests
             var scrap = new List<ScrapRecord> { new ScrapRecord("scrap_gear", 45), new ScrapRecord("scrap_gear", 55) };
             var result = economy.SellScrap(scrap);
             Assert.IsTrue(result.Success);
-            Assert.AreEqual(700, state.money);
-            Assert.AreEqual(100, state.totalEarned);
+            // Off audit day Marta pays 65 % per piece: 29.25 -> 29 and 35.75 -> 36. (Before the quota cycle: 100.)
+            Assert.AreEqual(65, result.MoneyDelta);
+            Assert.AreEqual(665, state.money);
+            Assert.AreEqual(65, state.totalEarned);
+            Assert.AreEqual(65, state.soldThisCycle, "the sale counts toward the quota at the price paid");
             Assert.AreEqual(TransactionStatus.NothingToDo, economy.SellScrap(new List<ScrapRecord>()).Status);
         }
 

@@ -15,9 +15,10 @@ MonoBehaviour:
   id: diff_salvager
   displayName: Salvager
   description: 'Forgiving seas: cheaper fuel, better prices, softer knocks, lazier
-    monsters.'
+    monsters, lighter quotas.'
   fuelCostMultiplier: 0.8
   scrapValueMultiplier: 1.2
   monsterAggression: 0.6
   hullDamageMultiplier: 0.7
   upgradeCostMultiplier: 0.85
+  quotaMultiplier: 0.85

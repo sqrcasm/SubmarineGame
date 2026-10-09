@@ -23,6 +23,23 @@ namespace SubGame.Core
         [Header("Player")]
         [SerializeField, Min(1)] private int carrySlots = 4;
 
+        [Header("The contract (quota cycle, GameplayLoop §3)")]
+        [Tooltip("The first cycle's quota, before the difficulty and crew-size multipliers.")]
+        [SerializeField, Min(1)] private int firstQuota = 1000;
+        [Tooltip("Each cycle's quota is the last one times this, rounded to the quota step.")]
+        [SerializeField, Min(1f)] private float quotaGrowth = 1.5f;
+        [SerializeField, Min(1)] private int quotaStep = 50;
+        [Tooltip("Dives per cycle. The audit is the day the last one docks (or is towed home).")]
+        [SerializeField, Min(1)] private int divesPerCycle = 3;
+        [Tooltip("Quota multiplier by crew size: element 0 is a solo crew, element 1 two, and the last covers every larger crew.")]
+        [SerializeField] private float[] crewQuotaMultipliers = { 0.6f, 0.85f, 1f };
+        [Tooltip("Share of the scrap value Old Marta pays at the salvage exchange; her broker's cut is the rest.")]
+        [SerializeField, Range(0f, 1f)] private float brokerRate = 0.65f;
+        [Tooltip("Share of the scrap value the Company pays, on audit day only.")]
+        [SerializeField, Range(0f, 2f)] private float companyRate = 1f;
+        [Tooltip("Paid at the audit on the sales above the quota.")]
+        [SerializeField, Range(0f, 1f)] private float overtimeRate = 0.2f;
+
         [Header("Registries")]
         [SerializeField] private SubmarineStatsDefinition submarineStats;
         [SerializeField] private List<ItemDefinition> items = new List<ItemDefinition>();
@@ -40,6 +57,14 @@ namespace SubGame.Core
         public float RepairPricePerHullPoint => repairPricePerHullPoint;
         public string CurrencySymbol => currencySymbol;
         public int CarrySlots => carrySlots;
+        public int FirstQuota => firstQuota;
+        public float QuotaGrowth => quotaGrowth;
+        public int QuotaStep => quotaStep;
+        public int DivesPerCycle => divesPerCycle;
+        public IReadOnlyList<float> CrewQuotaMultipliers => crewQuotaMultipliers;
+        public float BrokerRate => brokerRate;
+        public float CompanyRate => companyRate;
+        public float OvertimeRate => overtimeRate;
         public SubmarineStatsDefinition SubmarineStats => submarineStats;
         public IReadOnlyList<ItemDefinition> Items => items;
         public IReadOnlyList<ItemDefinition> StoreStock => storeStock;
@@ -89,6 +114,19 @@ namespace SubGame.Core
             difficulties = allDifficulties;
             defaultDifficulty = difficulty;
             defaultMap = map;
+        }
+
+        public void EditorSetupContract(int quota, float growth, int step, int dives, float[] crewMultipliers, float broker,
+            float company, float overtime)
+        {
+            firstQuota = quota;
+            quotaGrowth = growth;
+            quotaStep = step;
+            divesPerCycle = dives;
+            crewQuotaMultipliers = crewMultipliers;
+            brokerRate = broker;
+            companyRate = company;
+            overtimeRate = overtime;
         }
 #endif
     }
