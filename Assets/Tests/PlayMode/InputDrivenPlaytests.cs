@@ -83,6 +83,9 @@ namespace SubGame.Tests
         [UnityTest, Timeout(400000)]
         public IEnumerator Navigation_CourseSteeringHydrophoneRouteLights_ThroughRealInput() => Run("nav", 240f);
 
+        [UnityTest, Timeout(400000)]
+        public IEnumerator Contract_SellDiveAuditOvertimeAndFiring_ThroughRealInput() => Run("quota", 300f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

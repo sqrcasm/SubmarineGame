@@ -112,6 +112,7 @@ namespace SubGame.Playtest
                 "diver" => DiverScenario(),
                 "pad" => PadScenario(),
                 "nav" => NavScenario(),
+                "quota" => QuotaScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -1327,6 +1328,25 @@ namespace SubGame.Playtest
             Log($"after breach tow ({t:0.0} s): {SubState()} hold {session.State.cargoHold.Count} money {money1} -> {session.Money}");
             Check(sub.IsDocked && session.State.cargoHold.Count == 0 && sub.Hull01 >= 0.099f && session.Money < money1,
                 "a breach floods the hold, the station tows the sub in for the fee, hull patched to 10 %");
+
+            // Milestone 1: that tow ended the cycle's third dive, so it is audit day. The helm refuses the launch and says
+            // why, and the dash, the board and the checklist all point at the expedition board.
+            ExpeditionState after = session.SnapshotState();
+            Log($"contract after three dives: cycle {after.cycle} dives left {after.divesLeft} audit day {after.auditDay} quota {after.quotaTarget} sold {after.soldThisCycle}");
+            Check(after.divesLeft == 0 && after.auditDay, "a recovery, a fuel tow and a breach tow are three dives: audit day");
+            yield return Wait(0.8f);
+            HelmDisplay dash = sub.GetComponent<HelmDisplay>();
+            Log("dash on audit day:\n" + (dash != null ? dash.PageText : "(none)"));
+            Check(dash != null && dash.PageText.Contains("AUDIT DAY"), "the dash's launch check says audit day instead of offering the clamps");
+            int heard = toasts.Count;
+            yield return HoldFor(0.9f, Key.C);
+            yield return Wait(0.5f);
+            Check(sub.IsDocked && !sub.IsReleasePending && !sub.IsLaunching, "holding C on audit day leaves the clamps on");
+            Check(toasts.Skip(heard).Any(m => m.Contains("Audit day")), "and the helm says to close the audit at the expedition board");
+            StationTerminal board = Terminal(TerminalKind.ExpeditionBoard);
+            Log("board on audit day:\n" + (board != null ? board.PageText : "(none)"));
+            Check(board != null && board.PageText.Contains("AUDIT DAY") && board.PageText.Contains("CLOSE THE AUDIT"), "the board's screen calls the audit");
+            Check(LaunchChecklist.Instance == null || LaunchChecklist.Instance.NextStep == 0, "the checklist's NEXT lamp is back on step 1, at the expedition board");
             sub.Impacted -= OnImpact;
         }
 
@@ -2364,6 +2384,204 @@ namespace SubGame.Playtest
             }
 
             Log(DiverState());
+        }
+
+        // ------------------------------------------------------------------ scenario: the contract (milestone 1)
+
+        /// <summary>
+        /// A solo crew through two contracts on the real terminals (GameplayLoop §3). Cycle 1: the board's quota block, a
+        /// piece sold to Marta at 65 % with both prices on the exchange's screen and the rate on the slip, three dives
+        /// (launched, then captured and winched back into the cradle), the audit-day board, the hold sold at the Company
+        /// rate, and the audit closed with key 1 (overtime, cycle 2, the slip). Cycle 2: three dives and nothing sold,
+        /// a close that needs a second press, the termination slip, and a full reset (hold, stores, upgrades and
+        /// what the diver carries). The dives use the debug launch; the recovery scenario launches through real input.
+        /// </summary>
+        private IEnumerator QuotaScenario()
+        {
+            DiverController d = DiverController.Local;
+            GameSession session = GameSession.Instance;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            GameConfig config = session.Config;
+            StationTerminal board = Terminal(TerminalKind.ExpeditionBoard);
+            StationTerminal exchange = Terminal(TerminalKind.Salvage);
+            if (!Check(board != null && exchange != null, "the board and the exchange exist")) yield break;
+
+            // ---- cycle 1: what the board says before anything happens
+            ExpeditionState s = session.SnapshotState();
+            int quota1 = Contract.Quota(config, 1, session.Difficulty, 1);
+            Log($"contract at spawn: cycle {s.cycle} quota {s.quotaTarget} (crew {s.quotaCrew}) sold {s.soldThisCycle} dives left {s.divesLeft} audit day {s.auditDay}");
+            Check(s.cycle == 1 && s.quotaTarget == quota1 && s.divesLeft == config.DivesPerCycle && !s.auditDay && s.soldThisCycle == 0,
+                $"a new expedition opens cycle 1 with the solo quota ({quota1}) and {config.DivesPerCycle} dives");
+            Log("board, idle:\n" + board.PageText);
+            Check(board.PageText.Contains("QUOTA " + CrtPage.Money(quota1)) && board.PageText.Contains("SOLD " + CrtPage.Money(0))
+                  && board.PageText.Contains("DIVES LEFT " + config.DivesPerCycle) && board.PageText.Contains("MARTA PAYS 65%"),
+                "the board's idle screen shows the quota, what's sold, the dives left and today's rate");
+
+            // ---- sell a piece of the dock scrap to Marta
+            ScrapPickup scrap = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).OrderBy(p => Vector3.Distance(p.transform.position, d.Position)).FirstOrDefault();
+            if (!Check(scrap != null, "there is dock scrap to sell")) yield break;
+            yield return PickUp(scrap);
+            if (!Check(d.Inventory.Count == 1, "picked up a piece")) yield break;
+            int value = d.Inventory[0].Value;
+            int marta = session.Quotes.PriceOf(value, config.BrokerRate), company = session.Quotes.PriceOf(value, config.CompanyRate);
+            yield return OpenTerminal(exchange);
+            Log("exchange, cycle 1:\n" + exchange.PageText);
+            Check(exchange.PageText.Contains("MARTA") && exchange.PageText.Contains("COMPANY")
+                  && exchange.PageText.Contains(CrtPage.Money(marta) + "  " + CrtPage.Money(company)),
+                $"the exchange prices the piece at Marta's rate beside the Company's ({marta} vs {company})");
+            int money0 = session.Money;
+            yield return Tap(Key.Digit1);
+            yield return Wait(2.8f);
+            s = session.SnapshotState();
+            Check(session.Money == money0 + marta && s.soldThisCycle == marta, $"key 1 sells it to Marta at 65 % ({money0} -> {session.Money}), and it counts toward the quota");
+            string[] slip = exchange.Printer != null ? exchange.Printer.LastLines : null;
+            Log("sale slip:\n" + (slip != null ? string.Join("\n", slip) : "(none)"));
+            Check(slip != null && slip.Any(l => l.StartsWith("MARTA'S RATE") && l.EndsWith("65%")) && slip.Any(l => l.StartsWith("SOLD THIS CYCLE")),
+                "the slip says Marta's rate and how much is sold toward the quota");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+
+            // ---- three dives: one is used each time the sub is back in the cradle
+            for (int i = 1; i <= config.DivesPerCycle; i++)
+            {
+                yield return QuickDive(sub);
+                s = session.SnapshotState();
+                Check(sub.IsDocked && s.divesLeft == config.DivesPerCycle - i && !s.expeditionStarted, $"dive {i} home: {s.divesLeft} left");
+            }
+
+            Check(s.auditDay, "after the last dive it is audit day");
+            yield return Wait(0.3f);
+            Log("board, audit day:\n" + board.PageText);
+            Check(board.PageText.Contains("AUDIT DAY") && board.PageText.Contains("CLOSE THE AUDIT") && board.PageText.Contains("SHORT"),
+                "the board calls the audit and shows how short the crew is");
+            Check(!sub.CanUndock(out string refusal) && refusal != null && refusal.Contains("Audit day"), $"the clamps refuse a launch ({refusal})");
+
+            // ---- the hold sold at the Company rate
+            int[] hold = { 90, 110, 100, 95, 105, 100 };
+            foreach (int v in hold) session.State.cargoHold.Add(new ScrapRecord("scrap_compass", v));
+            int holdCompany = session.Quotes.QuoteScrap(session.State.cargoHold, config.CompanyRate);
+            yield return OpenTerminal(exchange);
+            Log("exchange, audit day:\n" + exchange.PageText);
+            Check(exchange.PageText.Contains("AUDIT DAY") && exchange.PageText.Contains("COMPANY") && !exchange.PageText.Contains("MARTA  COMPANY"),
+                "on audit day the exchange shows only the Company's price");
+            money0 = session.Money;
+            yield return Tap(Key.Digit2);
+            yield return Wait(2.8f);
+            s = session.SnapshotState();
+            Check(session.Money == money0 + holdCompany && s.cargoHold.Count == 0, $"key 2 sells the hold at 100 % ({holdCompany})");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+
+            // ---- close the audit: met
+            int sold1 = s.soldThisCycle, overtime = Contract.Overtime(config, quota1, sold1);
+            money0 = session.Money;
+            yield return OpenTerminal(board);
+            Log("board, quota met:\n" + board.PageText);
+            Check(board.PageText.Contains("QUOTA MET"), "with the quota met the audit row says so");
+            yield return Tap(Key.Digit1);
+            yield return Wait(2.8f);
+            s = session.SnapshotState();
+            int quota2 = Contract.Quota(config, 2, session.Difficulty, 1);
+            Log($"after the audit: cycle {s.cycle} quota {s.quotaTarget} dives {s.divesLeft} sold {s.soldThisCycle} money {money0} -> {session.Money}");
+            Check(s.cycle == 2 && s.quotaTarget == quota2 && s.divesLeft == config.DivesPerCycle && !s.auditDay && s.soldThisCycle == 0,
+                $"quota met: cycle 2 opens with quota {quota2}");
+            Check(session.Money == money0 + overtime, $"overtime: {overtime} on {sold1 - quota1} over");
+            slip = board.Printer != null ? board.Printer.LastLines : null;
+            Log("audit slip:\n" + (slip != null ? string.Join("\n", slip) : "(none)"));
+            Check(slip != null && slip.Contains("QUOTA MET") && slip.Any(l => l.StartsWith("NEXT QUOTA") && l.EndsWith(CrtPage.Money(quota2))),
+                "the board prints the audit slip with the next quota");
+            Check(board.PageText.Contains("QUOTA MET"), "and its status line says quota met");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            Check(session.Quotes.SaleRate < 0.99f, "after the audit Marta buys again");
+
+            // ---- cycle 2: stock up, carry a piece, dive three times, sell nothing
+            Check(session.DebugBuyUpgrade("upg_tanks").Success, "an upgrade bought in cycle 2");
+            session.State.AddStores("supply_patch_kit", 2);
+            session.State.cargoHold.Add(new ScrapRecord("scrap_idol", 200));
+            for (int i = 1; i <= config.DivesPerCycle; i++) yield return QuickDive(sub);
+            s = session.SnapshotState();
+            Check(s.auditDay && s.cycle == 2, "cycle 2's audit day");
+            d.Inventory.ServerTryAdd(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_lantern")), 50));
+
+            // ---- close it short: two presses, then fired
+            yield return OpenTerminal(board);
+            Log("board, short:\n" + board.PageText);
+            yield return Tap(Key.Digit1);
+            yield return Wait(0.6f);
+            s = session.SnapshotState();
+            Log("board after one press:\n" + board.PageText);
+            Check(s.cycle == 2 && s.auditDay && board.PageText.Contains("SELECT AGAIN"), "short, the first press only warns");
+            yield return Tap(Key.Digit1);
+            yield return Wait(2.8f);
+            s = session.SnapshotState();
+            Log($"after firing: cycle {s.cycle} quota {s.quotaTarget} money {s.money} upgrades {s.upgrades.Count} stores {s.shipStores.Count} hold {s.cargoHold.Count} carried {d.Inventory.Count}");
+            Check(s.cycle == 1 && s.quotaTarget == quota1 && s.divesLeft == config.DivesPerCycle && !s.auditDay && s.soldThisCycle == 0,
+                "fired: the contract starts again at cycle 1");
+            Check(s.money == config.StartingMoney && s.upgrades.Count == 0 && s.shipStores.Count == 0 && s.cargoHold.Count == 0 && d.Inventory.Count == 0,
+                "and the ledger is a new expedition's: money, upgrades, stores, hold and the diver's hands");
+            slip = board.Printer != null ? board.Printer.LastLines : null;
+            Log("termination slip:\n" + (slip != null ? string.Join("\n", slip) : "(none)"));
+            Check(slip != null && slip.Contains("NOTICE OF TERMINATION") && slip.Any(l => l.StartsWith("SHORTFALL")), "the board prints the termination notice");
+            Check(board.PageText.Contains("CONTRACT TERMINATED"), "and its status line says so");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            Check(sub.CanUndock(out _), "the new crew can launch");
+        }
+
+        private IEnumerator PickUp(ScrapPickup scrap)
+        {
+            DiverController d = DiverController.Local;
+            Vector3 sp = scrap.transform.position;
+            Vector3 approach = sp + Vector3.ProjectOnPlane(d.Position - sp, Vector3.up).normalized * 1.0f;
+            approach.y = d.Position.y;
+            d.DebugTeleportWorld(approach, sp);
+            yield return Wait(0.5f);
+            yield return LookAtPoint(sp + Vector3.up * 0.1f);
+            yield return Tap(Key.E);
+            yield return Wait(0.8f);
+        }
+
+        private IEnumerator OpenTerminal(StationTerminal t)
+        {
+            DiverController d = DiverController.Local;
+            Vector3 approach = t.transform.position + t.transform.forward * 1.3f;
+            approach.y = 0.02f;
+            d.DebugTeleportWorld(approach, InteractPoint(t));
+            yield return Wait(0.6f);
+            yield return LookAtPoint(InteractPoint(t));
+            yield return Tap(Key.E);
+            yield return Wait(0.8f);
+            Check(GameUI.Instance != null && GameUI.Instance.ModalOpen && StationTerminal.Focused == t, $"E opens the {t.Kind} terminal");
+        }
+
+        /// <summary>A dive for the contract's sake: the debug launch, out past the arming distance, then a slow hover under
+        /// the cradle, which captures it and winches it in (the recovery scenario flies the same thing on real input).</summary>
+        private IEnumerator QuickDive(SubmarineVessel sub)
+        {
+            sub.DebugUndock();
+            yield return WaitLaunched(sub);
+            DockingPort port = DockingPort.FindNearest(sub.transform.position, float.MaxValue);
+            Rigidbody rb = sub.GetComponent<Rigidbody>();
+            void Place(Vector3 offset, float yaw)
+            {
+                rb.position = port.DockedPosition + offset;
+                rb.rotation = port.DockedRotation * Quaternion.Euler(0f, yaw, 0f);
+                rb.linearVelocity = Vector3.zero;
+                rb.angularVelocity = Vector3.zero;
+            }
+
+            Place(new Vector3(18f, -17f, 24f), 0f);
+            yield return Wait(0.5f);
+            Place(new Vector3(0.8f, -8f, 1.2f), 12f);
+            float t = 0f;
+            while (t < 20f && !sub.IsDocked)
+            {
+                yield return null;
+                t += Time.deltaTime;
+            }
+
+            yield return Wait(0.3f);
         }
     }
 }
