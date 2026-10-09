@@ -90,6 +90,7 @@ namespace SubGame.Core
             state.fuelCostCarry = Mathf.Clamp(exact - cost, -0.5f, 0.5f);
             state.money -= cost;
             state.subFuel = Mathf.Min(capacity, state.subFuel + bought);
+            state.difficultyFixed = true;
             return new TransactionResult(TransactionStatus.Ok, -cost, bought, $"Pumped {bought:0} L for {config.FormatMoney(cost)}.");
         }
 
@@ -121,6 +122,7 @@ namespace SubGame.Core
             state.money += total;
             state.totalEarned += total;
             state.soldThisCycle += total;
+            state.difficultyFixed = true;
             return new TransactionResult(TransactionStatus.Ok, total, scrap.Count,
                 $"Sold {scrap.Count} item{(scrap.Count == 1 ? "" : "s")} to {(state.auditDay ? "the Company" : "Marta")} for {config.FormatMoney(total)}.");
         }
@@ -135,6 +137,7 @@ namespace SubGame.Core
             if (cost > state.money) return TransactionResult.Fail(TransactionStatus.InsufficientFunds, $"Need {config.FormatMoney(cost)}.");
             state.money -= cost;
             state.AddStores(item.Id, count);
+            state.difficultyFixed = true;
             return new TransactionResult(TransactionStatus.Ok, -cost, count, $"Bought {count}x {item.DisplayName}.");
         }
 
@@ -160,6 +163,7 @@ namespace SubGame.Core
             SubmarineStats before = CurrentStats;
             state.money -= cost;
             state.SetUpgradeLevel(upgrade.Id, level + 1);
+            state.difficultyFixed = true;
             SubmarineStats after = CurrentStats;
 
             // Extra tank capacity arrives empty; extra hull plating arrives undamaged.
@@ -187,18 +191,23 @@ namespace SubGame.Core
             int cost = Mathf.Min(state.money, Mathf.CeilToInt(repaired * config.RepairPricePerHullPoint));
             state.money -= cost;
             state.subHull = Mathf.Min(max, state.subHull + repaired);
+            state.difficultyFixed = true;
             return new TransactionResult(TransactionStatus.Ok, -cost, repaired, $"Patched {repaired:0} hull points for {config.FormatMoney(cost)}.");
         }
 
         // ---------- Expedition setup ----------
 
-        /// <summary>The difficulty is part of the contract (Pass 1, C-2): it can change only until the cycle's first launch
-        /// fixes the quota, and again once the audit opens the next cycle. (CR-17 had it change between any two dives,
-        /// which let a crew sign a quota on one difficulty and sell under another's prices.)</summary>
+        /// <summary>True once the cycle's prices are the difficulty's: a sale, a purchase, a repair, a launch or a scrub.</summary>
+        public bool DifficultyFixed => state.difficultyFixed || state.quotaFixed || state.expeditionStarted;
+
+        /// <summary>The difficulty is part of the contract. It can change until the cycle's first money moves or dive
+        /// launches, and again once the audit opens the next cycle. (CR-17 had it change between any two dives, which
+        /// let a crew sign a quota on one difficulty and sell under another's prices: pass 1, C-2. Pass 2 closed the
+        /// window between the audit and the next launch, when a crew could switch for cheap fuel and refits and back.)</summary>
         public TransactionResult SetDifficulty(DifficultyDefinition difficulty)
         {
             if (difficulty == null) return TransactionResult.Fail(TransactionStatus.Invalid, "Unknown difficulty.");
-            if (state.expeditionStarted || state.quotaFixed)
+            if (DifficultyFixed)
                 return TransactionResult.Fail(TransactionStatus.Locked, "The difficulty is set for this contract until the audit.");
             state.difficultyId = difficulty.Id;
             ResizeQuota();
@@ -227,14 +236,33 @@ namespace SubGame.Core
         /// <summary>
         /// A ledger the server has just loaded or created. Opens the contract if it has none, and ends a dive that was
         /// under way when it was saved: the sub always comes back in the cradle, so quitting at sea is the same as
-        /// coming home, and the dive is used. True when the state changed.
+        /// coming home, and the dive is used. A sub that could only have come home on the tow (a dry tank, or a hull that
+        /// had given way) is charged for it, and a breach floods the hold, as at sea (pass 2: quitting was a free tow).
+        /// True when the state changed.
         /// </summary>
         public bool Resume(int crew)
         {
             bool changed = OpenContract(crew);
-            if (state.expeditionStarted) changed |= EndDive().Success;
+            if (state.expeditionStarted)
+            {
+                bool breached = state.subHull <= 0f, dry = state.subFuel <= FuelModel.DryTank;
+                if (breached) Breach();
+                if (breached || dry) ChargeTow();
+                changed |= EndDive().Success;
+            }
+
             changed |= SetCrew(crew);
             return changed;
+        }
+
+        /// <summary>The hull gave way at sea (PT-017, D-49): the hold floods and is lost, and the station patches the hull to
+        /// the breach patch before towing what's left home. Returns the pieces lost.</summary>
+        public int Breach()
+        {
+            int lost = state.cargoHold.Count;
+            state.cargoHold.Clear();
+            state.subHull = Mathf.Max(state.subHull, CurrentStats.maxHull * config.BreachPatchFraction);
+            return lost;
         }
 
         /// <summary>Sizes the quota to the crew until the cycle's first launch fixes it. True when the state changed.</summary>
@@ -258,6 +286,7 @@ namespace SubGame.Core
         {
             if (state.auditDay) return TransactionResult.Fail(TransactionStatus.Locked, "Audit day: close the audit at the expedition board.");
             state.quotaFixed = true;
+            state.difficultyFixed = true;
             state.expeditionStarted = true;
             return new TransactionResult(TransactionStatus.Ok, 0, 0f, "Dive under way.");
         }
@@ -281,11 +310,17 @@ namespace SubGame.Core
         /// so without this its cycle would never reach the audit. The Company counts the dive as made, with nothing to show
         /// for it; the last one opens audit day like any other.
         /// </summary>
-        public TransactionResult ScrubDive()
+        public TransactionResult ScrubDive() => ScrubDive(state.divesLeft);
+
+        /// <summary>The scrub as a crew member asked for it at the board: <paramref name="seenDivesLeft"/> is the count on
+        /// their screen. When it no longer matches, someone else's scrub got there first, and this one is refused rather
+        /// than taking a second dive (Pass 2: two crew members each pressing twice would lose two dives).</summary>
+        public TransactionResult ScrubDive(int seenDivesLeft)
         {
             if (state.auditDay) return TransactionResult.Fail(TransactionStatus.Locked, "Audit day: close the audit at the expedition board.");
             if (state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.Locked, "A dive is under way.");
             if (state.subFuel > FuelModel.DryTank) return TransactionResult.Fail(TransactionStatus.Invalid, "The tank isn't dry: the dive can launch.");
+            if (seenDivesLeft != state.divesLeft) return TransactionResult.Fail(TransactionStatus.NothingToDo, "That dive is already scrubbed.");
             UseDive();
             return new TransactionResult(TransactionStatus.Ok, 0, 1f,
                 state.auditDay ? "Last dive scrubbed. Audit day." : $"Dive scrubbed. {state.divesLeft} before the audit.");
@@ -294,6 +329,7 @@ namespace SubGame.Core
         private void UseDive()
         {
             state.quotaFixed = true;
+            state.difficultyFixed = true;
             state.divesLeft = Mathf.Max(0, state.divesLeft - 1);
             if (state.divesLeft == 0) state.auditDay = true;
         }
@@ -327,8 +363,8 @@ namespace SubGame.Core
             }
 
             // Reset in place rather than swapped for a new object, so everything holding this state (the session, its
-            // quote service) sees the new ledger. Through JSON, so no field can be missed.
-            JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(ExpeditionState.CreateNew(config, crew)), state);
+            // quote service) sees the new ledger.
+            state.ResetToNew(config, crew);
             return AuditResult.Terminated(cycle, quota, sold, "Quota missed. Contract terminated.");
         }
     }
@@ -343,7 +379,8 @@ namespace SubGame.Core
         public readonly int Quota;
         public readonly int Sold;
         public readonly int Overtime;
-        /// <summary>The next cycle's quota and dives (0 when the crew was fired).</summary>
+        /// <summary>The next cycle's quota and dives. 0 when the crew was fired: the new ledger's cycle 1 is a new
+        /// contract, not this one's next.</summary>
         public readonly int NextQuota;
         public readonly int NextDives;
         public readonly string Message;

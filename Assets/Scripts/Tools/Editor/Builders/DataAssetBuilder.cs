@@ -120,8 +120,9 @@ namespace SubGame.EditorTools
             // that three good chapel dives (about $2,700 at the Company rate) carried x1.5's Q3 of $2,250 in 97 % of runs,
             // so Q3 didn't need the foundry. At x1.8 a chapel-only crew makes Q3 in 1 % (Pass 1, B-1).
             config.EditorSetupContract(1000, 1.8f, 50, 3, new[] { 0.6f, 0.85f, 1f }, 0.65f, 1f, 0.2f);
-            // The emergency tow (CR-05, D-13): a quarter of the funds, at least $60.
-            config.EditorSetupTow(0.25f, 60);
+            // The emergency tow (CR-05, D-13): a quarter of the funds, at least $60. A breached hull is patched to 10 % for
+            // it (PT-017, D-49).
+            config.EditorSetupTow(0.25f, 60, 0.1f);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");

@@ -72,7 +72,7 @@ namespace SubGame.Tests
             // two x0.85, three or more x1, Marta 65 %, the Company 100 %, overtime 20 %. (The tuned data in Assets/Data
             // grows x1.8; BalanceSimulation checks that. These tests check the arithmetic, and x1.5 has a midpoint.)
             Config.EditorSetupContract(1000, 1.5f, 50, 3, new[] { 0.6f, 0.85f, 1f }, 0.65f, 1f, 0.2f);
-            Config.EditorSetupTow(0.25f, 60);
+            Config.EditorSetupTow(0.25f, 60, 0.1f);
         }
 
         private T Make<T>() where T : ScriptableObject

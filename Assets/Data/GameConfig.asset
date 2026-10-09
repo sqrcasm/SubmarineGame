@@ -19,6 +19,7 @@ MonoBehaviour:
   repairPricePerHullPoint: 4
   towFeeFraction: 0.25
   towFeeMinimum: 60
+  breachPatchFraction: 0.1
   currencySymbol: $
   carrySlots: 4
   firstQuota: 1000

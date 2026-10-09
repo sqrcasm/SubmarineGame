@@ -149,6 +149,84 @@ namespace SubGame.Tests
         }
 
         [Test]
+        public void Difficulty_IsFixedByTheCyclesFirstMoneyMoved_NotJustTheLaunch()
+        {
+            // Pass 2 (review): between an audit and the next launch a crew could switch to the cheapest difficulty, buy
+            // fuel and refits, sell leftovers into the new contract, and switch back.
+            Assert.IsFalse(economy.DifficultyFixed);
+            Assert.IsTrue(economy.BuyFuel(5f).Success);
+            Assert.IsTrue(economy.DifficultyFixed, "the first purchase prices the contract");
+            Assert.AreEqual(TransactionStatus.Locked, economy.SetDifficulty(data.Hard).Status);
+            Assert.IsFalse(state.quotaFixed, "the quota still follows the crew until the launch");
+            Assert.IsTrue(economy.SetCrew(3), "so a crew still gathering is sized right");
+            Dive();
+            Dive();
+            Dive();
+            economy.SellScrap(Scrap(2000));
+            Assert.IsTrue(economy.CloseAudit(1).Met);
+            Assert.IsFalse(economy.DifficultyFixed, "the next contract opens free");
+            economy.SellScrap(Scrap(10));
+            Assert.AreEqual(TransactionStatus.Locked, economy.SetDifficulty(data.Hard).Status, "a sale fixes it too");
+        }
+
+        [Test]
+        public void Resume_AtSeaWithADryTank_ChargesTheTow()
+        {
+            // Pass 2 (review): quitting with the tank dry at sea brought the sub home without the tow fee.
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.subFuel = 0f;
+            var resumed = new EconomyService(data.Config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.AreEqual(300, state.money, "a quarter of 400, as the tow beacon would have charged");
+            Assert.AreEqual(2, state.divesLeft);
+            Assert.IsFalse(state.expeditionStarted);
+        }
+
+        [Test]
+        public void Resume_AtSeaWithFuel_IsAFreeTripHome()
+        {
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.cargoHold.Add(new ScrapRecord("scrap_gear", 50));
+            Assert.IsTrue(new EconomyService(data.Config, state).Resume(1));
+            Assert.AreEqual(400, state.money, "with fuel in the tank the boat could have come home on its own");
+            Assert.AreEqual(1, state.cargoHold.Count);
+        }
+
+        [Test]
+        public void Resume_DuringABreach_FloodsTheHoldAndTows()
+        {
+            // Pass 2 (review): quitting in the breach alarm's 4 s kept the hold the flood would have taken.
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.cargoHold.Add(new ScrapRecord("scrap_gear", 50));
+            state.cargoHold.Add(new ScrapRecord("scrap_gear", 60));
+            state.subHull = 0f;
+            Assert.IsTrue(new EconomyService(data.Config, state).Resume(1));
+            Assert.AreEqual(0, state.cargoHold.Count, "the hold floods");
+            Assert.AreEqual(10f, state.subHull, 1e-4f, "patched to 10 % for the tow");
+            Assert.AreEqual(300, state.money, "and the tow is charged");
+        }
+
+        [Test]
+        public void Breach_FloodsTheHold_AndPatchesTheHullToTheData()
+        {
+            state.cargoHold.Add(new ScrapRecord("scrap_gear", 50));
+            state.subHull = 0f;
+            Assert.AreEqual(1, economy.Breach(), "pieces lost");
+            Assert.AreEqual(0, state.cargoHold.Count);
+            Assert.AreEqual(10f, state.subHull, 1e-4f);
+            data.Config.EditorSetupTow(0.25f, 60, 0.3f);
+            state.subHull = 0f;
+            economy.Breach();
+            Assert.AreEqual(30f, state.subHull, 1e-4f, "the patch is data");
+            state.subHull = 50f;
+            economy.Breach();
+            Assert.AreEqual(50f, state.subHull, 1e-4f, "never patched below what's left");
+        }
+
+        [Test]
         public void ScrubDive_UsesADive_OnlyWithADryTank()
         {
             // Pass 1, C-1: docked, dry and broke, a crew could never launch, so its cycle never reached the audit.
@@ -168,6 +246,18 @@ namespace SubGame.Tests
             Assert.IsFalse(economy.CanScrubDive);
             Assert.AreEqual(TransactionStatus.Locked, economy.ScrubDive().Status);
             Assert.IsTrue(economy.CloseAudit(1).Fired, "and the audit ends the contract");
+        }
+
+        [Test]
+        public void ScrubDive_AStaleRequestIsRefused_SoTwoCrewMembersLoseOneDive()
+        {
+            // Pass 2: two crew members at the board each press twice, both having seen "3 dives left".
+            state.subFuel = 0f;
+            Assert.IsTrue(economy.ScrubDive(3).Success, "the first scrub lands");
+            TransactionResult second = economy.ScrubDive(3);
+            Assert.AreEqual(TransactionStatus.NothingToDo, second.Status, "the second asked for the same dive");
+            Assert.AreEqual(2, state.divesLeft, "one dive lost, not two");
+            Assert.IsTrue(economy.ScrubDive(2).Success, "a scrub of the dive now showing still works");
         }
 
         [Test]
@@ -191,7 +281,7 @@ namespace SubGame.Tests
             state.money = 40;
             Assert.AreEqual(40, economy.ChargeTow(), "never more than the crew has");
             Assert.AreEqual(0, state.money);
-            data.Config.EditorSetupTow(0.5f, 10);
+            data.Config.EditorSetupTow(0.5f, 10, 0.1f);
             state.money = 30;
             Assert.AreEqual(15, economy.ChargeTow(), "the share and the minimum are data");
         }

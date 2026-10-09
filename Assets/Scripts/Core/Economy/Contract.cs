@@ -16,7 +16,7 @@ namespace SubGame.Core
         public const int MaxQuota = 1_000_000_000;
 
         /// <summary>A cycle's quota before the multipliers: the first quota, then each one the last times the growth,
-        /// rounded to the step at every cycle (1,000, 1,500, 2,250, 3,400...).</summary>
+        /// rounded to the step at every cycle (the shipped data, x1.8 from 1,000: 1,000, 1,800, 3,250, 5,850...).</summary>
         public static int BaseQuota(GameConfig config, int cycle)
         {
             decimal quota = Math.Max(1, config.FirstQuota);
@@ -60,6 +60,7 @@ namespace SubGame.Core
             state.quotaCrew = Math.Max(1, crew);
             state.quotaTarget = Quota(config, state.cycle, difficulty, state.quotaCrew);
             state.quotaFixed = false;
+            state.difficultyFixed = false;
             state.soldThisCycle = 0;
             state.divesLeft = Math.Max(1, config.DivesPerCycle);
             state.auditDay = false;

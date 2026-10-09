@@ -22,6 +22,8 @@ namespace SubGame.Core
         [SerializeField, Range(0f, 1f)] private float towFeeFraction = 0.25f;
         [Tooltip("...but at least this much (never more than the crew has).")]
         [SerializeField, Min(0)] private int towFeeMinimum = 60;
+        [Tooltip("A breached hull is patched to this share of its maximum before the tow (PT-017).")]
+        [SerializeField, Range(0f, 1f)] private float breachPatchFraction = 0.1f;
         [SerializeField] private string currencySymbol = "$";
 
         [Header("Player")]
@@ -61,6 +63,7 @@ namespace SubGame.Core
         public float RepairPricePerHullPoint => repairPricePerHullPoint;
         public float TowFeeFraction => towFeeFraction;
         public int TowFeeMinimum => towFeeMinimum;
+        public float BreachPatchFraction => breachPatchFraction;
         public string CurrencySymbol => currencySymbol;
         public int CarrySlots => carrySlots;
         public int FirstQuota => firstQuota;
@@ -122,10 +125,11 @@ namespace SubGame.Core
             defaultMap = map;
         }
 
-        public void EditorSetupTow(float feeFraction, int feeMinimum)
+        public void EditorSetupTow(float feeFraction, int feeMinimum, float breachPatch)
         {
             towFeeFraction = feeFraction;
             towFeeMinimum = feeMinimum;
+            breachPatchFraction = breachPatch;
         }
 
         public void EditorSetupContract(int quota, float growth, int step, int dives, float[] crewMultipliers, float broker,

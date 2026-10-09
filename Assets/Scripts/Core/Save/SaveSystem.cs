@@ -139,6 +139,7 @@ namespace SubGame.Core
             state.quotaTarget = 0;
             state.quotaCrew = 0;
             state.quotaFixed = false;
+            state.difficultyFixed = false;
             state.soldThisCycle = 0;
             state.divesLeft = 0;
             state.auditDay = false;

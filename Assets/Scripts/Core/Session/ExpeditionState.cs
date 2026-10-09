@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEngine;
 
 namespace SubGame.Core
 {
@@ -56,8 +57,13 @@ namespace SubGame.Core
         public int quotaTarget;
         /// <summary>The crew size the quota was sized for.</summary>
         public int quotaCrew;
-        /// <summary>Set at the cycle's first launch. Until then the quota follows the crew size and the difficulty.</summary>
+        /// <summary>Set at the cycle's first launch (or scrubbed dive). Until then the quota follows the crew size and the
+        /// difficulty.</summary>
         public bool quotaFixed;
+        /// <summary>Set at the cycle's first sale, purchase or launch: from then the contract's prices are the difficulty's,
+        /// so it can't change until the next cycle (milestone 1, pass 2). Separate from <see cref="quotaFixed"/>, which
+        /// waits for the launch so a crew still gathering at the station is sized right.</summary>
+        public bool difficultyFixed;
         /// <summary>Paid for scrap this cycle, at the prices actually paid.</summary>
         public int soldThisCycle;
         /// <summary>Dives left before the audit. A dive is used when it ends: docked in the cradle or towed home.</summary>
@@ -92,6 +98,10 @@ namespace SubGame.Core
             Contract.StartCycle(config, state, 1, crew);
             return state;
         }
+
+        /// <summary>Turns this ledger into a new expedition's, in place, so everything holding it sees the new one (firing,
+        /// and the host's NEW EXPEDITION). Through JSON, so no field can be missed.</summary>
+        public void ResetToNew(GameConfig config, int crew) => JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(CreateNew(config, crew)), this);
 
         public int GetUpgradeLevel(string upgradeId)
         {
