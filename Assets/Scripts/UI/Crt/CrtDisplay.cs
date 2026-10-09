@@ -42,6 +42,8 @@ namespace SubGame
         private int[] shown;
         private int cursorRow = -1;
         private bool cursorOn;
+        private int fontSize, rowHeight;
+        private bool[] largeRow, coveredRow;
         private float power, bootLine, powerTarget;
         private bool built;
 
@@ -126,6 +128,10 @@ namespace SubGame
             shown = new int[rowCount];
             int rowH = Mathf.FloorToInt(resolution.y * 0.9f / rowCount);
             int font = Mathf.Min(rowH, Mathf.FloorToInt(resolution.x * 0.94f / (columns * 0.4f)));
+            fontSize = font;
+            rowHeight = rowH;
+            largeRow = new bool[rowCount];
+            coveredRow = new bool[rowCount];
             var grid = new VisualElement();
             grid.style.width = Mathf.CeilToInt(columns * 0.4f * font) + font;
             root.Add(grid);
@@ -181,6 +187,19 @@ namespace SubGame
                 {
                     cursorRow = i;
                     text = text.Substring(0, text.Length - 1);
+                }
+
+                // Double-size rows (CrtPage.AddLarge) are twice as wide and tall and cover the row below them.
+                bool big = page.IsLarge(i), covered = i > 0 && page.IsLarge(i - 1);
+                if (big != largeRow[i] || covered != coveredRow[i])
+                {
+                    largeRow[i] = big;
+                    coveredRow[i] = covered;
+                    int scale = big ? 2 : 1;
+                    rows[i].style.fontSize = fontSize * scale;
+                    rows[i].style.height = rowHeight * scale;
+                    rows[i].style.paddingLeft = fontSize * 0.25f * scale;
+                    rows[i].style.display = covered ? DisplayStyle.None : DisplayStyle.Flex;
                 }
 
                 bool changed = text != target[i];

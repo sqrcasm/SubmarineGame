@@ -294,9 +294,9 @@ namespace SubGame
             int lost = 0;
             if (session != null && session.State != null)
             {
-                lost = session.State.cargoHold.Count;
-                session.State.cargoHold.Clear();
-                session.State.subHull = Mathf.Max(session.State.subHull, stats.maxHull * 0.1f);
+                // The rule lives in the economy (EconomyService.Breach), so a session closed during the alarm floods the
+                // hold the same way when it is loaded again.
+                lost = session.ServerBreach();
                 hull.Value = session.State.subHull;
             }
 

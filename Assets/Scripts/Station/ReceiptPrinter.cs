@@ -13,6 +13,10 @@ namespace SubGame
     {
         private static readonly Color Paper = new Color32(220, 213, 195, 255);
         private static readonly Color Ink = new Color32(42, 39, 36, 255);
+        /// <summary>Danger printed on paper (UIResearch §8.6 RUST, 5.7:1 on PAPER): a line that starts with
+        /// <see cref="Danger"/> prints in it, without the mark.</summary>
+        private static readonly Color Rust = new Color32(142, 42, 28, 255);
+        public const char Danger = '!';
         private const int PixelWidth = 340;
         private const float PaperWidth = 0.1f;
 
@@ -26,12 +30,14 @@ namespace SubGame
 
         public void Configure(Transform slotTransform) => slot = slotTransform;
 
-        /// <summary>The text of the last slip printed (for the playtest bot).</summary>
+        /// <summary>The text of the last slip printed, as printed (for the playtest bot).</summary>
         public string[] LastLines { get; private set; }
 
         public void Print(string[] lines)
         {
-            LastLines = lines;
+            var printed = new string[lines.Length];
+            for (int i = 0; i < lines.Length; i++) printed[i] = lines[i].Length > 0 && lines[i][0] == Danger ? lines[i].Substring(1) : lines[i];
+            LastLines = printed;
             if (slot == null) slot = transform;
             if (current != null) TearOff(current);
             if (feeding != null) StopCoroutine(feeding);
@@ -76,11 +82,12 @@ namespace SubGame
             root.Add(column);
             foreach (string line in lines)
             {
-                var l = new Label(line);
+                bool danger = line.Length > 0 && line[0] == Danger;
+                var l = new Label(danger ? line.Substring(1) : line);
                 UiFonts.Use(l, UiFonts.Terminal);
                 l.style.fontSize = 26;
                 l.style.height = lineH;
-                l.style.color = Ink;
+                l.style.color = danger ? Rust : Ink;
                 l.style.whiteSpace = WhiteSpace.Pre;   // fixed-width text: keep every space
                 l.style.unityTextAlign = TextAnchor.MiddleLeft;
                 l.style.paddingLeft = 0;

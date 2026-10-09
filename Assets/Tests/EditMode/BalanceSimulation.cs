@@ -329,8 +329,9 @@ namespace SubGame.Tests
         }
 
         /// <summary>Not a check: every crew size against the targets for candidate curves and crew multipliers, on an
-        /// in-memory copy of the config. Hauls by crew size are the guess in <see cref="CrewHaul"/>.</summary>
-        [Test]
+        /// in-memory copy of the config. Hauls by crew size are the guess in <see cref="CrewHaul"/>. Explicit (run it by
+        /// name): it takes about 13 s, and the suite shouldn't pay that on every run.</summary>
+        [Test, Explicit("A tuning report, about 13 s: run it by name")]
         public void Report_CrewSweep()
         {
             Debug.Log("[AGENT] balance crews | growth | solo/two mult | crew | Q1 Q2 Q3 | Q1 one botch, worst | Q2 chapel | Q3 chapel | Q3 foundry | Q4 foundry |");
@@ -369,8 +370,9 @@ namespace SubGame.Tests
         }
 
         /// <summary>Not a check: the quota curve against the targets, on an in-memory copy of the config (the asset is
-        /// never touched). Used to tune the first quota and the growth in the improvement passes.</summary>
-        [Test]
+        /// never touched). Used to tune the first quota and the growth in the improvement passes. Explicit, like the crew
+        /// sweep (about 20 s).</summary>
+        [Test, Explicit("A tuning report, about 20 s: run it by name")]
         public void Report_QuotaCurveSweep()
         {
             Debug.Log("[AGENT] balance sweep | Q1 | growth | Q2/Q3/Q4 (three) | Q1 one botch, worst | Q2 chapel | Q3 chapel | Q3 foundry | Q4 foundry | Q5 foundry |");

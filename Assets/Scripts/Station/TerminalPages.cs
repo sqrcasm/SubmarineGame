@@ -16,7 +16,7 @@ namespace SubGame
         /// <summary>A rate as the Company prints it: "65%".</summary>
         internal static string Percent(float rate) => Mathf.RoundToInt(rate * 100f) + "%";
 
-        public static void Fuel(CrtPage page, GameSession session, StationTerminal terminal)
+        public static void Fuel(CrtPage page, GameSession session)
         {
             ExpeditionState s = session.State;
             float capacity = Mathf.Max(1f, session.Stats.fuelCapacity);
@@ -72,7 +72,7 @@ namespace SubGame
         /// selling before audit day is on the screen, not in the manual, and each sell option says what Marta keeps.
         /// On audit day there is only the Company's price.
         /// </summary>
-        public static void Salvage(CrtPage page, GameSession session, StationTerminal terminal)
+        public static void Salvage(CrtPage page, GameSession session)
         {
             GameConfig config = session.Config;
             EconomyService quotes = session.Quotes;
@@ -121,12 +121,33 @@ namespace SubGame
             int holdNow = quotes.QuoteScrap(hold, today), holdFull = quotes.QuoteScrap(hold, company);
             page.Add(PriceRow(" CARGO HOLD " + hold.Count.ToString("00") + " PCS", audit ? null : CrtPage.Money(holdNow), CrtPage.Money(holdFull)));
             page.Blank();
-            page.AddOption(1, "SELL WHAT I CARRY", CrtPage.Money(handNow), session.RequestSellCarried, inv != null && inv.Count > 0, Cut(audit, handNow, handFull));
-            page.AddOption(2, "UNLOAD AND SELL THE HOLD", CrtPage.Money(holdNow), session.RequestSellHold, hold.Count > 0 && StationTerminal.SubDocked,
-                Cut(audit, holdNow, holdFull));
+            // The sale goes at the rate on this screen or not at all: if the audit closes (or opens) before it lands, the
+            // server refuses it (pass 2: a hold priced at the Company rate could be paid Marta's).
+            int cycle = session.State.cycle;
+            page.AddOption(1, "SELL WHAT I CARRY", CrtPage.Money(handNow), () => session.RequestSellCarried(cycle, audit), inv != null && inv.Count > 0,
+                Cut(audit, handNow, handFull));
+            page.AddOption(2, "UNLOAD AND SELL THE HOLD", CrtPage.Money(holdNow), () => session.RequestSellHold(cycle, audit),
+                hold.Count > 0 && StationTerminal.SubDocked, Cut(audit, holdNow, holdFull));
         }
 
-        public static void Supplies(CrtPage page, GameSession session, StationTerminal terminal)
+        /// <summary>The exchange's idle screen, read from across the hangar like the board's (Pass 2, R-2): the two rates in
+        /// double-size type, so a crew walking past sees that selling before audit day costs money.</summary>
+        public static void SalvageIdle(CrtPage page, GameSession session)
+        {
+            GameConfig config = session.Config;
+            page.Blank();
+            if (session.State.auditDay)
+            {
+                page.AddLarge(" AUDIT DAY", CrtStyle.Warn);
+                page.AddLarge(" COMPANY PAYS " + Percent(config.CompanyRate));
+                return;
+            }
+
+            page.AddLarge(" TODAY MARTA " + Percent(config.BrokerRate));
+            page.AddLarge(" AUDIT DAY " + Percent(config.CompanyRate), CrtStyle.Dim);
+        }
+
+        public static void Supplies(CrtPage page, GameSession session)
         {
             var stock = session.Config.StoreStock;
             page.Blank();
@@ -145,7 +166,7 @@ namespace SubGame
             }
         }
 
-        public static void Workshop(CrtPage page, GameSession session, StationTerminal terminal)
+        public static void Workshop(CrtPage page, GameSession session)
         {
             ExpeditionState s = session.State;
             SubmarineStats st = session.Stats;
@@ -167,7 +188,7 @@ namespace SubGame
                 int cost = session.Quotes.QuoteUpgrade(u);
                 UpgradeDefinition captured = u;
                 string label = u.DisplayName.ToUpperInvariant() + "  " + level + "/" + u.MaxLevel;
-                page.AddOption(key++, label, next != null && cost >= 0 ? CrtPage.Money(cost) : "MAXED", () => session.RequestBuyUpgrade(captured),
+                page.AddOption(key++, label, next != null && cost >= 0 ? CrtPage.Money(cost) : "MAXED", () => session.RequestBuyUpgrade(captured, level),
                     next != null && cost >= 0 && cost <= session.Money && docked, next != null ? "NEXT: " + next.summary : u.Description);
             }
 
@@ -190,9 +211,9 @@ namespace SubGame
         /// <summary>
         /// The contract at the top of the board (milestone 1): the quota against what has been sold, the dives left and
         /// today's rate, the first thing on the page. On audit day the audit is the first option; docked with a dry tank,
-        /// the scrub (Pass 1, C-1).
+        /// the scrub (Pass 1, C-1). True when one of those took a row.
         /// </summary>
-        private static void ContractRows(CrtPage page, GameSession session, StationTerminal terminal, ref int key)
+        private static bool ContractRows(CrtPage page, GameSession session, StationTerminal terminal, ref int key)
         {
             GameConfig config = session.Config;
             ExpeditionState s = session.State;
@@ -201,30 +222,63 @@ namespace SubGame
                 met ? CrtStyle.Ok : CrtStyle.Normal);
             if (!s.auditDay)
             {
-                page.Add(" DIVES LEFT " + s.divesLeft + "   TODAY MARTA PAYS " + Percent(config.BrokerRate));
-                if (!session.Quotes.CanScrubDive || !StationTerminal.SubDocked) return;
+                // During a dive, which one is out (Pass 2, R-7): DIVES LEFT would still count it, read as one more after.
+                page.Add((s.expeditionStarted ? " DIVE " + DiveOut(config, s) + " AT SEA" : " DIVES LEFT " + s.divesLeft) + "   TODAY MARTA PAYS " + Percent(config.BrokerRate));
+                if (!session.Quotes.CanScrubDive || !StationTerminal.SubDocked) return false;
                 // Docked and dry: a crew with no money for fuel could never reach the audit without this.
+                int seen = s.divesLeft;
                 page.AddOption(key++, "SCRUB THE NEXT DIVE", "TANK DRY", () =>
                 {
-                    if (!terminal.Confirm("scrub", "A DIVE IS LOST. SELECT AGAIN TO SCRUB.")) return;
-                    session.RequestScrubDive();
+                    // Armed for this count only: if another crew member's scrub lands between the two presses, the
+                    // second press warns again instead of scrubbing a second dive.
+                    if (!terminal.Confirm("scrub" + seen, "A DIVE IS LOST. SELECT AGAIN TO SCRUB.")) return;
+                    session.RequestScrubDive(seen);
                 }, true, "Tank dry. Buy fuel, or the Company logs the dive as made, empty.");
-                return;
+                return true;
             }
 
             page.Add(" AUDIT DAY. TODAY THE COMPANY PAYS " + Percent(config.CompanyRate), CrtStyle.Warn);
-            int shortBy = s.quotaTarget - s.soldThisCycle;
+            int cycle = s.cycle, shortBy = s.quotaTarget - s.soldThisCycle;
             int unsold = Unsold(s);
             string detail = !met ? "Closing short ends the contract. The exchange pays " + Percent(config.CompanyRate) + " today."
                 : unsold > 0 ? "Quota met. " + unsold.ToString("00") + " pieces unsold: " + Percent(config.CompanyRate) + " today, " + Percent(config.BrokerRate) + " after."
                 : "Quota met. Overtime pays " + Percent(config.OvertimeRate) + " of the sales over quota.";
             page.AddOption(key++, "CLOSE THE AUDIT", met ? "QUOTA MET" : "SHORT " + CrtPage.Money(shortBy), () =>
             {
-                // Closing short fires the crew and wipes the ledger: it takes a second press.
-                if (!met && !terminal.Confirm("audit", "SHORT " + CrtPage.Money(shortBy) + ". SELECT AGAIN TO CLOSE.")) return;
+                // Closing short fires the crew and wipes the ledger; closing with pieces unsold drops them to Marta's rate.
+                // Either takes a second press, armed for this cycle only (pass 2 added the unsold case).
+                if ((!met || unsold > 0) && !terminal.Confirm("audit" + cycle,
+                        !met ? "SHORT " + CrtPage.Money(shortBy) + ". SELECT AGAIN TO CLOSE." : unsold.ToString("00") + " PIECES UNSOLD. SELECT AGAIN TO CLOSE.")) return;
                 session.RequestCloseAudit();
             }, true, detail);
+            return true;
         }
+
+        /// <summary>
+        /// The board's idle screen, read from across the hangar (Pass 2, R-2): the contract alone, in double-size type. At
+        /// 3 m the 40-column page was about 6 px a character. During a dive it says which one is out (Pass 2, R-7).
+        /// </summary>
+        public static void ExpeditionIdle(CrtPage page, GameSession session)
+        {
+            GameConfig config = session.Config;
+            ExpeditionState s = session.State;
+            bool met = s.soldThisCycle >= s.quotaTarget;
+            page.Blank();
+            page.AddLarge(" QUOTA " + CrtPage.Money(s.quotaTarget));
+            page.AddLarge(" SOLD  " + CrtPage.Money(s.soldThisCycle) + (met ? " MET" : string.Empty), met ? CrtStyle.Ok : CrtStyle.Normal);
+            if (s.auditDay)
+            {
+                page.AddLarge(" AUDIT DAY", CrtStyle.Warn);
+                page.AddLarge(" COMPANY PAYS " + Percent(config.CompanyRate));
+                return;
+            }
+
+            page.AddLarge(s.expeditionStarted ? " DIVE " + DiveOut(config, s) + " AT SEA" : " DIVES LEFT " + s.divesLeft);
+            page.AddLarge(" MARTA PAYS " + Percent(config.BrokerRate));
+        }
+
+        /// <summary>The dive under way as "1/3" (a dive is used when it ends, so DIVES LEFT still counts it).</summary>
+        private static string DiveOut(GameConfig config, ExpeditionState s) => (config.DivesPerCycle - s.divesLeft + 1) + "/" + config.DivesPerCycle;
 
         /// <summary>One destination row, fitted to the 40 columns (Pass 1, R-1: the old 18-wide name column pushed the
         /// plotted course's "<" and the third risk star off the screen):
@@ -245,8 +299,7 @@ namespace SubGame
             GameConfig config = session.Config;
             ExpeditionState s = session.State;
             int key = 1;
-            ContractRows(page, session, terminal, ref key);
-            bool offering = key > 1;   // the audit or the scrub took a row
+            bool offering = ContractRows(page, session, terminal, ref key);
             page.Add(" DESTINATION           DIST DEPTH RISK");
             for (int i = 0; i < config.Maps.Count; i++)
             {

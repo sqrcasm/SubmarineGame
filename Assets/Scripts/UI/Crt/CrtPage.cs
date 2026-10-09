@@ -21,6 +21,10 @@ namespace SubGame
 
         public readonly List<(string text, CrtStyle style)> Lines = new List<(string, CrtStyle)>();
         public readonly List<Option> Options = new List<Option>();
+        private readonly bool[] large = new bool[Rows];
+
+        /// <summary>True for a row drawn at double size (it also covers the row below it).</summary>
+        public bool IsLarge(int row) => row >= 0 && row < Rows && large[row];
 
         public sealed class Option
         {
@@ -35,6 +39,19 @@ namespace SubGame
         {
             Lines.Clear();
             Options.Clear();
+            Array.Clear(large, 0, large.Length);
+        }
+
+        /// <summary>A line in double-size type, to be read across a room (milestone 1, pass 2: the expedition board's idle
+        /// screen). Half the columns, and it takes two rows: the second is left empty for it to cover.</summary>
+        public int AddLarge(string text, CrtStyle style = CrtStyle.Normal)
+        {
+            if (Lines.Count >= Rows - 1) return Lines.Count - 1;
+            string fitted = text == null ? string.Empty : text.Length > Columns / 2 ? text.Substring(0, Columns / 2) : text;
+            int row = Add(fitted, style);
+            large[row] = true;
+            Blank();
+            return row;
         }
 
         public int Add(string text, CrtStyle style = CrtStyle.Normal)

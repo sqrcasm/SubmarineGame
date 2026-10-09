@@ -30,6 +30,10 @@ namespace SubGame
         /// <summary>Raised on every peer when the Company closes an audit (the expedition board prints the slip).</summary>
         public static event Action<AuditResult> AuditClosed;
 
+        /// <summary>Raised on every peer the moment a cycle's last dive is in (cycle, quota, sold): the board prints the
+        /// notice (Pass 2, R-6).</summary>
+        public static event Action<int, int, int> AuditDue;
+
         /// <summary>Raised on every peer when a paid transaction's slip feeds out of a terminal's printer, so every copy of
         /// that terminal prints the same slip (Pass 1, M-1).</summary>
         public static event Action<Slip> SlipPrinted;
@@ -132,6 +136,7 @@ namespace SubGame
             StateChanged = null;
             TransactionCompleted = null;
             AuditClosed = null;
+            AuditDue = null;
             SlipPrinted = null;
         }
 
@@ -411,10 +416,14 @@ namespace SubGame
 
         public void RequestBuyFuel(float liters) => BuyFuelRpc(liters);
         public void RequestRepair() => RepairRpc();
-        public void RequestBuyUpgrade(UpgradeDefinition upgrade) => UpgradeRpc(config.IndexOfUpgrade(upgrade));
+        /// <summary>Buys the tier after <paramref name="seenLevel"/>, the level on the requester's screen: a second press
+        /// before the first one's snapshot arrives is refused instead of buying the tier after that (pass 2).</summary>
+        public void RequestBuyUpgrade(UpgradeDefinition upgrade, int seenLevel) => UpgradeRpc(config.IndexOfUpgrade(upgrade), seenLevel);
         public void RequestBuySupply(ItemDefinition item) => SupplyRpc(config.IndexOfItem(item));
-        public void RequestSellCarried() => SellCarriedRpc();
-        public void RequestSellHold() => SellHoldRpc();
+        /// <summary>Sells at the rate the requester was shown: the cycle and whether it was audit day. When the audit has
+        /// closed (or opened) in between, the sale is refused rather than paid at a rate nobody saw (pass 2).</summary>
+        public void RequestSellCarried(int seenCycle, bool seenAuditDay) => SellCarriedRpc(seenCycle, seenAuditDay);
+        public void RequestSellHold(int seenCycle, bool seenAuditDay) => SellHoldRpc(seenCycle, seenAuditDay);
         public void RequestStowCargo() => StowRpc();
         public void RequestTakeCargo() => TakeRpc();
         public void RequestSelectMap(MapDefinition map) => SelectMapRpc(IndexOf(config.Maps, map));
@@ -462,7 +471,7 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Server)]
-        private void UpgradeRpc(int index, RpcParams rpcParams = default)
+        private void UpgradeRpc(int index, int seenLevel, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (index < 0 || index >= config.Upgrades.Count)
@@ -480,6 +489,12 @@ namespace SubGame
             }
 
             UpgradeDefinition upgrade = config.Upgrades[index];
+            if (economy.GetUpgradeLevel(upgrade) != seenLevel)
+            {
+                Reply(sender, Fail(TransactionStatus.NothingToDo, $"{upgrade.DisplayName} is already Mk {economy.GetUpgradeLevel(upgrade)}."), SfxId.None);
+                return;
+            }
+
             TransactionResult result = economy.BuyUpgrade(upgrade);
             CompletePaid(result, sender, SfxId.UpgradeInstall, TerminalKind.Workshop, upgrade.DisplayName.ToUpperInvariant() + " MK " + Mathf.RoundToInt(result.Amount));
         }
@@ -493,12 +508,22 @@ namespace SubGame
                 item != null ? item.DisplayName.ToUpperInvariant() : "REQUISITION");
         }
 
+        /// <summary>A sale whose rate changed after the seller read it (the audit closed or opened in between) is refused,
+        /// before anything leaves their hands or the hold.</summary>
+        private bool RefuseStaleRate(ulong sender, int seenCycle, bool seenAuditDay)
+        {
+            if (seenCycle == state.cycle && seenAuditDay == state.auditDay) return false;
+            Reply(sender, Fail(TransactionStatus.Locked, state.auditDay ? "Audit day now: the Company pays. Check the price." : "The audit has closed: Marta buys again. Check the price."), SfxId.None);
+            return true;
+        }
+
         [Rpc(SendTo.Server)]
-        private void SellCarriedRpc(RpcParams rpcParams = default)
+        private void SellCarriedRpc(int seenCycle, bool seenAuditDay, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (!DiverController.TryGet(sender, out DiverController diver) || diver.Inventory == null) return;
             if (RefuseAway(sender, TerminalKind.Salvage)) return;
+            if (RefuseStaleRate(sender, seenCycle, seenAuditDay)) return;
             carriedScratch.Clear();
             diver.Inventory.ServerTakeAll(carriedScratch);
             scrapScratch.Clear();
@@ -513,10 +538,11 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Server)]
-        private void SellHoldRpc(RpcParams rpcParams = default)
+        private void SellHoldRpc(int seenCycle, bool seenAuditDay, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (RefuseAway(sender, TerminalKind.Salvage)) return;
+            if (RefuseStaleRate(sender, seenCycle, seenAuditDay)) return;
             if (!SubDocked())
             {
                 Reply(sender, Fail(TransactionStatus.Locked, "The cargo hold can only be unloaded in the dock."), SfxId.None);
@@ -583,6 +609,8 @@ namespace SubGame
         private void DifficultyRpc(int index, RpcParams rpcParams = default)
         {
             DifficultyDefinition d = index >= 0 && index < config.Difficulties.Count ? config.Difficulties[index] : null;
+            // The difficulty sizes the quota now, so it is set at the board like the course (pass 2: it had no reach check).
+            if (RefuseAway(rpcParams.Receive.SenderClientId, TerminalKind.ExpeditionBoard)) return;
             Complete(economy.SetDifficulty(d), rpcParams.Receive.SenderClientId, SfxId.UiClick);
         }
 
@@ -597,10 +625,10 @@ namespace SubGame
                 return;
             }
 
-            state = ExpeditionState.CreateNew(config, CrewSize);
-            if (config.DefaultMap != null) state.selectedMapId = config.DefaultMap.Id;
-            economy = new EconomyService(config, state);
-            quotes = economy;
+            // The same start-over as firing (pass 2: this one used to leave the divers' hands and the loose scrap, so a
+            // crew about to be fired could start over instead and keep them).
+            state.ResetToNew(config, CrewSize);
+            ServerClearCrewWorld();
             Complete(new TransactionResult(TransactionStatus.Ok, 0, 0f, "New expedition ledger opened."), sender, SfxId.Register);
         }
 
@@ -620,11 +648,7 @@ namespace SubGame
 
             // Fired: the hold, stores and upgrades went with the ledger (reset in place); what the divers carry and what lies
             // in the station go too, and the dock stash is put back for the new crew.
-            if (audit.Fired)
-            {
-                ServerRepossessCarried();
-                ServerResetScrap();
-            }
+            if (audit.Fired) ServerClearCrewWorld();
             Debug.Log($"[Quota] audit, cycle {audit.Cycle}: sold {audit.Sold} of {audit.Quota}, " +
                       (audit.Met ? $"met, overtime {audit.Overtime}, next quota {audit.NextQuota}" : "missed: crew terminated, new ledger"));
             ServerCommit();
@@ -642,12 +666,13 @@ namespace SubGame
             AuditClosed?.Invoke(audit);
         }
 
-        public void RequestScrubDive() => ScrubDiveRpc();
+        /// <summary>Scrub the dive this crew member's board shows (the count makes a second, stale scrub harmless).</summary>
+        public void RequestScrubDive(int seenDivesLeft) => ScrubDiveRpc(seenDivesLeft);
 
         /// <summary>Docked with a dry tank, the crew writes off the next dive at the board (Pass 1, C-1), so a crew with no
         /// money for fuel still reaches its audit.</summary>
         [Rpc(SendTo.Server)]
-        private void ScrubDiveRpc(RpcParams rpcParams = default)
+        private void ScrubDiveRpc(int seenDivesLeft, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (RefuseAway(sender, TerminalKind.ExpeditionBoard)) return;
@@ -657,12 +682,18 @@ namespace SubGame
                 return;
             }
 
-            TransactionResult result = economy.ScrubDive();
+            TransactionResult result = economy.ScrubDive(seenDivesLeft);
             if (result.Success) Debug.Log($"[Quota] {result.Message} Cycle {state.cycle}: sold {state.soldThisCycle} of {state.quotaTarget}.");
             Complete(result, sender, SfxId.LeverClunk);
+            if (result.Success && state.auditDay) AuditDueRpc(state.cycle, state.quotaTarget, state.soldThisCycle);
         }
 
-        private void ServerRepossessCarried()
+        [Rpc(SendTo.Everyone)]
+        private void AuditDueRpc(int cycle, int quota, int sold) => AuditDue?.Invoke(cycle, quota, sold);
+
+        /// <summary>A new ledger's world, for firing and for the host's NEW EXPEDITION alike: what the divers carry is taken,
+        /// loose scrap in the station goes, and the dock stash is put back (pass 1 C-3, pass 2).</summary>
+        private void ServerClearCrewWorld()
         {
             foreach (DiverController diver in DiverController.All)
             {
@@ -671,6 +702,17 @@ namespace SubGame
             }
 
             carriedScratch.Clear();
+            ServerResetScrap();
+        }
+
+        /// <summary>The hull gave way at sea: the hold floods and the hull is patched for the tow (the rule is
+        /// <see cref="EconomyService.Breach"/>). Returns the pieces lost.</summary>
+        public int ServerBreach()
+        {
+            if (!IsServer || state == null) return 0;
+            int lost = economy.Breach();
+            ServerCommit();
+            return lost;
         }
 
         // ------------------------------------------------------------------ expedition flow (server)
@@ -703,6 +745,7 @@ namespace SubGame
             TransactionResult dive = economy.EndDive();
             if (dive.Success) Debug.Log($"[Quota] {dive.Message} Cycle {state.cycle}: sold {state.soldThisCycle} of {state.quotaTarget}.");
             ServerCommit();
+            if (dive.Success && state.auditDay) AuditDueRpc(state.cycle, state.quotaTarget, state.soldThisCycle);
         }
 
         // ------------------------------------------------------------------ ISessionProbe

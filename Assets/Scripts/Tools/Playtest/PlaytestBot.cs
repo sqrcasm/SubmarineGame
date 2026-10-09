@@ -2422,12 +2422,18 @@ namespace SubGame.Playtest
             Check(s.cycle == 1 && s.quotaTarget == quota1 && s.divesLeft == config.DivesPerCycle && !s.auditDay && s.soldThisCycle == 0,
                 $"a new expedition opens cycle 1 with the solo quota ({quota1}) and {config.DivesPerCycle} dives");
             Log("board, idle:\n" + board.PageText);
-            Check(board.PageText.Contains("QUOTA " + CrtPage.Money(quota1)) && board.PageText.Contains("SOLD " + CrtPage.Money(0))
-                  && board.PageText.Contains("DIVES LEFT " + config.DivesPerCycle) && board.PageText.Contains("MARTA PAYS 65%"),
+            string idle = Squash(board.PageText);
+            Check(idle.Contains("QUOTA " + CrtPage.Money(quota1)) && idle.Contains("SOLD " + CrtPage.Money(0))
+                  && idle.Contains("DIVES LEFT " + config.DivesPerCycle) && idle.Contains("MARTA PAYS 65%"),
                 "the board's idle screen shows the quota, what's sold, the dives left and today's rate");
             SetGameView(1920, 1080);
             yield return LookAtScreenFrom(board, 3f);
             yield return MilestoneShot("01_board_idle_3m");
+            Log("exchange, idle:\n" + exchange.PageText);
+            Check(Squash(exchange.PageText).Contains("TODAY MARTA 65%") && Squash(exchange.PageText).Contains("AUDIT DAY 100%"),
+                "the exchange's idle screen shows Marta's rate against the audit day's");
+            yield return LookAtScreenFrom(exchange, 3f);
+            yield return MilestoneShot("01b_exchange_idle_3m");
 
             // ---- sell a piece of the dock scrap to Marta
             ScrapPickup scrap = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).OrderBy(p => Vector3.Distance(p.transform.position, d.Position)).FirstOrDefault();
@@ -2457,7 +2463,7 @@ namespace SubGame.Playtest
             // ---- three dives: one is used each time the sub is back in the cradle
             for (int i = 1; i <= config.DivesPerCycle; i++)
             {
-                yield return QuickDive(sub);
+                yield return QuickDive(sub, i == 1 ? board : null, i);
                 s = session.SnapshotState();
                 Check(sub.IsDocked && s.divesLeft == config.DivesPerCycle - i && !s.expeditionStarted, $"dive {i} home: {s.divesLeft} left");
                 if (i != 1) continue;
@@ -2474,10 +2480,12 @@ namespace SubGame.Playtest
             }
 
             Check(s.auditDay, "after the last dive it is audit day");
+            string[] due = board.Printer != null ? board.Printer.LastLines : null;
+            Log("audit-due slip:\n" + (due != null ? string.Join("\n", due) : "(none)"));
+            Check(due != null && due.Any(l => l.StartsWith("AUDIT DUE")) && due.Contains("REPORT TO THIS BOARD."), "the board's printer feeds the audit-due notice the moment the last dive is in");
             yield return Wait(0.3f);
             Log("board, audit day:\n" + board.PageText);
-            Check(board.PageText.Contains("AUDIT DAY") && board.PageText.Contains("CLOSE THE AUDIT") && board.PageText.Contains("SHORT"),
-                "the board calls the audit and shows how short the crew is");
+            Check(board.PageText.Contains("AUDIT DAY") && board.PageText.Contains("CLOSE THE AUDIT"), "the board's idle screen calls the audit");
             Check(!sub.CanUndock(out string refusal) && refusal != null && refusal.Contains("Audit day"), $"the clamps refuse a launch ({refusal})");
 
             // ---- the hold sold at the Company rate
@@ -2521,9 +2529,20 @@ namespace SubGame.Playtest
             yield return LookAtSlip(board);
             yield return MilestoneShot("07_audit_slip");
             Check(session.Quotes.SaleRate < 0.99f, "after the audit Marta buys again");
+            // Pass 2 (review): a sale priced at the Company rate that lands after the audit closed is refused, not paid at 65 %.
+            session.State.cargoHold.Add(new ScrapRecord("scrap_compass", 100));
+            int moneyBefore = session.Money;
+            session.RequestSellHold(1, true);   // what the exchange showed before the audit closed
+            yield return Wait(0.3f);
+            Check(session.Money == moneyBefore && session.State.cargoHold.Count == 1, "a hold sale at the old rate is refused after the audit");
+            session.State.cargoHold.Clear();
 
             // ---- cycle 2: stock up, carry a piece, dive twice, sell nothing
             Check(session.DebugBuyUpgrade("upg_tanks").Success, "an upgrade bought in cycle 2");
+            moneyBefore = session.Money;
+            session.RequestBuyUpgrade(config.FindUpgrade("upg_tanks"), 0);   // a second press that saw the old level
+            yield return Wait(0.3f);
+            Check(session.Money == moneyBefore && session.State.GetUpgradeLevel("upg_tanks") == 1, "a stale upgrade request buys nothing");
             session.State.AddStores("supply_patch_kit", 2);
             session.State.cargoHold.Add(new ScrapRecord("scrap_idol", 200));
             for (int i = 1; i < config.DivesPerCycle; i++) yield return QuickDive(sub);
@@ -2536,7 +2555,7 @@ namespace SubGame.Playtest
             Check(board.PageText.Contains("SCRUB THE NEXT DIVE"), "docked with a dry tank the board offers to scrub the dive");
             yield return MilestoneShot("08a_board_scrub");
             yield return Tap(Key.Digit1);
-            yield return Wait(0.5f);
+            yield return Wait(0.7f);
             Check(session.SnapshotState().divesLeft == 1 && board.PageText.Contains("SELECT AGAIN"), "the first press only warns");
             yield return Tap(Key.Digit1);
             yield return Wait(0.8f);
@@ -2553,11 +2572,14 @@ namespace SubGame.Playtest
             // ---- close it short: two presses, then fired
             yield return OpenTerminal(board);
             Log("board, short:\n" + board.PageText);
+            Check(board.PageText.Contains("SHORT " + CrtPage.Money(session.SnapshotState().quotaTarget)), "the audit row shows how short the crew is");
+            // Pass 2 (review, MAJOR): a double-click armed and confirmed in ~150 ms. Two taps a few frames apart must only arm.
             yield return Tap(Key.Digit1);
-            yield return Wait(0.6f);
+            yield return Tap(Key.Digit1);
+            yield return Wait(0.7f);
             s = session.SnapshotState();
-            Log("board after one press:\n" + board.PageText);
-            Check(s.cycle == 2 && s.auditDay && board.PageText.Contains("SELECT AGAIN"), "short, the first press only warns");
+            Log("board after a double tap:\n" + board.PageText);
+            Check(s.cycle == 2 && s.auditDay && board.PageText.Contains("SELECT AGAIN"), "short, a double tap only warns: the crew is not fired");
             yield return MilestoneShot("08_board_short_first_press");
             yield return Tap(Key.Digit1);
             yield return Wait(2.8f);
@@ -2581,14 +2603,26 @@ namespace SubGame.Playtest
             yield return LookAtScreenFrom(board, 3f);
             yield return MilestoneShot("11_board_idle_new_ledger");
             Check(sub.CanUndock(out _), "the new crew can launch");
+
+            // ---- Pass 2 (review): the host's NEW EXPEDITION clears hands and loose scrap as firing does.
+            d.Inventory.ServerTryAdd(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_lantern")), 40));
+            session.ServerSpawnScrap(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_compass")), 66), d.Position + d.transform.forward * 1.2f, Quaternion.identity);
+            yield return Wait(0.3f);
+            session.RequestResetSave();
+            yield return Wait(0.6f);
+            ScrapPickup[] after = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).Where(p => p != null && p.IsSpawned).ToArray();
+            Check(d.Inventory.Count == 0 && !after.Any(p => p.ServerSpawnId == null) && after.Count(p => p.ServerSpawnId != null) == stashSpots,
+                "NEW EXPEDITION also empties the hands, takes loose scrap and puts the stash back");
         }
 
         /// <summary>Milestone 1 evidence: Docs/Milestones/M1_Screenshots/{tag}/{name}.jpg, the tag from the subgame.m1tag
-        /// pref (so a pass's before and after sit side by side).</summary>
+        /// pref (so a pass's before and after sit side by side). Opt-in: with no tag set, nothing is written, so an ordinary
+        /// test run doesn't touch Docs.</summary>
         private IEnumerator MilestoneShot(string name)
         {
-            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Milestones", "M1_Screenshots",
-                PlayerPrefs.GetString("subgame.m1tag", "latest"));
+            string tag = PlayerPrefs.GetString("subgame.m1tag", string.Empty);
+            if (string.IsNullOrEmpty(tag)) yield break;
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Milestones", "M1_Screenshots", tag);
             Directory.CreateDirectory(dir);
             yield return ShotTo(Path.Combine(dir, name + ".jpg"));
         }
@@ -2666,12 +2700,22 @@ namespace SubGame.Playtest
             Check(GameUI.Instance != null && GameUI.Instance.ModalOpen && StationTerminal.Focused == t, $"E opens the {t.Kind} terminal");
         }
 
+        private static string Squash(string text) => System.Text.RegularExpressions.Regex.Replace(text ?? string.Empty, " {2,}", " ");
+
         /// <summary>A dive for the contract's sake: the debug launch, out past the arming distance, then a slow hover under
-        /// the cradle, which captures it and winches it in (the recovery scenario flies the same thing on real input).</summary>
-        private IEnumerator QuickDive(SubmarineVessel sub)
+        /// the cradle, which captures it and winches it in (the recovery scenario flies the same thing on real input). With
+        /// a board, it also checks the idle screen names the dive that is out.</summary>
+        private IEnumerator QuickDive(SubmarineVessel sub, StationTerminal board = null, int dive = 0)
         {
             sub.DebugUndock();
             yield return WaitLaunched(sub);
+            if (board != null)
+            {
+                yield return Wait(0.3f);
+                Log("board during the dive:\n" + board.PageText);
+                Check(Squash(board.PageText).Contains($"DIVE {dive}/{GameSession.ActiveConfig.DivesPerCycle} AT SEA"), $"during dive {dive} the board says it is out");
+            }
+
             DockingPort port = DockingPort.FindNearest(sub.transform.position, float.MaxValue);
             Rigidbody rb = sub.GetComponent<Rigidbody>();
             void Place(Vector3 offset, float yaw)

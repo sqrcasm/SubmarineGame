@@ -62,7 +62,15 @@ namespace SubGame
         private CrtPage page;
         private float stateDirtyAt = -1f;
         private string armed;
-        private float armedUntil;
+        private float armedAt = -10f;
+        private int lastRunIndex = -1;
+        private float lastRunAt = -10f;
+
+        /// <summary>The same option run again sooner than this is a double-click, not a second request (pass 2).</summary>
+        private const float RepeatGuard = 0.3f;
+        /// <summary>A confirming press must come this long after the arming one, and within the window (pass 2: a
+        /// double-click armed and confirmed the audit in about 150 ms and fired the crew).</summary>
+        private const float ConfirmMinGap = 0.5f, ConfirmWindow = 4f;
 
         public TerminalKind Kind => kind;
         public string DisplayName => displayName;
@@ -109,6 +117,7 @@ namespace SubGame
         {
             GameSession.StateChanged += OnStateChanged;
             GameSession.AuditClosed += OnAuditClosed;
+            GameSession.AuditDue += OnAuditDue;
             GameSession.SlipPrinted += OnSlip;
             All.Add(this);
         }
@@ -118,6 +127,7 @@ namespace SubGame
             All.Remove(this);
             GameSession.StateChanged -= OnStateChanged;
             GameSession.AuditClosed -= OnAuditClosed;
+            GameSession.AuditDue -= OnAuditDue;
             GameSession.SlipPrinted -= OnSlip;
             if (Focused == this) End();
         }
@@ -156,6 +166,7 @@ namespace SubGame
             status = "AWAITING SELECTION";
             statusStyle = CrtStyle.Normal;
             armed = null;
+            lastRunIndex = -1;
             UIState.PushBlock();
             GameSession.TransactionCompleted += OnResult;
             Camera cam = diver.PlayerCamera;
@@ -289,7 +300,14 @@ namespace SubGame
                 Render(false);
             }
 
-            if (run && selected >= 0 && selected < page.Options.Count) Run(page.Options[selected]);
+            if (run && selected >= 0 && selected < page.Options.Count)
+            {
+                // A double-click (or a bounced key) runs the same option twice in a few frames: once is what was meant.
+                if (selected == lastRunIndex && Time.unscaledTime - lastRunAt < RepeatGuard) return;
+                lastRunIndex = selected;
+                lastRunAt = Time.unscaledTime;
+                Run(page.Options[selected]);
+            }
         }
 
         private int FirstEnabled()
@@ -393,14 +411,16 @@ namespace SubGame
         /// </summary>
         internal bool Confirm(string what, string warning)
         {
-            if (armed == what && Time.unscaledTime <= armedUntil)
+            float now = Time.unscaledTime;
+            if (armed == what && now - armedAt < ConfirmMinGap) return false;   // the arming click again: still armed
+            if (armed == what && now - armedAt <= ConfirmWindow)
             {
                 armed = null;
                 return true;
             }
 
             armed = what;
-            armedUntil = Time.unscaledTime + 4f;
+            armedAt = now;
             status = warning;
             statusStyle = CrtStyle.Warn;
             AudioDirector.PlayUI(SfxId.UiDeny);
@@ -421,6 +441,27 @@ namespace SubGame
                 : "QUOTA MET.";
             statusStyle = audit.Met ? CrtStyle.Ok : CrtStyle.Warn;
             Render(false);
+        }
+
+        /// <summary>The moment the cycle's last dive is in, every peer's board prints the notice (Pass 2, R-6): before,
+        /// nothing marked it, and a crew walking off the gangway learned only at the board, the dash or the checklist.</summary>
+        private void OnAuditDue(int cycle, int quota, int sold)
+        {
+            if (kind != TerminalKind.ExpeditionBoard) return;
+            GameConfig config = GameSession.ActiveConfig;
+            var lines = new List<string>(14);
+            ReceiptHeader(lines, GameSession.CrewNumber(Unity.Netcode.NetworkManager.ServerClientId));
+            lines.Add(Pad("AUDIT DUE", "CYCLE " + cycle.ToString("00")));
+            lines.Add(Pad("QUOTA", CrtPage.Money(quota)));
+            lines.Add(Pad("SOLD THIS CYCLE", CrtPage.Money(sold)));
+            lines.Add(sold >= quota ? "QUOTA MET" : Pad("SHORT", CrtPage.Money(quota - sold)));
+            lines.Add(Rule);
+            lines.Add("THE EXCHANGE PAYS " + TerminalPages.Percent(config != null ? config.CompanyRate : 1f));
+            lines.Add("UNTIL THE AUDIT CLOSES.");
+            lines.Add("NO LAUNCHES BEFORE THEN.");
+            lines.Add("REPORT TO THIS BOARD.");
+            if (printer != null) printer.Print(lines.ToArray());
+            AudioDirector.PlayOneShot(SfxId.Register, crt != null ? crt.transform.position : transform.position, 0.7f);
         }
 
         private string[] AuditSlip(in AuditResult a)
@@ -447,12 +488,16 @@ namespace SubGame
             {
                 lines.Add(Pad("SHORTFALL", CrtPage.Money(a.Quota - a.Sold)));
                 lines.Add(Rule);
-                lines.Add("NOTICE OF TERMINATION");
-                lines.Add("CONTRACT VOID AS OF TODAY");
+                // The notice in RUST, paper's danger ink (Pass 2, R-5): it looked like any other slip.
+                lines.Add(ReceiptPrinter.Danger + "NOTICE OF TERMINATION");
+                lines.Add(ReceiptPrinter.Danger + "CONTRACT VOID AS OF TODAY");
                 lines.Add("VESSEL, STORES AND CARGO");
                 lines.Add("REVERT TO THE COMPANY");
                 lines.Add(Rule);
                 lines.Add("NEW CREW LEDGER OPENED");
+                // A new ledger starts on the default difficulty (D-80): the slip says so, so a crew that chose another notices.
+                DifficultyDefinition fresh = GameSession.Instance != null ? GameSession.Instance.Difficulty : null;
+                if (fresh != null) lines.Add(Pad("DIFFICULTY", fresh.DisplayName.ToUpperInvariant()));
             }
 
             lines.Add("KEEP THIS SLIP");
@@ -483,12 +528,25 @@ namespace SubGame
                 return;
             }
 
+            if (!live && (kind == TerminalKind.ExpeditionBoard || kind == TerminalKind.Salvage))
+            {
+                // The contract's two screens are read from across the hangar when nobody is at them: the board's contract
+                // and the exchange's two rates, in double-size type (milestone 1, pass 2).
+                bool board = kind == TerminalKind.ExpeditionBoard, audit = session.State.auditDay;
+                if (board) TerminalPages.ExpeditionIdle(page, session);
+                else TerminalPages.SalvageIdle(page, session);
+                page.Blank();
+                page.Add(board && audit ? " STEP UP TO CLOSE THE AUDIT_" : " STEP UP TO USE THIS TERMINAL_", board && audit ? CrtStyle.Warn : CrtStyle.Dim);
+                crt.Show(page, -1, typeOn);
+                return;
+            }
+
             switch (kind)
             {
-                case TerminalKind.FuelPump: TerminalPages.Fuel(page, session, this); break;
-                case TerminalKind.Salvage: TerminalPages.Salvage(page, session, this); break;
-                case TerminalKind.Supplies: TerminalPages.Supplies(page, session, this); break;
-                case TerminalKind.Workshop: TerminalPages.Workshop(page, session, this); break;
+                case TerminalKind.FuelPump: TerminalPages.Fuel(page, session); break;
+                case TerminalKind.Salvage: TerminalPages.Salvage(page, session); break;
+                case TerminalKind.Supplies: TerminalPages.Supplies(page, session); break;
+                case TerminalKind.Workshop: TerminalPages.Workshop(page, session); break;
                 case TerminalKind.ExpeditionBoard: TerminalPages.Expedition(page, session, this); break;
             }
 
