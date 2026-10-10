@@ -38,6 +38,9 @@ namespace SubGame.Playtest
         private InputSettings originalSettings;
         private bool asyncShaders = true;
         private string shotDir;
+        /// <summary>Milestone 1 screenshots go to Docs/Milestones/M1_Screenshots/{this}; empty, none are taken. From the
+        /// subgame.m1tag pref, which applies to the next run only.</summary>
+        private string milestoneTag;
         private int failures;
 
         public static string Begin(string scenario)
@@ -57,6 +60,15 @@ namespace SubGame.Playtest
 
         private void Awake()
         {
+            // The milestone screenshot tag is read once and cleared, so a tag set for one run can't make every later run
+            // write into Docs/ (milestone 1, pass 3).
+            milestoneTag = PlayerPrefs.GetString("subgame.m1tag", string.Empty);
+            if (milestoneTag.Length > 0)
+            {
+                PlayerPrefs.DeleteKey("subgame.m1tag");
+                PlayerPrefs.Save();
+            }
+
             string root = Path.GetDirectoryName(Application.dataPath) ?? ".";
             // Phase A captured into "before"; every later run defaults to "after" so the baseline evidence is never overwritten.
             shotDir = Path.Combine(root, "Docs", "Playtest", "Screenshots", PlayerPrefs.GetString("subgame.shottag", "after"));
@@ -2460,6 +2472,30 @@ namespace SubGame.Playtest
             yield return LookAtSlip(exchange);
             yield return MilestoneShot("03_sale_slip");
 
+            // Pass 3: a new ledger's first contract keeps its difficulty open until the launch, even after a sale: a new
+            // crew starts away from the board with a course already plotted, so nothing sends it there before it trades.
+            yield return OpenTerminal(board);
+            Log("board after the first sale:\n" + board.PageText);
+            Check(!board.PageText.Contains("SET FOR THIS CONTRACT"), "after the first sale a new ledger's board still offers the difficulty");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            // Pass 3 (review): a sale goes at the price its seller was shown. A crewmate's difficulty change landing first
+            // gets it refused, not paid at the new difficulty's price.
+            DifficultyDefinition diver = session.Difficulty;
+            session.State.cargoHold.Add(new ScrapRecord("scrap_compass", 100));
+            int shown = session.Quotes.QuoteScrap(session.State.cargoHold);
+            session.RequestSetDifficulty(config.Difficulties[0]);
+            yield return Wait(0.3f);
+            money0 = session.Money;
+            session.RequestSellHold(session.State.cycle, shown);
+            yield return Wait(0.3f);
+            Check(session.Difficulty != diver && session.Money == money0 && session.State.cargoHold.Count == 1,
+                $"a hold sale priced before a difficulty change is refused ({shown} shown, {session.Quotes.QuoteScrap(session.State.cargoHold)} now)");
+            session.State.cargoHold.Clear();
+            session.RequestSetDifficulty(diver);
+            yield return Wait(0.3f);
+            Check(session.Difficulty == diver && session.State.quotaTarget == quota1, "and the difficulty goes back before the launch, the quota with it");
+
             // ---- three dives: one is used each time the sub is back in the cradle
             for (int i = 1; i <= config.DivesPerCycle; i++)
             {
@@ -2492,6 +2528,11 @@ namespace SubGame.Playtest
             int[] hold = { 90, 110, 100, 95, 105, 100 };
             foreach (int v in hold) session.State.cargoHold.Add(new ScrapRecord("scrap_compass", v));
             int holdCompany = session.Quotes.QuoteScrap(session.State.cargoHold, config.CompanyRate);
+            // Pass 3: a slip that dropped at its 30 s timeout used to be torn off again by the next print, which threw
+            // before the new slip fed. Sell the hold just after Marta's slip has dropped by itself, in that window.
+            float dropBy = Time.realtimeSinceStartup + 40f;
+            while (HangingSlip(exchange) != null && Time.realtimeSinceStartup < dropBy) yield return null;
+            Check(HangingSlip(exchange) == null, "Marta's slip drops by itself after hanging 30 s");
             yield return OpenTerminal(exchange);
             Log("exchange, audit day:\n" + exchange.PageText);
             yield return MilestoneShot("04_exchange_audit_day");
@@ -2502,6 +2543,7 @@ namespace SubGame.Playtest
             yield return Wait(2.8f);
             s = session.SnapshotState();
             Check(session.Money == money0 + holdCompany && s.cargoHold.Count == 0, $"key 2 sells the hold at 100 % ({holdCompany})");
+            Check(HangingSlip(exchange) != null, "and the hold's slip feeds, right after the last one dropped");
             yield return Tap(Key.Escape);
             yield return Wait(0.4f);
 
@@ -2532,17 +2574,30 @@ namespace SubGame.Playtest
             // Pass 2 (review): a sale priced at the Company rate that lands after the audit closed is refused, not paid at 65 %.
             session.State.cargoHold.Add(new ScrapRecord("scrap_compass", 100));
             int moneyBefore = session.Money;
-            session.RequestSellHold(1, true);   // what the exchange showed before the audit closed
+            session.RequestSellHold(1, session.Quotes.PriceOf(100, config.CompanyRate));   // what the exchange showed before the audit closed
             yield return Wait(0.3f);
             Check(session.Money == moneyBefore && session.State.cargoHold.Count == 1, "a hold sale at the old rate is refused after the audit");
             session.State.cargoHold.Clear();
 
             // ---- cycle 2: stock up, carry a piece, dive twice, sell nothing
+            UpgradeDefinition tanks = config.FindUpgrade("upg_tanks");
+            int tier1 = session.Quotes.QuoteUpgrade(tanks);
             Check(session.DebugBuyUpgrade("upg_tanks").Success, "an upgrade bought in cycle 2");
             moneyBefore = session.Money;
-            session.RequestBuyUpgrade(config.FindUpgrade("upg_tanks"), 0);   // a second press that saw the old level
+            session.RequestBuyUpgrade(tanks, 0, tier1);   // a second press that saw the old level and price
             yield return Wait(0.3f);
             Check(session.Money == moneyBefore && session.State.GetUpgradeLevel("upg_tanks") == 1, "a stale upgrade request buys nothing");
+            // Pass 2 (D-95) and pass 3: from the second contract the first money moved sets the difficulty, and the board says
+            // so (it used to offer the keys and let the server refuse them).
+            string difficulty2 = session.SnapshotState().difficultyId;
+            yield return OpenTerminal(board);
+            Log("board, cycle 2 after a purchase:\n" + board.PageText);
+            Check(board.PageText.Contains("SET FOR THIS CONTRACT"), "in cycle 2 the first purchase sets the difficulty, and the board says so before any launch");
+            yield return Tap(Key.Digit4);   // keys 1-3 are the destinations, 4 the first difficulty
+            yield return Wait(0.6f);
+            Check(session.SnapshotState().difficultyId == difficulty2 && board.PageText.Contains("NOT AVAILABLE"), "and its keys are not offered");
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
             session.State.AddStores("supply_patch_kit", 2);
             session.State.cargoHold.Add(new ScrapRecord("scrap_idol", 200));
             for (int i = 1; i < config.DivesPerCycle; i++) yield return QuickDive(sub);
@@ -2604,25 +2659,37 @@ namespace SubGame.Playtest
             yield return MilestoneShot("11_board_idle_new_ledger");
             Check(sub.CanUndock(out _), "the new crew can launch");
 
-            // ---- Pass 2 (review): the host's NEW EXPEDITION clears hands and loose scrap as firing does.
+            // ---- Pass 2 (review): the host's NEW EXPEDITION clears hands and loose scrap as firing does. Pass 3 (review):
+            // from the pause menu with real keys, where a double press used to arm and confirm it at once.
             d.Inventory.ServerTryAdd(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_lantern")), 40));
             session.ServerSpawnScrap(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_compass")), 66), d.Position + d.transform.forward * 1.2f, Quaternion.identity);
             yield return Wait(0.3f);
-            session.RequestResetSave();
+            yield return Tap(Key.Escape);   // the pause plate: RESUME, SETTINGS, NEW EXPEDITION, QUIT TO DESKTOP
+            yield return Wait(0.4f);
+            yield return Tap(Key.S);
+            yield return Wait(0.2f);
+            yield return Tap(Key.S);
+            yield return Wait(0.2f);
+            yield return Tap(Key.Enter);
+            yield return Tap(Key.Enter);
+            yield return Wait(0.3f);
+            Check(d.Inventory.Count == 1 && GameUI.Instance != null && GameUI.Instance.PauseOpen, "a double press on NEW EXPEDITION only arms it: the ledger stays");
+            yield return Wait(0.4f);
+            yield return Tap(Key.Enter);
             yield return Wait(0.6f);
             ScrapPickup[] after = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).Where(p => p != null && p.IsSpawned).ToArray();
             Check(d.Inventory.Count == 0 && !after.Any(p => p.ServerSpawnId == null) && after.Count(p => p.ServerSpawnId != null) == stashSpots,
-                "NEW EXPEDITION also empties the hands, takes loose scrap and puts the stash back");
+                "NEW EXPEDITION, confirmed a moment later, empties the hands, takes loose scrap and puts the stash back");
+            Check(GameUI.Instance != null && !GameUI.Instance.PauseOpen, "and the pause plate closes");
         }
 
         /// <summary>Milestone 1 evidence: Docs/Milestones/M1_Screenshots/{tag}/{name}.jpg, the tag from the subgame.m1tag
         /// pref (so a pass's before and after sit side by side). Opt-in: with no tag set, nothing is written, so an ordinary
-        /// test run doesn't touch Docs.</summary>
+        /// test run doesn't touch Docs. The tag covers one run (see <see cref="milestoneTag"/>).</summary>
         private IEnumerator MilestoneShot(string name)
         {
-            string tag = PlayerPrefs.GetString("subgame.m1tag", string.Empty);
-            if (string.IsNullOrEmpty(tag)) yield break;
-            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Milestones", "M1_Screenshots", tag);
+            if (string.IsNullOrEmpty(milestoneTag)) yield break;
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Milestones", "M1_Screenshots", milestoneTag);
             Directory.CreateDirectory(dir);
             yield return ShotTo(Path.Combine(dir, name + ".jpg"));
         }
@@ -2656,7 +2723,7 @@ namespace SubGame.Playtest
                 yield return Wait(0.4f);
             }
 
-            MeshRenderer slip = t.Printer != null ? t.Printer.GetComponentsInChildren<MeshRenderer>().FirstOrDefault(r => r.name == "Receipt") : null;
+            MeshRenderer slip = HangingSlip(t);
             if (slip == null)
             {
                 Log("  (no slip hanging)");
@@ -2673,6 +2740,10 @@ namespace SubGame.Playtest
             yield return LookAtPoint(at, 0.4f);
             yield return Wait(0.4f);
         }
+
+        /// <summary>The slip hanging from a terminal's printer, if any (a torn-off slip is no longer under it).</summary>
+        private static MeshRenderer HangingSlip(StationTerminal t) =>
+            t.Printer != null ? t.Printer.GetComponentsInChildren<MeshRenderer>().FirstOrDefault(r => r.name == "Receipt") : null;
 
         private IEnumerator PickUp(ScrapPickup scrap)
         {

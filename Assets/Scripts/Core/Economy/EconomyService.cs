@@ -197,13 +197,18 @@ namespace SubGame.Core
 
         // ---------- Expedition setup ----------
 
-        /// <summary>True once the cycle's prices are the difficulty's: a sale, a purchase, a repair, a launch or a scrub.</summary>
-        public bool DifficultyFixed => state.difficultyFixed || state.quotaFixed || state.expeditionStarted;
+        /// <summary>
+        /// True once the contract's difficulty is set: by the cycle's first launch or scrub and, from the second contract
+        /// on, by its first sale, purchase or repair too (pass 2). A new ledger's first contract stays open until the
+        /// launch (pass 3): its crew starts away from the board with a course already plotted, so nothing sends it there
+        /// before it buys fuel. Every later contract opens at the board, where the crew has just closed the audit.
+        /// </summary>
+        public bool DifficultyFixed => state.quotaFixed || state.expeditionStarted || (state.difficultyFixed && state.cycle > 1);
 
-        /// <summary>The difficulty is part of the contract. It can change until the cycle's first money moves or dive
-        /// launches, and again once the audit opens the next cycle. (CR-17 had it change between any two dives, which
-        /// let a crew sign a quota on one difficulty and sell under another's prices: pass 1, C-2. Pass 2 closed the
-        /// window between the audit and the next launch, when a crew could switch for cheap fuel and refits and back.)</summary>
+        /// <summary>The difficulty is part of the contract: it can change until <see cref="DifficultyFixed"/>, and again once
+        /// the audit opens the next cycle. (CR-17 had it change between any two dives, which let a crew sign a quota on one
+        /// difficulty and sell under another's prices: pass 1, C-2. Pass 2 closed the window between the audit and the next
+        /// launch, when a crew could switch for cheap fuel and refits and back.)</summary>
         public TransactionResult SetDifficulty(DifficultyDefinition difficulty)
         {
             if (difficulty == null) return TransactionResult.Fail(TransactionStatus.Invalid, "Unknown difficulty.");
@@ -237,15 +242,15 @@ namespace SubGame.Core
         /// A ledger the server has just loaded or created. Opens the contract if it has none, and ends a dive that was
         /// under way when it was saved: the sub always comes back in the cradle, so quitting at sea is the same as
         /// coming home, and the dive is used. A sub that could only have come home on the tow (a dry tank, or a hull that
-        /// had given way) is charged for it, and a breach floods the hold, as at sea (pass 2: quitting was a free tow).
-        /// True when the state changed.
+        /// had given way) is charged for it, and a breach floods the hold, as at sea (pass 2: quitting was a free tow),
+        /// unless the line was already on and paid for when the session closed (pass 3). True when the state changed.
         /// </summary>
         public bool Resume(int crew)
         {
             bool changed = OpenContract(crew);
             if (state.expeditionStarted)
             {
-                bool breached = state.subHull <= 0f, dry = state.subFuel <= FuelModel.DryTank;
+                bool breached = state.subHull <= BreachedHull, dry = state.subFuel <= FuelModel.DryTank;
                 if (breached) Breach();
                 if (breached || dry) ChargeTow();
                 changed |= EndDive().Success;
@@ -254,6 +259,10 @@ namespace SubGame.Core
             changed |= SetCrew(crew);
             return changed;
         }
+
+        /// <summary>At or below this the hull has given way. The submarine's breach check and <see cref="Resume"/> share it
+        /// (pass 3: one checked 0.001, the other 0).</summary>
+        public const float BreachedHull = 0.001f;
 
         /// <summary>The hull gave way at sea (PT-017, D-49): the hold floods and is lost, and the station patches the hull to
         /// the breach patch before towing what's left home. Returns the pieces lost.</summary>
@@ -288,6 +297,7 @@ namespace SubGame.Core
             state.quotaFixed = true;
             state.difficultyFixed = true;
             state.expeditionStarted = true;
+            state.towPaid = false;
             return new TransactionResult(TransactionStatus.Ok, 0, 0f, "Dive under way.");
         }
 
@@ -297,6 +307,7 @@ namespace SubGame.Core
         {
             if (!state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.NothingToDo, "No dive under way.");
             state.expeditionStarted = false;
+            state.towPaid = false;
             UseDive();
             return new TransactionResult(TransactionStatus.Ok, 0, 1f,
                 state.auditDay ? "Last dive in. Audit day." : $"Dive logged. {state.divesLeft} before the audit.");
@@ -335,11 +346,15 @@ namespace SubGame.Core
         }
 
         /// <summary>The station's tow (CR-05, D-13): a share of the funds, at least the minimum, never more than the crew
-        /// has. Returns the fee.</summary>
+        /// has. Returns the fee. A dive pays for one tow, when the line goes on: the winch takes another 6 to 12 s to dock
+        /// the sub, and a session closed in that time is towed home again when it's loaded, but not charged again
+        /// (pass 3).</summary>
         public int ChargeTow()
         {
+            if (state.expeditionStarted && state.towPaid) return 0;
             int fee = Mathf.Min(state.money, Mathf.Max(config.TowFeeMinimum, Mathf.FloorToInt(state.money * config.TowFeeFraction)));
             state.money -= fee;
+            state.towPaid = state.expeditionStarted;
             return fee;
         }
 

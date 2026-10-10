@@ -167,8 +167,8 @@ namespace SubGame
                 // A save from before the quota opens cycle 1 here, and a dive that was under way when the game closed
                 // ends here: the sub is back in the cradle, so the dive is used.
                 bool atSea = state.expeditionStarted;
-                if (economy.Resume(CrewSize) && atSea)
-                    Debug.Log($"[Quota] the last session closed at sea: that dive is used ({state.divesLeft} left, audit day {state.auditDay})");
+                int money0 = state.money, hold0 = state.cargoHold.Count;
+                if (economy.Resume(CrewSize) && atSea) ReportResumedAtSea(money0 - state.money, hold0 - state.cargoHold.Count);
                 NetworkManager.OnClientConnectedCallback += OnClientConnected;
                 NetworkManager.OnClientDisconnectCallback += OnClientDisconnected;
                 ServerSpawnWorld();
@@ -179,6 +179,17 @@ namespace SubGame
             {
                 RequestSnapshotRpc();
             }
+        }
+
+        /// <summary>The last session closed at sea: say what coming home cost, as the tow at sea does (pass 3: a reload took
+        /// the fee and the flooded hold without a word).</summary>
+        private void ReportResumedAtSea(int towFee, int lost)
+        {
+            Debug.Log($"[Quota] the last session closed at sea: that dive is used ({state.divesLeft} left, audit day {state.auditDay}), tow fee {towFee}, hold lost {lost}");
+            string message = "Last session ended at sea. " + (towFee > 0 ? $"Towed home: fee {FormatMoney(towFee)}." : "Back in the cradle.");
+            if (lost > 0) message += lost == 1 ? " The flooded hold lost 1 piece." : $" The flooded hold lost {lost} pieces.";
+            message += state.auditDay ? " Audit day: close the audit at the board." : " The dive counts.";
+            Toast.Show(message, 7f);
         }
 
         public override void OnNetworkDespawn()
@@ -414,16 +425,23 @@ namespace SubGame
 
         // ------------------------------------------------------------------ transactions (any peer → server)
 
-        public void RequestBuyFuel(float liters) => BuyFuelRpc(liters);
+        // Purchases and sales go at the price their requester was shown, or not at all (D-96, D-103): the request carries
+        // it, and the server refuses one whose price has changed in between (an audit closing or opening, a crewmate's
+        // difficulty change, another purchase). The requester's screen then shows the new price.
+
+        /// <summary>Pumps up to <paramref name="liters"/> at <paramref name="seenPricePerLiter"/>, the price on the
+        /// pump.</summary>
+        public void RequestBuyFuel(float liters, float seenPricePerLiter) => BuyFuelRpc(liters, seenPricePerLiter);
         public void RequestRepair() => RepairRpc();
-        /// <summary>Buys the tier after <paramref name="seenLevel"/>, the level on the requester's screen: a second press
-        /// before the first one's snapshot arrives is refused instead of buying the tier after that (pass 2).</summary>
-        public void RequestBuyUpgrade(UpgradeDefinition upgrade, int seenLevel) => UpgradeRpc(config.IndexOfUpgrade(upgrade), seenLevel);
+        /// <summary>Buys the tier after <paramref name="seenLevel"/> for <paramref name="seenCost"/>: a second press before
+        /// the first one's snapshot arrives is refused instead of buying the tier after that (pass 2).</summary>
+        public void RequestBuyUpgrade(UpgradeDefinition upgrade, int seenLevel, int seenCost) => UpgradeRpc(config.IndexOfUpgrade(upgrade), seenLevel, seenCost);
         public void RequestBuySupply(ItemDefinition item) => SupplyRpc(config.IndexOfItem(item));
-        /// <summary>Sells at the rate the requester was shown: the cycle and whether it was audit day. When the audit has
-        /// closed (or opened) in between, the sale is refused rather than paid at a rate nobody saw (pass 2).</summary>
-        public void RequestSellCarried(int seenCycle, bool seenAuditDay) => SellCarriedRpc(seenCycle, seenAuditDay);
-        public void RequestSellHold(int seenCycle, bool seenAuditDay) => SellHoldRpc(seenCycle, seenAuditDay);
+        /// <summary>Sells for <paramref name="seenTotal"/>, the price on the exchange, into <paramref name="seenCycle"/>'s
+        /// quota. Refused when either has changed (pass 2: a hold priced at the Company rate could land at Marta's after
+        /// a crewmate closed the audit; pass 3: a difficulty change could reprice it).</summary>
+        public void RequestSellCarried(int seenCycle, int seenTotal) => SellCarriedRpc(seenCycle, seenTotal);
+        public void RequestSellHold(int seenCycle, int seenTotal) => SellHoldRpc(seenCycle, seenTotal);
         public void RequestStowCargo() => StowRpc();
         public void RequestTakeCargo() => TakeRpc();
         public void RequestSelectMap(MapDefinition map) => SelectMapRpc(IndexOf(config.Maps, map));
@@ -442,7 +460,7 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Server)]
-        private void BuyFuelRpc(float liters, RpcParams rpcParams = default)
+        private void BuyFuelRpc(float liters, float seenPricePerLiter, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (RefuseAway(sender, TerminalKind.FuelPump)) return;
@@ -452,6 +470,7 @@ namespace SubGame
                 return;
             }
 
+            if (RefuseRepriced(sender, !Mathf.Approximately(seenPricePerLiter, economy.FuelPricePerLiter))) return;
             TransactionResult result = economy.BuyFuel(liters);
             CompletePaid(result, sender, SfxId.FuelPump, TerminalKind.FuelPump, "DIESEL BLEND " + Liters(result.Amount) + " L");
         }
@@ -471,7 +490,7 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Server)]
-        private void UpgradeRpc(int index, int seenLevel, RpcParams rpcParams = default)
+        private void UpgradeRpc(int index, int seenLevel, int seenCost, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (index < 0 || index >= config.Upgrades.Count)
@@ -495,6 +514,7 @@ namespace SubGame
                 return;
             }
 
+            if (RefuseRepriced(sender, seenCost != economy.QuoteUpgrade(upgrade))) return;
             TransactionResult result = economy.BuyUpgrade(upgrade);
             CompletePaid(result, sender, SfxId.UpgradeInstall, TerminalKind.Workshop, upgrade.DisplayName.ToUpperInvariant() + " MK " + Mathf.RoundToInt(result.Amount));
         }
@@ -508,41 +528,52 @@ namespace SubGame
                 item != null ? item.DisplayName.ToUpperInvariant() : "REQUISITION");
         }
 
-        /// <summary>A sale whose rate changed after the seller read it (the audit closed or opened in between) is refused,
-        /// before anything leaves their hands or the hold.</summary>
-        private bool RefuseStaleRate(ulong sender, int seenCycle, bool seenAuditDay)
+        /// <summary>Refuses a request whose price has changed since its requester read it (D-96, D-103).</summary>
+        private bool RefuseRepriced(ulong sender, bool repriced)
         {
-            if (seenCycle == state.cycle && seenAuditDay == state.auditDay) return false;
-            Reply(sender, Fail(TransactionStatus.Locked, state.auditDay ? "Audit day now: the Company pays. Check the price." : "The audit has closed: Marta buys again. Check the price."), SfxId.None);
+            if (!repriced) return false;
+            Reply(sender, Fail(TransactionStatus.Locked, "The price has changed. Check it."), SfxId.None);
             return true;
         }
 
+        /// <summary>A sale that would land in another cycle, or for another total, than its seller read is refused, before
+        /// anything leaves their hands or the hold.</summary>
+        private bool RefuseStaleSale(ulong sender, int seenCycle, int seenTotal, List<ScrapRecord> scrap)
+        {
+            if (seenCycle != state.cycle)
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "The audit has closed: Marta buys again. Check the price."), SfxId.None);
+                return true;
+            }
+
+            return RefuseRepriced(sender, seenTotal != economy.QuoteScrap(scrap));
+        }
+
         [Rpc(SendTo.Server)]
-        private void SellCarriedRpc(int seenCycle, bool seenAuditDay, RpcParams rpcParams = default)
+        private void SellCarriedRpc(int seenCycle, int seenTotal, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (!DiverController.TryGet(sender, out DiverController diver) || diver.Inventory == null) return;
             if (RefuseAway(sender, TerminalKind.Salvage)) return;
-            if (RefuseStaleRate(sender, seenCycle, seenAuditDay)) return;
-            carriedScratch.Clear();
-            diver.Inventory.ServerTakeAll(carriedScratch);
             scrapScratch.Clear();
-            for (int i = 0; i < carriedScratch.Count; i++)
+            for (int i = 0; i < diver.Inventory.Count; i++)
             {
-                CarriedItem c = carriedScratch[i];
+                CarriedItem c = diver.Inventory[i];
                 string id = c.ItemIndex >= 0 && c.ItemIndex < config.Items.Count ? config.Items[c.ItemIndex].Id : "scrap";
                 scrapScratch.Add(new ScrapRecord(id, c.Value));
             }
 
+            if (RefuseStaleSale(sender, seenCycle, seenTotal, scrapScratch)) return;
+            carriedScratch.Clear();
+            diver.Inventory.ServerTakeAll(carriedScratch);
             CompletePaid(economy.SellScrap(scrapScratch), sender, SfxId.UiSell, TerminalKind.Salvage, "SALVAGE  " + scrapScratch.Count.ToString("00") + " PCS");
         }
 
         [Rpc(SendTo.Server)]
-        private void SellHoldRpc(int seenCycle, bool seenAuditDay, RpcParams rpcParams = default)
+        private void SellHoldRpc(int seenCycle, int seenTotal, RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
             if (RefuseAway(sender, TerminalKind.Salvage)) return;
-            if (RefuseStaleRate(sender, seenCycle, seenAuditDay)) return;
             if (!SubDocked())
             {
                 Reply(sender, Fail(TransactionStatus.Locked, "The cargo hold can only be unloaded in the dock."), SfxId.None);
@@ -551,6 +582,7 @@ namespace SubGame
 
             scrapScratch.Clear();
             scrapScratch.AddRange(state.cargoHold);
+            if (RefuseStaleSale(sender, seenCycle, seenTotal, scrapScratch)) return;
             TransactionResult result = economy.SellScrap(scrapScratch);
             if (result.Success) state.cargoHold.Clear();
             CompletePaid(result, sender, SfxId.UiSell, TerminalKind.Salvage, "CARGO HOLD  " + scrapScratch.Count.ToString("00") + " PCS");

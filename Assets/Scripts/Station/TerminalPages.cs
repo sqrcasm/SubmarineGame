@@ -39,12 +39,12 @@ namespace SubGame
                 int cost = session.Quotes.QuoteFuel(Mathf.Min(liters, space));
                 bool ok = docked && fits && cost <= session.Money;
                 float buy = liters;
-                page.AddOption(key++, "ADD  " + L(liters) + " L", fits ? CrtPage.Money(cost) : "NO ROOM", () => session.RequestBuyFuel(buy), ok);
+                page.AddOption(key++, "ADD  " + L(liters) + " L", fits ? CrtPage.Money(cost) : "NO ROOM", () => session.RequestBuyFuel(buy, price), ok);
             }
 
             int fullCost = session.Quotes.QuoteFuel(space);
             page.AddOption(key, space < 0.5f ? "TANK FULL" : "FILL TANK  " + L(space) + " L", space < 0.5f ? null : CrtPage.Money(fullCost),
-                () => session.RequestBuyFuel(space + 1f), docked && space >= 0.5f && session.Money > 0);
+                () => session.RequestBuyFuel(space + 1f, price), docked && space >= 0.5f && session.Money > 0);
             page.Blank();
             page.Add(docked ? " PUMP READY. HOSE SEATED." : " HOSE WON'T REACH. DOCK THE SUB FIRST.", docked ? CrtStyle.Normal : CrtStyle.Warn);
         }
@@ -121,12 +121,13 @@ namespace SubGame
             int holdNow = quotes.QuoteScrap(hold, today), holdFull = quotes.QuoteScrap(hold, company);
             page.Add(PriceRow(" CARGO HOLD " + hold.Count.ToString("00") + " PCS", audit ? null : CrtPage.Money(holdNow), CrtPage.Money(holdFull)));
             page.Blank();
-            // The sale goes at the rate on this screen or not at all: if the audit closes (or opens) before it lands, the
-            // server refuses it (pass 2: a hold priced at the Company rate could be paid Marta's).
+            // The sale goes at the price on this screen, into this cycle, or not at all: the server refuses it if the
+            // audit closes or opens, or the difficulty changes, before it lands (pass 2: a hold priced at the Company
+            // rate could be paid Marta's; pass 3: a crewmate's difficulty change could reprice it).
             int cycle = session.State.cycle;
-            page.AddOption(1, "SELL WHAT I CARRY", CrtPage.Money(handNow), () => session.RequestSellCarried(cycle, audit), inv != null && inv.Count > 0,
+            page.AddOption(1, "SELL WHAT I CARRY", CrtPage.Money(handNow), () => session.RequestSellCarried(cycle, handNow), inv != null && inv.Count > 0,
                 Cut(audit, handNow, handFull));
-            page.AddOption(2, "UNLOAD AND SELL THE HOLD", CrtPage.Money(holdNow), () => session.RequestSellHold(cycle, audit),
+            page.AddOption(2, "UNLOAD AND SELL THE HOLD", CrtPage.Money(holdNow), () => session.RequestSellHold(cycle, holdNow),
                 hold.Count > 0 && StationTerminal.SubDocked, Cut(audit, holdNow, holdFull));
         }
 
@@ -188,7 +189,7 @@ namespace SubGame
                 int cost = session.Quotes.QuoteUpgrade(u);
                 UpgradeDefinition captured = u;
                 string label = u.DisplayName.ToUpperInvariant() + "  " + level + "/" + u.MaxLevel;
-                page.AddOption(key++, label, next != null && cost >= 0 ? CrtPage.Money(cost) : "MAXED", () => session.RequestBuyUpgrade(captured, level),
+                page.AddOption(key++, label, next != null && cost >= 0 ? CrtPage.Money(cost) : "MAXED", () => session.RequestBuyUpgrade(captured, level, cost),
                     next != null && cost >= 0 && cost <= session.Money && docked, next != null ? "NEXT: " + next.summary : u.Description);
             }
 
@@ -246,9 +247,10 @@ namespace SubGame
             page.AddOption(key++, "CLOSE THE AUDIT", met ? "QUOTA MET" : "SHORT " + CrtPage.Money(shortBy), () =>
             {
                 // Closing short fires the crew and wipes the ledger; closing with pieces unsold drops them to Marta's rate.
-                // Either takes a second press, armed for this cycle only (pass 2 added the unsold case).
+                // Either takes a second press, armed for this cycle only (pass 2 added the unsold case). The warnings
+                // fit the status row's 39 columns (pass 3: "PIECES" cut the last full stop).
                 if ((!met || unsold > 0) && !terminal.Confirm("audit" + cycle,
-                        !met ? "SHORT " + CrtPage.Money(shortBy) + ". SELECT AGAIN TO CLOSE." : unsold.ToString("00") + " PIECES UNSOLD. SELECT AGAIN TO CLOSE.")) return;
+                        !met ? "SHORT " + CrtPage.Money(shortBy) + ". SELECT AGAIN TO CLOSE." : unsold.ToString("00") + " PCS UNSOLD. SELECT AGAIN TO CLOSE.")) return;
                 session.RequestCloseAudit();
             }, true, detail);
             return true;
@@ -311,10 +313,12 @@ namespace SubGame
                     map.Unlocked && !selected, map.Unlocked ? map.Description : "Uncharted. The hydrophones pick up singing.");
             }
 
-            // The difficulty is part of the contract (Pass 1, C-2): set until the audit once the first dive launches.
-            page.Add(" DIFFICULTY" + (s.quotaFixed || s.expeditionStarted ? "  (SET FOR THIS CONTRACT)" : string.Empty));
+            // The difficulty is part of the contract (Pass 1, C-2): set until the audit once it is fixed for the cycle
+            // (EconomyService.DifficultyFixed). The board asks the rule the server applies (pass 3: after a purchase it
+            // still offered the keys, and the server refused them).
+            bool open = !session.Quotes.DifficultyFixed;
+            page.Add(" DIFFICULTY" + (open ? string.Empty : "  (SET FOR THIS CONTRACT)"));
             DifficultyDefinition current = session.Difficulty;
-            bool open = !s.quotaFixed && !s.expeditionStarted;
             for (int i = 0; i < config.Difficulties.Count && key <= 9; i++)
             {
                 DifficultyDefinition d = config.Difficulties[i];

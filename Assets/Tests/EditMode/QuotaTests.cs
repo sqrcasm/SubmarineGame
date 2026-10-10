@@ -149,24 +149,37 @@ namespace SubGame.Tests
         }
 
         [Test]
-        public void Difficulty_IsFixedByTheCyclesFirstMoneyMoved_NotJustTheLaunch()
+        public void Difficulty_IsFixedByTheFirstMoneyMoved_FromTheSecondContract()
         {
             // Pass 2 (review): between an audit and the next launch a crew could switch to the cheapest difficulty, buy
             // fuel and refits, sell leftovers into the new contract, and switch back.
-            Assert.IsFalse(economy.DifficultyFixed);
+            // Pass 3 (review): but a new ledger's crew starts away from the board with a course already plotted, so the
+            // checklist sends it to the fuel pump first. Its first contract stays open until the launch.
             Assert.IsTrue(economy.BuyFuel(5f).Success);
-            Assert.IsTrue(economy.DifficultyFixed, "the first purchase prices the contract");
+            economy.SellScrap(Scrap(10));
+            Assert.IsFalse(economy.DifficultyFixed, "a new ledger's first contract: money moving doesn't set it");
+            Assert.IsTrue(economy.SetDifficulty(data.Hard).Success);
+            Assert.AreEqual(750, state.quotaTarget, "and the quota follows it");
+            Assert.IsTrue(economy.SetDifficulty(data.Normal).Success);
+            Dive();
+            Assert.IsTrue(economy.DifficultyFixed, "the launch sets it");
+            Dive();
+            Dive();
+            economy.SellScrap(Scrap(2000));
+            Assert.IsTrue(economy.CloseAudit(1).Met);
+            Assert.IsFalse(economy.DifficultyFixed, "the next contract opens free, at the board");
+            Assert.IsTrue(economy.BuyFuel(5f).Success);
+            Assert.IsTrue(economy.DifficultyFixed, "from the second contract the first purchase sets it");
             Assert.AreEqual(TransactionStatus.Locked, economy.SetDifficulty(data.Hard).Status);
             Assert.IsFalse(state.quotaFixed, "the quota still follows the crew until the launch");
             Assert.IsTrue(economy.SetCrew(3), "so a crew still gathering is sized right");
             Dive();
             Dive();
             Dive();
-            economy.SellScrap(Scrap(2000));
+            economy.SellScrap(Scrap(5000));
             Assert.IsTrue(economy.CloseAudit(1).Met);
-            Assert.IsFalse(economy.DifficultyFixed, "the next contract opens free");
             economy.SellScrap(Scrap(10));
-            Assert.AreEqual(TransactionStatus.Locked, economy.SetDifficulty(data.Hard).Status, "a sale fixes it too");
+            Assert.AreEqual(TransactionStatus.Locked, economy.SetDifficulty(data.Hard).Status, "a sale sets it too");
         }
 
         [Test]
@@ -202,11 +215,36 @@ namespace SubGame.Tests
             Assert.IsTrue(economy.BeginDive().Success);
             state.cargoHold.Add(new ScrapRecord("scrap_gear", 50));
             state.cargoHold.Add(new ScrapRecord("scrap_gear", 60));
-            state.subHull = 0f;
+            state.subHull = 0.0005f;   // breached by the submarine's measure, not only at zero (pass 3)
             Assert.IsTrue(new EconomyService(data.Config, state).Resume(1));
             Assert.AreEqual(0, state.cargoHold.Count, "the hold floods");
             Assert.AreEqual(10f, state.subHull, 1e-4f, "patched to 10 % for the tow");
             Assert.AreEqual(300, state.money, "and the tow is charged");
+        }
+
+        [Test]
+        public void Resume_DuringTheTowsWinch_DoesNotChargeTheTowAgain()
+        {
+            // Pass 3: the fee is taken when the line goes on, and the winch takes 6-12 s more to dock the sub. A session
+            // closed in between was charged a second time when it was loaded.
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.subFuel = 0f;
+            Assert.AreEqual(100, economy.ChargeTow(), "the line goes on");
+            Assert.AreEqual(0, economy.ChargeTow(), "a dive pays for one tow");
+            var saves = new SaveSystem(new MemorySaveStorage());
+            saves.Save(state);   // quit during the winch
+            Assert.AreEqual(LoadResult.Loaded, saves.Load(out ExpeditionState loaded));
+            var resumed = new EconomyService(data.Config, loaded);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.AreEqual(300, loaded.money, "charged once");
+            Assert.AreEqual(2, loaded.divesLeft, "the dive is used");
+            Assert.IsFalse(loaded.expeditionStarted);
+            Assert.IsFalse(loaded.towPaid, "the paid tow ends with the dive");
+            loaded.subFuel = 50f;
+            Assert.IsTrue(resumed.BeginDive().Success);
+            loaded.subFuel = 0f;
+            Assert.AreEqual(75, resumed.ChargeTow(), "the next dive's tow is charged as usual");
         }
 
         [Test]

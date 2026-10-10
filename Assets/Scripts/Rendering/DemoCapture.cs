@@ -60,7 +60,7 @@ namespace SubGame
             pump.OpenFor(diver);
             yield return new WaitForSeconds(0.9f);
             yield return Shot("03_Terminal_FuelPump");
-            session.RequestBuyFuel(60f);
+            session.RequestBuyFuel(60f, session.Quotes.FuelPricePerLiter);
             yield return new WaitForSeconds(0.8f);
             yield return Shot("04_Terminal_FuelBought");
             CloseUi();

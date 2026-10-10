@@ -239,8 +239,10 @@ namespace SubGame
         public void RequestUndock() => UndockRpc();
         public void RequestEmergencyTow() => TowRpc();
 
-        /// <summary>Out of fuel at sea there is no other way home (CR-05): the station winches the sub back for a fee.</summary>
-        public bool CanCallTow => !docked.Value && !docking && !launching.Value && !HasPower;
+        /// <summary>Out of fuel at sea there is no other way home (CR-05): the station winches the sub back for a fee. Not
+        /// during a breach, whose own tow is already coming (milestone 1, pass 3: the beacon fired in the alarm towed
+        /// twice).</summary>
+        public bool CanCallTow => !docked.Value && !docking && !launching.Value && !HasPower && !breached;
 
         [Rpc(SendTo.Server)]
         private void TowRpc()
@@ -281,7 +283,7 @@ namespace SubGame
         /// left back for the fee, hull patched to 10 % for the workshop. (Before, 0 % did nothing: PT-017, CR-18.)</summary>
         private void ServerCheckBreach()
         {
-            if (breached || docked.Value || docking || launching.Value || hull.Value > 0.001f) return;
+            if (breached || docked.Value || docking || launching.Value || hull.Value > EconomyService.BreachedHull) return;
             breached = true;
             BreachRpc();
             StartCoroutine(ServerBreachTow());
@@ -300,7 +302,8 @@ namespace SubGame
                 hull.Value = session.State.subHull;
             }
 
-            ServerTow();
+            // A cradle that caught the sub during the alarm is already bringing it home: no tow, and no second winch.
+            if (!docking) ServerTow();
             BreachTowedRpc(lost);
             breached = false;
         }

@@ -49,6 +49,9 @@ namespace SubGame.Core
         public string selectedMapId;
         /// <summary>True from the launch until the sub is back in the cradle (docked or towed): a dive is under way.</summary>
         public bool expeditionStarted;
+        /// <summary>This dive's tow is paid: the line went on and the winch is bringing the sub home. A session closed
+        /// before the winch docks it is not charged a second time when it is loaded (milestone 1, pass 3).</summary>
+        public bool towPaid;
 
         // The contract (GameplayLoop §3). Kept by EconomyService; read by the expedition board and the salvage exchange.
         /// <summary>The quota cycle, from 1. 0 means no contract is open yet (a new ledger, or a save from before the quota).</summary>
@@ -60,9 +63,10 @@ namespace SubGame.Core
         /// <summary>Set at the cycle's first launch (or scrubbed dive). Until then the quota follows the crew size and the
         /// difficulty.</summary>
         public bool quotaFixed;
-        /// <summary>Set at the cycle's first sale, purchase or launch: from then the contract's prices are the difficulty's,
-        /// so it can't change until the next cycle (milestone 1, pass 2). Separate from <see cref="quotaFixed"/>, which
-        /// waits for the launch so a crew still gathering at the station is sized right.</summary>
+        /// <summary>Set at the cycle's first sale, purchase, repair, launch or scrub: from then the contract's prices are the
+        /// difficulty's, so it can't change until the next cycle (milestone 1, pass 2). A new ledger's first contract waits
+        /// for the launch instead (pass 3, <c>EconomyService.DifficultyFixed</c>). Separate from <see cref="quotaFixed"/>,
+        /// which waits for the launch so a crew still gathering at the station is sized right.</summary>
         public bool difficultyFixed;
         /// <summary>Paid for scrap this cycle, at the prices actually paid.</summary>
         public int soldThisCycle;
