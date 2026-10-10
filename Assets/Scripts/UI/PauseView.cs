@@ -25,6 +25,9 @@ namespace SubGame
         private Page page;
         private int tab;
         private bool confirmReset;
+        private float confirmResetAt;
+        /// <summary>The wait between arming and confirming NEW EXPEDITION, as at the terminals (D-94).</summary>
+        private const float ConfirmMinGap = 0.5f;
         private bool pausedTime;
         private float savedTimeScale = 1f;
         private float repeatAt;
@@ -155,10 +158,14 @@ namespace SubGame
                         if (!confirmReset)
                         {
                             confirmReset = true;
+                            confirmResetAt = Time.unscaledTime;
                             BuildPause();
                             return;
                         }
 
+                        // A double-click's second click lands on the rebuilt row: like the terminals' confirmations (D-94),
+                        // the confirming press must come a moment after the arming one (milestone 1, pass 3).
+                        if (Time.unscaledTime - confirmResetAt < ConfirmMinGap) return;
                         GameSession session = GameSession.Instance;
                         if (session != null) session.RequestResetSave();
                         Close();

@@ -412,7 +412,15 @@ namespace SubGame
         internal bool Confirm(string what, string warning)
         {
             float now = Time.unscaledTime;
-            if (armed == what && now - armedAt < ConfirmMinGap) return false;   // the arming click again: still armed
+            if (armed == what && now - armedAt < ConfirmMinGap)
+            {
+                // The arming click again: still armed, and the warning goes back up over the PROCESSING_ that Run just
+                // wrote (pass 3: the screen said PROCESSING_ while nothing had been sent).
+                status = warning;
+                statusStyle = CrtStyle.Warn;
+                return false;
+            }
+
             if (armed == what && now - armedAt <= ConfirmWindow)
             {
                 armed = null;

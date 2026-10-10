@@ -39,9 +39,20 @@ namespace SubGame
             for (int i = 0; i < lines.Length; i++) printed[i] = lines[i].Length > 0 && lines[i][0] == Danger ? lines[i].Substring(1) : lines[i];
             LastLines = printed;
             if (slot == null) slot = transform;
-            if (current != null) TearOff(current);
+            TearOffCurrent();
             if (feeding != null) StopCoroutine(feeding);
             feeding = StartCoroutine(Feed(lines));
+        }
+
+        /// <summary>Drops the hanging slip, once. (Milestone 1, pass 3: a slip torn off at the 30 s timeout stayed current,
+        /// so a print in the 25 s before it was destroyed tore it off again; the second Rigidbody failed and the new slip
+        /// never fed. The audit's own slip went missing that way when the audit closed 32 to 57 s after the audit-due
+        /// notice.)</summary>
+        private void TearOffCurrent()
+        {
+            if (current == null) return;
+            TearOff(current);
+            current = null;
         }
 
         private void EnsurePanel()
@@ -117,7 +128,7 @@ namespace SubGame
 
             feeding = null;
             yield return new WaitForSeconds(30f);
-            if (current == slip) TearOff(slip);
+            if (current == slip) TearOffCurrent();
         }
 
         private GameObject BuildSlip(RenderTexture rt, out Mesh mesh, out Material mat)
