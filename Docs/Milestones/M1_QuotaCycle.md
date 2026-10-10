@@ -164,6 +164,16 @@ ask by RPC.
   inside that class. Renamed to `ContractRows` before it compiled.
 - **The validator logs.** Each EditMode run rewrites `Docs/Playtest/Logs/static_scan.md` and `animation_gates.md`
   with a new timestamp and nothing else. They're restored before each commit, so the history isn't noise.
+- **A bug that showed only through timing (pass 3).**
+  - The first pass 3 run of `quota` passed every check but logged one exception, from the receipt printer (P3-3).
+  - It needed two slips at one terminal 32–57 s apart. The new board check had moved the bot's timing into that
+    window; earlier runs had missed it by luck.
+  - The regression check doesn't rely on luck. The bot waits until the first slip drops by itself, then prints the
+    next one.
+- **The app was closed mid-pass (pass 3).** The editor went with it. I reopened it on the project, waited for the
+  bridge's domain reload, and carried on. The owner's save was already restored at the end of pass 2, so nothing was
+  left half-done. On that restart the editor rewrote four TextMesh Pro font assets
+  (`Assets/Resources/Fonts/*SDF.asset`). They aren't part of this work, so they are left uncommitted for the owner.
 
 ## 5. Tried and reverted
 
@@ -180,6 +190,13 @@ ask by RPC.
   real cause was `CrtPage.AddOption` cutting every amount-less label three columns early. My first change to
   `AddOption` also shortened options *with* an amount by one column; I caught that before compiling and reverted it,
   so only amount-less options changed.
+- **Pass 3's first difficulty check.**
+  - I first wrote the bot check as "after cycle 1's first sale, the board says the difficulty is set". That was pass
+    2's rule, now on screen, and it passed.
+  - The reviewer then showed that the rule traps a new crew (R3-1), and D-102 opened a new ledger's first contract
+    until the launch.
+  - The check was turned around (in cycle 1 the difficulty is still open), and the "set" check moved to cycle 2,
+    after its first purchase.
 
 ## 6. Test runs
 
@@ -209,6 +226,14 @@ ask by RPC.
 | Pass 2, after the review's fixes | `quota` bot | 0 failed (48 checks) | Adds the double tap, the stale sale, the stale upgrade and NEW EXPEDITION's cleanup |
 | Pass 2, after the review's fixes | PlayMode | **11/11 pass** | `run_181100_121`, 467 s |
 | Pass 2, after the review's fixes | Bots outside the PlayMode suite | station, edge, ui, diver, views, hero: **0 failed, 0 errors** each | The owner's save restored, SHA-1 `f91e597b…` |
+
+| Pass 3, after P3-1 and P3-2 | Compile, EditMode | 0 errors; 62/62 pass, plus 2 explicit | `run_211815_205`, after the editor was reopened; the balance report matches pass 2 row for row |
+| Pass 3, critique evidence | `quota` bot | 0 failed, **1 error** | Every check passed; the error log caught `ReceiptPrinter.TearOff` (P3-3) |
+| Pass 3, after the review's fixes | Compile | 0 errors | Same two pre-existing warnings |
+| Pass 3, after the review's fixes | EditMode | **62/62 pass, plus 2 explicit** | `run_213335_352`; again on the final code, `run_214830_053`, 12.6 s |
+| Pass 3, after the review's fixes | `quota` bot | 0 failed, 0 errors (57 checks, then 59) | The second run adds NEW EXPEDITION through the pause menu |
+| Pass 3, after the review's fixes | PlayMode | **11/11 pass** | `run_213850_040`, 497 s |
+| Pass 3, after the review's fixes | Bots outside the PlayMode suite | station, edge, ui, views, hero: **0 failed, 0 errors**. diver: **5, then 2, then 1 failed**, 0 errors | `diver`'s failures were frame-timing gates, a different set each run, while Counter-Strike 2 ran on the machine (about 1.8 cores; the editor got 31 fps). Pass 3 touches no diver code. The owner's save restored, SHA-1 `f91e597b…` |
 
 Bot checks added in the first version, and what they showed:
 
@@ -300,3 +325,75 @@ independently.
 
 **Open after pass 2:** no BLOCKER or MAJOR defect. The one MAJOR *finding* still open, B-3 (small crews and fuel),
 needs the owner's call (see §8).
+
+### Pass 3
+
+[Critique](M1_Pass_3_Critique.md).
+- **Why a third pass.** The brief asks for one if anything MAJOR is still open. No MAJOR defect was, but B-3 was, and
+  nobody but me had reviewed pass 2's own fixes.
+- **The reviewer.** As in pass 2, a separate reviewer got only the brief and pass 2's diff. It found both bugs from my
+  re-read independently (P3-1, P3-2), plus seven more (one MINOR, two pre-existing MINOR, four POLISH). It also
+  showed that D-95 rested on a false premise (R3-1).
+- **The MAJOR.** It came from neither review: the `quota` bot's error log caught it (P3-3).
+
+**What changed:**
+
+| ID | Severity | Before | After |
+|---|---|---|---|
+| P3-3 | **MAJOR** | A print 32–57 s after the previous one at a terminal throws; the slip, and after an audit the alarm and status line, are lost | The timed-out slip is forgotten once it drops; the bot prints in that window on purpose and logs 0 errors |
+| P3-1 (also †) | MINOR | A host who quits during the tow's winch pays the tow twice | A dive pays for one tow (`towPaid`) |
+| P3-2 (also †), R3-1 † | MINOR | The board offers keys the server refuses; a new crew's first fuel locks the difficulty for an hour | The board asks the server's rule; a new ledger's first contract stays open until its launch (D-102) |
+| R3-4 † | MINOR | A crewmate's difficulty change reprices a sale or purchase in flight | Requests carry the price they were shown (D-103) |
+| R3-3 †, R3-5 † | MINOR (pre-existing) | The beacon in a breach alarm tows twice; a double-click on NEW EXPEDITION wipes the ledger | No beacon during a breach (D-104); NEW EXPEDITION takes the terminals' 0.5 s gap |
+| R3-6 †, R3-7 †, R3-8 † | POLISH | `PROCESSING_` after a too-early press; a cut warning; a silent reload charge; two breach thresholds | Warning kept; `PCS UNSOLD`; a toast (D-105); one `BreachedHull` |
+| R3-9 †, P3-4 | POLISH | A forgotten screenshot tag writes into `Docs/` forever; stale comments | The tag lasts one run; comments fixed |
+
+**Recorded, not changed:** P3-5. Quitting at sea with any fuel is a free trip home, however far out (D-106,
+milestone 7).
+
+**Files changed in pass 3:**
+- **Core.** `ExpeditionState` gains `towPaid`. In `EconomyService`, `ChargeTow` charges once per dive,
+  `DifficultyFixed` follows D-102, and `BreachedHull` is new.
+- **Session.** `GameSession`: price-carrying requests with `RefuseRepriced` and `RefuseStaleSale`, and the resume
+  toast.
+- **Ship.** `SubmarineVessel`: the beacon is refused during a breach, the breach tow is skipped when a cradle already
+  has the sub, and the shared threshold is used.
+- **Station.** `TerminalPages`: the board's difficulty, the prices the requests carry, the shorter warning.
+  `StationTerminal`: the warning is kept on a too-early press. `ReceiptPrinter`: `TearOffCurrent`.
+- **UI.** `PauseView`: NEW EXPEDITION's gap.
+- **Tools and tests.**
+  - `DemoCapture` passes the pump price.
+  - `PlaytestBot`: the one-run tag, `HangingSlip`, and nine new `quota` checks (59 in all). The NEW EXPEDITION check
+    now goes through the pause menu with real keys.
+  - `QuotaTests`: one new test, one rewritten for D-102, and one at the shared breach threshold.
+
+**Re-verification:**
+- Compile 0 errors.
+- EditMode 62/62, plus 2 explicit sweeps.
+- PlayMode 11/11.
+- `quota` bot 0 failed, 0 errors (59 checks).
+- `station`, `edge`, `ui`, `views` and `hero`: 0 failed, 0 errors.
+- **`diver` did not pass.** In three runs it failed different frame-timing gates each time: foot-slide drift spikes,
+  and a 51 ms pose change against a 50 ms gate at 31 fps. It logged 0 errors. Counter-Strike 2 was running throughout
+  (about 1.8 cores), and pass 3 touches no diver code. It needs a re-run on an idle machine (details in the
+  critique).
+- Balance unchanged. The owner's save restored, same SHA-1.
+
+**Open after pass 3:** no BLOCKER or MAJOR defect. B-3 is still a MAJOR balance *finding* and the owner's call. The
+rest is in §8.
+
+## 8. Open for later milestones
+
+Nothing here blocks milestone 1. Each item names where it belongs.
+
+| Item | What's open | Where |
+|---|---|---|
+| **B-3** (MAJOR finding) | Solo and duo crews can't absorb a botched dive (Q1 with one botch: 49% solo, 54% duo), because fuel is a fixed cost per dive. The simulation recommends duo ×0.7 (a pair's chapel makes Q2 98% of the time, against 60% at ×0.85). The brief's ×0.6/×0.85/×1 are kept (D-92); this is the owner's decision. Recorded in GameplayLoop §15. | Owner's call, with the fuel price at milestone 2 and real crew hauls at milestone 6 |
+| **Fuel price** | §15's open decision. The simulation says it's what decides small crews' margins (B-3). | Milestone 2 |
+| **B-4, D-85** | The hold is lost only on a breach tow. Until a fuel tow forfeits it too (§6.6), holding scrap for audit day carries little risk. | Milestone 7 |
+| **P3-5, D-106** | Quitting at sea with any fuel left is a free trip home, however far out. | Milestone 7 |
+| **M-2, D-74** | A crew that grows after the cycle's first launch keeps the smaller quota. | Milestone 6 |
+| **M-3** | Co-op is untested on two machines. Crew sizing, the late joiner's snapshot, the broadcast slips, and the stale-request refusals are covered by the solo bot (one peer) and by code review. | Milestone 6 |
+| **B-2** | §7's foundry refit note is now corrected in GameplayLoop. The upgrade costs themselves get tuned when the foundry exists. | Milestone 8 |
+| **Hauls** | The simulation's hauls are §8's guesses (about $60 a piece, 12–15 pieces a good chapel dive). Re-run `BalanceSimulation` with real spawn tables once the chapel exists. | Milestone 2 |
+| **Crews board, wanted list, conditions** | Out of scope for milestone 1, as the brief says. Firing has a notice slip but no name on the Crews board yet. | Later |
