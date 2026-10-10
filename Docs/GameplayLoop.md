@@ -54,8 +54,9 @@ terminal player and walkie-talkie, and Barotrauma's stations and radio, without 
   - Scrap held for audit day rides in the cargo hold, and the hold is lost if the boat is towed. That is Lethal
     Company's "sell early or hold" tension, with a reason in the fiction.
 - **Overtime.** Sales above the quota at the audit pay a bonus of about 20% of the overshoot **(tune)**.
-- **Escalation.** Each new quota is about 1.5× the last **(tune)**. The chapel alone can carry the first two quotas.
-  By the third, the crew needs the foundry, so they need the upgrades that reach it.
+- **Escalation.** Each new quota is about 1.8× the last **(tune)**. Milestone 1's balance simulation raised it from
+  1.5×, under which the chapel alone carried Q3 (D-87). The chapel alone can carry the first two quotas. By the third,
+  the crew needs the foundry, so they need the upgrades that reach it.
 - **Conditions** (Lethal Company's weather). The expedition board posts each ruin's condition for the next dive:
   - **Clear:** no modifier.
   - **Turbid:** shorter visibility and sonar range.
@@ -199,7 +200,7 @@ and reacts sooner. It never shows a number.
 | Ruin | Distance / depth | Round-trip fuel* | Threat | Lives inside | Heart |
 |---|---|---|---|---|---|
 | **The Sunken Chapel** | 420 m / 140 m | ≈ 132 L ≈ $265 | 2 | The Congregation | The bell |
-| **Drowned Foundry** | 950 m / 260 m | ≈ 300 L ≈ $600. Needs Aux Tanks II, or Aux Tanks I with the Economizer. | 3 | The Stoker | The still-warm boiler core ("something keeps the boilers warm") |
+| **Drowned Foundry** | 950 m / 260 m | ≈ 300 L ≈ $600. Needs Aux Tanks II. (Aux Tanks I with the Economizer makes the trip, but with 9 minutes on site and a 5% reserve it is 6 L short: milestone 1, B-2.) | 3 | The Stoker | The still-warm boiler core ("something keeps the boilers warm") |
 | **Trench Cathedral** | 2,100 m / 640 m | ≈ 660 L. Needs Aux Tanks III with Economizer II, or a forward station. Also needs a crush-depth rating. | 5 | Later ("the hydrophones pick up singing") | Later |
 
 \* From `FuelModel.RoundTrip` at Diver difficulty, $2/L, with no upgrades except where noted.
@@ -230,10 +231,15 @@ All figures are **(tune)**. They are sized from the current data (`DataAssetBuil
   2–2.5× the chapel's, to pay for the fuel.
 - **Fuel price:** at $2/L, fuel takes about a third of a chapel haul. Keep that if fuel should be a real cost, or drop
   to about $1.25/L.
-- **Quotas:** Q1 $1,000, then each one ×1.5 rounded to $50: $1,500, $2,250, $3,400. A crew can botch one chapel dive
-  and still make Q1. Q3 needs the foundry.
-- **Starting state** is unchanged: $600 and 35% fuel. The first job is still buying enough fuel for the chapel, which
-  the checklist already teaches.
+- **Quotas:** Q1 $1,000, then each one ×1.8 rounded to $50: $1,800, $3,250, $5,850 (D-87). The difficulty scales them
+  (Salvager ×0.85, Abyssal ×1.2), and so does the crew (solo ×0.6, two ×0.85, three or more ×1).
+  - Milestone 1's simulation (`BalanceSimulation`, 2,000 runs a row, a crew of three on these hauls): Q1 is met every
+    time with any one chapel dive botched. The chapel alone makes Q2 every time and Q3 1.4% of the time; with the
+    foundry refit, Q3 every time and Q4 69%.
+  - Small crews can't absorb a botch: solo and duo crews make Q1 only about half the time after one (B-3). Fuel is a
+    fixed cost per dive at any crew size, so this rides on the fuel price (§15).
+- **Starting state** is unchanged: $600 and 70% fuel (140 L of 200; this doc said 35%, but the data has been 70% since
+  D-13). The first job is still buying enough fuel for the chapel, which the checklist already teaches.
 - **Scrap value per ruin:** `MapDefinition` gets a value band, so deeper ruins roll higher on the same items and get
   ruin-specific pieces.
 
@@ -337,7 +343,7 @@ Prove the fun solo on the chapel before widening.
 
 | # | Milestone | Done when |
 |---|---|---|
-| 1 | **Quota cycle:** quota, dives left, Marta's cut, audit, overtime, firing, board display | EditMode tests cover every rule; the board shows the quota. |
+| 1 | **Quota cycle:** quota, dives left, Marta's cut, audit, overtime, firing, board display | EditMode tests cover every rule; the board shows the quota. **Done** 2026-10-09 ([log](Milestones/M1_QuotaCycle.md)). |
 | 2 | **The chapel, solo:** lockout at sea, seabed walking, a small hand-built chapel, scrap spawns, carry back, sell | A playtest-bot scenario completes a dive on real input. |
 | 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. |
 | 4 | **The Congregation** | It moves only outside lamp cones; flares hold it; a PlayMode test covers it. |
@@ -356,4 +362,5 @@ Later: conditions, the wanted list, kit-assembled ruin layouts, the cathedral an
 | What survives firing? | **Nothing,** as in Lethal Company. Only the station remembers you (the Crews board). | Keep some upgrades: softer, but the quota loses its teeth. |
 | How do sell rates work? | **Marta's flat cut, plus audit day at 100%.** Easy to read and fits the fiction. | Lethal Company's rate, rising day by day. |
 | Hand-built or generated ruins? | **Hand-built first**, generated from kits once the loop is proven. | Generated from the start: more replay value, much slower to make fun. |
-| Fuel price | Decide at milestone 2, with real hauls. | — |
+| Fuel price | Decide at milestone 2, with real hauls. Milestone 1's simulation found that fuel is what keeps solo and duo crews from absorbing a botched dive (B-3). | — |
+| Crew-size quota multipliers | Milestone 1's simulation suggests **two ×0.7**: at ×0.85 a pair's chapel makes Q2 60% of the time, at ×0.7 98%. Kept at ×0.85 until the hauls are real (D-92). | Keep solo ×0.6, two ×0.85, three ×1. |

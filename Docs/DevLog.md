@@ -310,3 +310,51 @@ The owner asked for a gameplay loop that combines Lethal Company and Barotrauma.
   points sized from `FuelModel`, a map of every change onto existing code, risks, a build order and open decisions.
 
 Design only; no code or data changed.
+
+## 2026-10-09 — Milestone 1: the quota cycle (`feature/quota-cycle`)
+
+The first milestone of `GameplayLoop.md` §14, built and then put through three improvement passes. The running log,
+file by file, is `Milestones/M1_QuotaCycle.md`, and each pass has a critique beside it.
+
+- **The contract.**
+  - `ExpeditionState` gains the cycle, the quota, sales this cycle, dives left and audit day. This is save version 2;
+    a version 1 save starts at cycle 1 with a fresh quota.
+  - The quota is a pure function of the data (`Contract`): $1,000, then ×1.8 rounded to $50, scaled by the difficulty
+    and by the crew size (solo ×0.6, two ×0.85).
+- **Selling.** Marta pays 65% until audit day, and the Company pays 100% on it. Both stack on the difficulty's scrap
+  multiplier, and every sale counts toward the quota at the price paid.
+- **Dives and the audit.**
+  - A dive is used when the sub is back in the cradle, docked or towed. There are three a cycle, and a crew with a
+    dry tank and no money can scrub one.
+  - After the last dive the board prints an audit-due slip, and no launch is allowed until the audit closes there.
+  - Met: 20% overtime and the next cycle. Missed: a termination notice, then a full reset of the ledger and the world.
+- **Display.** All of it is diegetic:
+  - The board shows the quota, what's sold, the dives left and today's rate, in double size when nobody is using it.
+  - The exchange prices each piece at Marta's rate beside the Company's.
+  - Sales and the audit print slips on every peer.
+  - The dash and the pre-dive checklist call audit day.
+- **Multiplayer.** The server owns the contract. Requests carry what their sender saw (the price, the cycle, the
+  dives left, the upgrade level), and stale ones are refused. A late joiner gets the current cycle.
+- **Balance.**
+  - `BalanceSimulation` runs 2,000 seeded runs a row on the real data and rules.
+  - It moved the quota growth from ×1.5 to ×1.8. Q1 is made even with a botched chapel dive, Q2 at the chapel, and Q3
+    needs the foundry (1.4% without it, 100% with it).
+- **The passes.**
+  - Pass 1 fixed a soft lock for a dry, broke crew, set the difficulty per contract, put slips on every peer, set the
+    quota curve and repaired the board's columns.
+  - Pass 2 added an independent reviewer. It fixed a double-click that fired the crew, stale requests and quitting at
+    sea, and made the board readable from 3 m.
+  - Pass 3 fixed a printer bug that could lose the audit's slip, a tow charged twice on reload, a new crew's choice of
+    difficulty, and prices that changed in flight.
+- **Records.** FixLog 78–113, DecisionLog D-73–D-106, `Milestones/M1_Pass_1_Critique.md` to `M1_Pass_3_Critique.md`,
+  and screenshots in `Milestones/M1_Screenshots/`. `GameplayLoop.md` §3, §7, §8, §14 and §15 are updated.
+- **Verification.**
+  - Compile 0 errors.
+  - EditMode 62/62, from 27 before the milestone, plus 2 explicit tuning sweeps.
+  - PlayMode 11/11.
+  - Eleven of the twelve bot scenarios pass with 0 failures and 0 errors, including the new `quota` (59 checks).
+  - In the final pass, `diver` failed frame-timing gates (a different set in each of three runs) while another game
+    loaded the machine. It touches nothing this milestone changed, and it passed in passes 1 and 2.
+- **Open.** B-3: solo and duo crews can't absorb a botched dive, because fuel costs the same at any crew size. Duo
+  ×0.7 is recommended, and it's the owner's call, with the fuel price at milestone 2. The hold's forfeit on every tow
+  is milestone 7, and two-machine co-op is milestone 6.
