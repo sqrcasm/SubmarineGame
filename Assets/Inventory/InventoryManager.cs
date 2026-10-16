@@ -42,6 +42,7 @@ public class InventoryManager : MonoBehaviour
         if (inventoryMenu != null)
         {
             inventoryMenu.SetActive(IsOpen);
+            DeselectAllSlots();
         }
 
         Cursor.lockState = IsOpen ? CursorLockMode.None : CursorLockMode.Locked;
@@ -57,12 +58,21 @@ public class InventoryManager : MonoBehaviour
         {
             if (!itemSlots[i].isFull)
             {
-                itemSlots[i].AddItem(itemData.itemName, quantity, itemData.icon);
+                itemSlots[i].AddItem(itemData.itemName, quantity, itemData.icon, itemData.description);
                 return true;
             }
         }
 
         Debug.Log("Inventory Full!");
         return false;
+    }
+
+    public void DeselectAllSlots()
+    {
+        for (int i = 0; i < itemSlots.Length; i++)
+        {
+            itemSlots[i].Deselect();
+            Debug.Log("deselected" + itemSlots[i]);
+        }
     }
 }

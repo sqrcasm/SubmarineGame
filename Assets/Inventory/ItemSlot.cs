@@ -1,31 +1,106 @@
 using UnityEngine;
 using TMPro;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
-public class ItemSlot : MonoBehaviour
+public class ItemSlot : MonoBehaviour, IPointerClickHandler
 {
-    //ITEM DATA//
-
     public static readonly int MAX_QUANTITY = 99;
+
+    [Header("Item Data")]
     public string itemName;
     public int quantity;
     public Sprite itemSprite;
     public bool isFull;
 
+    public string itemDescription;
 
-    //ITEM SLOT//
+    [Header("UI References")]
     [SerializeField] private TMP_Text quantityText;
     [SerializeField] private Image itemImage;
-    // Start is called once before the first execution of Update after the MonoBehaviour is created
-    public void AddItem(string itemName, int quatnity, Sprite itemSprite)
+    [SerializeField] private GameObject selectedShader;
+
+    public Image itemDescriptionImage;
+    public TMP_Text itemDescriptionNameText;
+    public TMP_Text itemDescriptionText;
+
+    public bool thisItemSelected;
+
+    private void Start()
     {
-        Debug.Log("added");
+        if (selectedShader != null)
+        {
+            selectedShader.SetActive(false);
+        }
+    }
+
+    public void AddItem(string itemName, int quantity, Sprite itemSprite, string description)
+    {
         this.itemName = itemName;
-        this.quantity = quatnity;
+        this.quantity = quantity;
         this.itemSprite = itemSprite;
+        this.itemDescription = description;
         isFull = true;
-        quantityText.text = quantity.ToString();
-        quantityText.enabled = true;
-        itemImage.sprite = itemSprite;
+
+        if (quantityText != null)
+        {
+            quantityText.text = quantity.ToString();
+            quantityText.enabled = true;
+        }
+
+        if (itemImage != null)
+        {
+            itemImage.sprite = itemSprite;
+            itemImage.enabled = true;
+        }
+    }
+
+    public void OnPointerClick(PointerEventData eventData)
+    {
+        if (eventData.button == PointerEventData.InputButton.Left)
+        {
+            OnLeftClick();
+        }
+        else if (eventData.button == PointerEventData.InputButton.Right)
+        {
+            OnRightClick();
+        }
+    }
+
+    public void OnLeftClick()
+    {
+        if (InventoryManager.Instance != null)
+        {
+            InventoryManager.Instance.DeselectAllSlots();
+        }
+
+        if (selectedShader != null)
+        {
+            selectedShader.SetActive(true);
+        }
+
+        if (itemDescriptionNameText != null)
+        {
+            itemDescriptionNameText.text = itemName.ToString();
+        }
+        if(itemDescriptionText != null)
+        {
+            itemDescriptionNameText.text = itemDescription.ToString();
+        }
+        thisItemSelected = true;
+    }
+
+    public void OnRightClick()
+    {
+        // Right click action (e.g., drop item, split stack, or use item)s
+    }
+
+    public void Deselect()
+    {
+        thisItemSelected = false;
+        if (selectedShader != null)
+        {
+            selectedShader.SetActive(false);
+        }
     }
 }

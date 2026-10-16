@@ -43,6 +43,9 @@ public class GameInput : MonoBehaviour
             playerInputActions.Player.Disable();
             // Re-enables ONLY Inventory so Tab can close the menu
             playerInputActions.Player.Inventory.Enable();
+
+            playerInputActions.UI.Enable();
+            Debug.Log($"[Input State] UI Map Enabled: {playerInputActions.UI.enabled}");
         }
     }
 
