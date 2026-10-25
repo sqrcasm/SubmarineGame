@@ -8,7 +8,8 @@ namespace SubGame.EditorTools
     /// <summary>Batch entry points that bring freshly generated Blender art into the project in the right order.</summary>
     public static class ArtPipeline
     {
-        private static readonly string[] ModelRoots = { "Assets/Art/Kit", "Assets/Art/Props", "Assets/Art/Submarine/Explorer", "Assets/Art/Environment", "Assets/Art/Characters/Diver" };
+        private static readonly string[] ModelRoots = { "Assets/Art/Kit", "Assets/Art/Props", "Assets/Art/Submarine/Explorer", "Assets/Art/Environment", "Assets/Art/Characters/Diver",
+                                                         "Assets/Art/Chapel" };
 
         /// <summary>Materials first (the import postprocessor remaps by name), then force-reimport every generated model.</summary>
         public static void ImportAll()

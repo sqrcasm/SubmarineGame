@@ -60,6 +60,49 @@ def smoothstep(e0, e1, x):
     return t * t * (3 - 2 * t)
 
 
+# The Sunken Chapel's site (milestone 2). A level terrace on the lip of the shelf for the drowned seminary, its quay wall
+# on the east side with the berth below it, and the shelf edge falling away north and east to 140 m (the map's maximum
+# depth). The terrain has a hole under the chancel for the crypt: the chancel's floor covers it and its walls' outer faces
+# stand on the hole's edges. ChapelBuilder.cs places the chapel on these same numbers (its Site constants); change both
+# together.
+CHAPEL_TERRACE = (-4.0, 60.0, 398.0, 448.0)     # x0, x1, z0, z1: the level ground, quay deck included
+CHAPEL_Y = -61.0                                # its height (about 101 m down)
+CHAPEL_DEEP = -100.0                            # the foot of the shelf edge (140 m down)
+CHAPEL_HOLES = [(8.0, 16.0, 412.0, 420.0)]       # x0, x1, z0, z1 of grid cells left out (the crypt under the chancel)
+
+
+def _outside(x, z, rect):
+    """Signed distance from a point to a rectangle's edge (negative inside), and the offsets past its east and north
+    edges (0 inside or on the other sides)."""
+    x0, x1, z0, z1 = rect
+    dx, dz = max(x0 - x, 0.0, x - x1), max(z0 - z, 0.0, z - z1)
+    inside = -min(x - x0, x1 - x, z - z0, z1 - z)
+    return (math.hypot(dx, dz) if dx > 0 or dz > 0 else inside), max(0.0, x - x1), max(0.0, z - z1)
+
+
+def chapel_site(x, z, natural):
+    """The site's height at (x, z) blended into the natural seabed: the terrace level, the drop past its east and north
+    edges (steep under the quay wall, then about 32 degrees down to the deep), and the plain seabed again beyond. Weight 1
+    on the site, 0 far from it."""
+    d, east, north = _outside(x, z, CHAPEL_TERRACE)
+    if d > 230.0:
+        return natural
+    # Under the quay wall (the last metres of the terrace and just past it) the ground falls 7 m at once: the berth.
+    quay = max(0.0, x - (CHAPEL_TERRACE[1] - 0.5)) if CHAPEL_TERRACE[2] - 30.0 < z < CHAPEL_TERRACE[3] + 6.0 else 0.0
+    drop = min(7.0, quay * 3.2) + 0.62 * max(0.0, east - 2.2) + 0.62 * north
+    if quay <= 0.0:
+        drop = 0.62 * max(east, north)
+    site = max(CHAPEL_DEEP, CHAPEL_Y - drop)
+    # Rubble and talus on the slopes, silt ripples on the level ground.
+    site += sample(_mid, x, z, 37.0) * (0.12 + 1.4 * smoothstep(1.0, 12.0, drop))
+    # Weight: level ground blends back into the natural slope within about 40 m; the drop side holds out to the deep
+    # and blends further out.
+    flat_w = 1.0 - smoothstep(6.0, 45.0, d)
+    drop_w = 1.0 - smoothstep(90.0, 220.0, d)
+    w = flat_w + (drop_w - flat_w) * smoothstep(0.0, 6.0, drop)
+    return natural + (site - natural) * w
+
+
 def height(x, z):
     # Plateau under the station, then slopes: north toward the chapel, west toward the foundry.
     station = math.hypot(x + 2.0, z + 2.0)
@@ -68,9 +111,6 @@ def height(x, z):
     y -= max(0.0, z - 60.0) * (36.0 / 360.0)
     y -= max(0.0, -x - 90.0) * 0.16
     y -= max(0.0, x - 120.0) * 0.06
-    # chapel bowl at (30, 420)
-    d = math.hypot(x - 30.0, z - 420.0)
-    y -= 6.0 * (1.0 - smoothstep(0.0, 70.0, d))
     # the foundry's basin (about 260 m down) and the cathedral's trench (about 640 m down)
     y -= 55.0 * (1.0 - smoothstep(0.0, 160.0, math.hypot(x - FOUNDRY[0], z - FOUNDRY[1])))
     y -= 350.0 * (1.0 - smoothstep(0.0, 260.0, math.hypot(x - CATHEDRAL[0], z - CATHEDRAL[1])))
@@ -81,7 +121,7 @@ def height(x, z):
     y += sample(_ripple, x, z, 40.0) * 0.25
     # Pin the plateau to the station's leg footings (-24.2) so the legs stand in the silt, not above it.
     pin = 1.0 - smoothstep(26.0, 60.0, station)
-    return y + (-24.05 - y) * 0.9 * pin
+    return chapel_site(x, z, y + (-24.05 - y) * 0.9 * pin)
 
 
 def build_chunk(cx, cz):
@@ -95,6 +135,9 @@ def build_chunk(cx, cz):
             uvs.append((x / 8.0, z / 8.0))
     for j in range(n):
         for i in range(n):
+            x, z = cx + (i + 0.5) * STEP, cz + (j + 0.5) * STEP
+            if any(h[0] < x < h[1] and h[2] < z < h[3] for h in CHAPEL_HOLES):
+                continue
             a = j * (n + 1) + i
             # Unity-space CCW seen from above (+Y) is (a, a+row, a+1) given x right / z forward in a left-handed frame.
             faces.append((a, a + n + 1, a + n + 2, a + 1))

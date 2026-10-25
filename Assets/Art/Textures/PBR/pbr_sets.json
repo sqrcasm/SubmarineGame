@@ -334,5 +334,61 @@
     "rough_mean": 0.503,
     "metal_mean": 0.004,
     "notes": "submarine sail and planes, faded international orange"
+  },
+  "ChapelAshlar": {
+    "size_m": 2.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'medieval_blocks_05' by Rob Tuytel, CC0, https://polyhaven.com/a/medieval_blocks_05",
+    "alpha": false,
+    "albedo_mean": [
+      0.467,
+      0.444,
+      0.396
+    ],
+    "rough_mean": 0.899,
+    "metal_mean": 0.005,
+    "notes": "chapel walls, coursed ashlar"
+  },
+  "ChapelSlate": {
+    "size_m": 2.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'castle_wall_varriation' by Rob Tuytel, CC0, https://polyhaven.com/a/castle_wall_varriation",
+    "alpha": false,
+    "albedo_mean": [
+      0.387,
+      0.376,
+      0.339
+    ],
+    "rough_mean": 0.812,
+    "metal_mean": 0.009,
+    "notes": "chapel quay, footings, crypt"
+  },
+  "ChapelFlagstone": {
+    "size_m": 3.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'large_grey_tiles' by Rob Tuytel, CC0, https://polyhaven.com/a/large_grey_tiles",
+    "alpha": false,
+    "albedo_mean": [
+      0.469,
+      0.459,
+      0.43
+    ],
+    "rough_mean": 0.815,
+    "metal_mean": 0.008,
+    "notes": "nave and chancel floor flagstones"
+  },
+  "ChapelPaving": {
+    "size_m": 1.8,
+    "resolution": 1024,
+    "source": "Poly Haven 'monastery_stone_floor' by Amal Kumar, CC0, https://polyhaven.com/a/monastery_stone_floor",
+    "alpha": false,
+    "albedo_mean": [
+      0.376,
+      0.357,
+      0.327
+    ],
+    "rough_mean": 0.854,
+    "metal_mean": 0.003,
+    "notes": "cloister walks and porch paving"
   }
 }

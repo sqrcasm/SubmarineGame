@@ -234,6 +234,19 @@ def patina(base, crust_source, color=(0.26, 0.44, 0.39), amount=0.55):
     return t
 
 
+def weather_stone(s, tint, desat=0.8, value=1.0, rough_bias=0.0):
+    """Stone long under the sea (milestone 2, the chapel): the scan's colour bleached toward a cold grey, its shading and
+    its mortar kept, a little rougher."""
+    a = srgb_to_lin(s["albedo"])
+    lum = luminance(a)
+    shade = np.clip(lum / max(float(np.percentile(lum, 50)), 1e-3), 0.0, 2.0) ** 0.9 * value
+    target = srgb_to_lin(np.array(tint, np.float32))[None, None, :] * shade[..., None]
+    t = dict(s)
+    t["albedo"] = lin_to_srgb(a * (1.0 - desat) + target * desat)
+    t["rough"] = np.clip(s["rough"] + rough_bias, 0.05, 1.0)
+    return t
+
+
 def hazard(s, stripe_color=(0.86, 0.6, 0.12), dark_color=(0.05, 0.045, 0.04), stripes=4):
     """Worn hazard chevrons: diagonal stripes painted over a scanned yellow-paint sheet, rust showing through."""
     a = s["albedo"]
@@ -283,6 +296,12 @@ def SETS():
         "Silt": (lambda: ph("coral_mud_01"), 2048, "seabed silt"),
         "Rock": (lambda: ph("dark_rock"), 1024, "seabed rock"),
         "RockGrowth": (lambda: ph("lichen_rock"), 1024, "rock with growth"),
+        # The Sunken Chapel (milestone 2): a drowned seminary's coursed ashlar, the dark slate of its quay and footings, the
+        # nave's big flagstones and the cloister's paving, all bleached cold by a century under the sea.
+        "ChapelAshlar": (lambda: weather_stone(ph("medieval_blocks_05"), (0.43, 0.44, 0.41), 0.82, 1.0, 0.04), 2048, "chapel walls, coursed ashlar"),
+        "ChapelSlate": (lambda: weather_stone(ph("castle_wall_varriation"), (0.29, 0.3, 0.29), 0.7, 1.0, 0.03), 2048, "chapel quay, footings, crypt"),
+        "ChapelFlagstone": (lambda: weather_stone(ph("large_grey_tiles"), (0.45, 0.45, 0.43), 0.6, 0.95), 2048, "nave and chancel floor flagstones"),
+        "ChapelPaving": (lambda: weather_stone(ph("monastery_stone_floor"), (0.36, 0.36, 0.34), 0.7, 1.0, 0.02), 1024, "cloister walks and porch paving"),
     }
 
 

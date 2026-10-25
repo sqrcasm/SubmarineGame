@@ -82,6 +82,11 @@ namespace SubGame.EditorTools
             yield return Pbr("M_Kit_PaintCream", "PaintCream", 1.0f, 1.0f);
             yield return Pbr("M_Kit_PaintBlack", "PaintBlack", 1.0f, 1.0f);
             yield return Pbr("M_Env_MarineGrowth", "MarineGrowth", 2.0f, 3.0f);
+            // The Sunken Chapel (milestone 2): scanned stone at its real size (build_chapel.py tiles match the scans).
+            yield return Pbr("M_Chapel_Ashlar", "ChapelAshlar", 2.0f, 2.0f);
+            yield return Pbr("M_Chapel_Slate", "ChapelSlate", 2.0f, 2.0f);
+            yield return Pbr("M_Chapel_Flagstone", "ChapelFlagstone", 3.0f, 3.0f);
+            yield return Pbr("M_Chapel_Paving", "ChapelPaving", 1.8f, 1.8f);
             // Pass D2 sub paints: faded international orange (sail, planes, duct) and oxide anti-fouling below the line.
             yield return Pbr("M_Sub_PaintOrange", "SubPaintOrange", 1.0f, 1.5f);
             yield return Pbr("M_Sub_AntiFouling", "PaintRed", 4.0f, 2.0f, tint: new Color(0.62f, 0.5f, 0.47f));

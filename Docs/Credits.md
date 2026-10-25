@@ -66,6 +66,10 @@ smoothness). Some are re-hued (for example, the paint colours come from one gree
 | `Silt` | Poly Haven `coral_mud_01` | Rob Tuytel | https://polyhaven.com/a/coral_mud_01 | CC0 1.0 | seabed silt |
 | `Rock` | Poly Haven `dark_rock` | Amal Kumar | https://polyhaven.com/a/dark_rock | CC0 1.0 | seabed rock |
 | `RockGrowth` | Poly Haven `lichen_rock` | Rico Cilliers | https://polyhaven.com/a/lichen_rock | CC0 1.0 | rock with growth |
+| `ChapelAshlar` | Poly Haven `medieval_blocks_05` | Rob Tuytel | https://polyhaven.com/a/medieval_blocks_05 | CC0 1.0 | the Sunken Chapel's coursed ashlar walls (milestone 2; weathered and desaturated) |
+| `ChapelSlate` | Poly Haven `castle_wall_varriation` | Rob Tuytel | https://polyhaven.com/a/castle_wall_varriation | CC0 1.0 | the chapel's dark stone: quay, footings, plinths, crypt, figures |
+| `ChapelFlagstone` | Poly Haven `large_grey_tiles` | Rob Tuytel | https://polyhaven.com/a/large_grey_tiles | CC0 1.0 | the nave's and chancel's flagstone floors |
+| `ChapelPaving` | Poly Haven `monastery_stone_floor` | Amal Kumar | https://polyhaven.com/a/monastery_stone_floor | CC0 1.0 | the cloister walks, the porch and the path |
 
 ### Animation
 

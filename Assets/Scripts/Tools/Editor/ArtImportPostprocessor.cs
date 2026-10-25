@@ -16,7 +16,7 @@ namespace SubGame.EditorTools
         private static readonly string[] ManagedRoots =
         {
             "Assets/Art/Kit/", "Assets/Art/Props/", "Assets/Art/Environment/", "Assets/Art/Submarine/Explorer/",
-            "Assets/Art/Characters/Diver/", "Assets/Art/_Test/"
+            "Assets/Art/Characters/Diver/", "Assets/Art/Chapel/", "Assets/Art/_Test/"
         };
 
         private static bool IsManaged(string path)
@@ -63,7 +63,8 @@ namespace SubGame.EditorTools
             }
 
             // The open-water seabed and rocks are lit by probes and the sub's realtime lights. Lightmapping a square
-            // kilometre of silt would need tens of millions of texels, so they get no lightmap UVs.
+            // kilometre of silt would need tens of millions of texels, so they get no lightmap UVs. The chapel (Art/Chapel)
+            // is lit only by what divers carry and is rebuilt without a re-bake (D-108), so it gets none either.
             bool lightmapped = IsStaticGeometry(assetPath) && !assetPath.StartsWith("Assets/Art/Environment/");
             importer.generateSecondaryUV = lightmapped;
             if (lightmapped)

@@ -983,6 +983,9 @@ namespace SubGame.EditorTools
                 root.AddComponent<RuinMarker>().Configure(map, beacon, visuals);
             }
 
+            // The Sunken Chapel replaces its placeholder (milestone 2): the kit, the collar at the quay, the loot points.
+            Physics.SyncTransforms();
+            BuildUtil.Log(ChapelBuilder.BuildChapel(parent));
             BuildRouteLights(parent);
         }
 
