@@ -246,16 +246,65 @@ and settings. The editor still held a leaked socket on port 7777, so this solo s
 
 All three are inside 16.6 ms with room to spare. They are still estimates until the laptops are measured.
 
+### Milestone 2: the Sunken Chapel (first version), 2026-10-25
+
+Branch `feature/chapel-dive`, development build, same machine and settings. `PerfCapture` gained three views of the
+chapel, 100 m down, each lit only by a copy of the diver's helmet lamp on the camera (the chapel has no other light):
+from the quay, down the nave from the west door, and in the crypt by the bell. The editor was open during the run.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.86 / 2.48 | 1.42 | 0.58 | 0.78 | 102 | 1,144 (1,095 / 0 / 48) | 0 | 403,785 | 468 |
+| Low | Dock (sub + services) | 1.92 / 2.65 | 1.39 | 0.55 | 0.84 | 85 | 732 (687 / 0 / 44) | 0 | 279,879 | 474 |
+| Low | Sub interior (mid deck) | 1.87 / 2.55 | 1.35 | 0.54 | 0.85 | 83 | 626 (591 / 0 / 34) | 0 | 239,819 | 466 |
+| Low | Open water under station | 1.87 / 2.41 | 1.54 | 0.59 | 0.61 | 127 | 1,390 (1,340 / 0 / 49) | 0 | 397,626 | 467 |
+| Low | Chapel from the quay | 1.12 / 1.47 | 0.99 | 0.39 | 0.44 | 36 | 304 (276 / 0 / 27) | 0 | 68,365 | 369 |
+| Low | Chapel nave | 1.14 / 1.48 | 0.98 | 0.40 | 0.45 | 36 | 220 (192 / 0 / 28) | 0 | 68,301 | 372 |
+| Low | Chapel crypt | 1.11 / 1.46 | 0.97 | 0.39 | 0.44 | 36 | 102 (74 / 0 / 27) | 0 | 35,354 | 368 |
+| Medium | Hangar overview | 2.07 / 2.79 | 1.54 | 0.65 | 1.07 | 120 | 2,229 (2,158 / 0 / 70) | 0 | 831,625 | 494 |
+| Medium | Dock (sub + services) | 2.14 / 2.97 | 1.42 | 0.60 | 1.29 | 98 | 1,422 (1,359 / 0 / 62) | 0 | 609,907 | 503 |
+| Medium | Sub interior (mid deck) | 2.05 / 2.75 | 1.35 | 0.60 | 1.31 | 95 | 1,197 (1,154 / 0 / 42) | 0 | 550,948 | 490 |
+| Medium | Open water under station | 2.01 / 2.61 | 1.59 | 0.66 | 0.81 | 143 | 2,712 (2,640 / 0 / 71) | 0 | 787,289 | 485 |
+| Medium | Chapel from the quay | 1.25 / 1.64 | 1.04 | 0.43 | 0.57 | 38 | 560 (532 / 0 / 28) | 0 | 164,739 | 387 |
+| Medium | Chapel nave | 1.27 / 1.67 | 1.03 | 0.43 | 0.59 | 36 | 401 (373 / 0 / 27) | 0 | 186,826 | 389 |
+| Medium | Chapel crypt | 1.26 / 1.68 | 0.99 | 0.42 | 0.60 | 36 | 186 (158 / 0 / 28) | 0 | 94,991 | 387 |
+| High | Hangar overview | 2.31 / 3.09 | 1.57 | 0.77 | 1.52 | 136 | 2,256 (2,185 / 0 / 70) | 0 | 910,261 | 525 |
+| High | Dock (sub + services) | 2.41 / 3.19 | 1.48 | 0.76 | 1.75 | 113 | 1,428 (1,365 / 0 / 62) | 0 | 664,567 | 538 |
+| High | Sub interior (mid deck) | 2.37 / 3.04 | 1.41 | 0.77 | 1.81 | 111 | 1,205 (1,162 / 0 / 42) | 0 | 582,953 | 533 |
+| High | Open water under station | 2.19 / 2.98 | 1.64 | 0.76 | 1.02 | 154 | 2,721 (2,649 / 0 / 71) | 0 | 819,307 | 508 |
+| High | Chapel from the quay | 1.49 / 2.01 | 1.11 | 0.52 | 0.81 | 41 | 586 (558 / 0 / 27) | 0 | 189,014 | 417 |
+| High | Chapel nave | 1.55 / 2.03 | 1.09 | 0.54 | 0.95 | 40 | 418 (390 / 0 / 28) | 0 | 196,045 | 425 |
+| High | Chapel crypt | 1.58 / 2.07 | 1.07 | 0.55 | 1.04 | 40 | 203 (175 / 0 / 27) | 0 | 103,984 | 429 |
+
+- **The chapel is the cheapest place in the game.** It is 79,486 triangles at LOD0 with stripped LOD1s, nothing in it
+  is lit but the lamp, and the water swallows everything past about 30 m. On Low it draws 35–68k triangles at 36
+  SetPass calls; on High, 104–196k at 40–41.
+- **The station's views** keep milestone 1's draws, triangles and SetPass calls to within 1%. Their frame and GPU
+  times are 0.1–0.2 ms higher than the final capture's, on this machine with the editor open. That is within the
+  run-to-run spread on these numbers: nothing new draws there except one 2.6 m status lamp inside the airlock, which
+  is culled with the cabin from outside.
+- **Allocations.** The first capture of this build showed about 60 B/frame more than milestone 1. `ProfileAllocReport`
+  traced it to `DiverAnimator.Update` and `DiverIK.OnAnimatorIK`, 30 B each: the new `DiverStance` looked each clip
+  up by `Object.name`, which makes a new string on every read. It now caches the lookup per clip. After the fix the
+  profiled total is 272 B/frame (Low, dock view): Unity's `EventSystem` 224 B, the dash page 17 B (four times a
+  second, as before), and UI Toolkit's own. Project code allocates nothing else every frame.
+
+**Budgets on Low (worst view), unchanged:** 127 SetPass calls (limit 400) and 404k triangles (limit 300–500k), both
+in the station's open water; the chapel's worst is 36 and 68k. **Estimated frame on the target machines,** with the
+same ratios as before: Low on Iris Xe 0.44–0.85 ms × 11 ≈ 4.8–9.4 ms, Medium on a GTX 1650 0.57–1.31 ms × 6 ≈
+3.4–7.9 ms, High on an RTX 3060 0.81–1.81 ms × 2 ≈ 1.6–3.6 ms. All are inside 16.6 ms. They are still estimates
+until the laptops are measured.
+
 ## Summary across passes (Low tier, worst view)
 
-| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) |
-|---|---|---|---|---|---|
-| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 |
-| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 |
-| SetPass | 85 | 84 | 83 | 118 | 126 |
-| Triangles | 217k | 235k | 166k | 404k | 416k |
-| Lit fragment variants | 2,496 | 480 | 256 | — | — |
-| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 |
+| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version |
+|---|---|---|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 |
+| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 |
+| SetPass | 85 | 84 | 83 | 118 | 126 | 127 |
+| Triangles | 217k | 235k | 166k | 404k | 416k | 404k |
+| Lit fragment variants | 2,496 | 480 | 256 | — | — | — |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) |
 
 ## Manual steps
 
