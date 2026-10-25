@@ -117,7 +117,8 @@ namespace SubGame
         }
 
         private AirlockContext Context =>
-            new AirlockContext(vessel == null || vessel.IsDocked, vessel != null && vessel.IsMoored, Shut(innerDoor), Shut(outerHatch));
+            new AirlockContext(vessel == null || vessel.IsDocked, vessel != null && vessel.IsMoored, Shut(innerDoor), Shut(outerHatch),
+                vessel != null && vessel.IsHeldByCollar);
 
         private static bool Shut(SubDoor door) => door == null || (!door.TargetOpen && door.OpenFraction <= 0.001f);
 

@@ -1,3 +1,4 @@
+using SubGame.Core;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -30,8 +31,7 @@ namespace SubGame
         private Quaternion sitLocalRotation = Quaternion.identity;
         private PilotInput lastSent;
         private float sendTimer;
-        private float releaseHold;
-        private bool releaseFired;
+        private HoldLatch release;
         private float nextClampNag;
         // A warning that asks for a second hold stands for this long (pass 1: an old warning let a later hold launch short
         // of fuel, or leave divers outside, without a word).
@@ -40,9 +40,9 @@ namespace SubGame
         private float leaveWarnedAt = -100f;
 
         /// <summary>0..1 progress of the held release-clamps control (drawn on the dash CRT).</summary>
-        public float ReleaseProgress => releaseHoldTime > 0f ? Mathf.Clamp01(releaseHold / releaseHoldTime) : 0f;
+        public float ReleaseProgress => releaseHoldTime > 0f ? Mathf.Clamp01(release.Held / releaseHoldTime) : 0f;
         /// <summary>0..1 progress of the held tow-beacon control (three times the release hold).</summary>
-        public float TowProgress => releaseHoldTime > 0f ? Mathf.Clamp01(releaseHold / (releaseHoldTime * 3f)) : 0f;
+        public float TowProgress => releaseHoldTime > 0f ? Mathf.Clamp01(release.Held / (releaseHoldTime * 3f)) : 0f;
 
         /// <summary>Raised on the pilot's machine when the helm refuses or warns (the dash CRT shows it, the buzzer
         /// sounds). Only when nothing listens, or the Assist HUD is on, does it also go to the subtitle line.</summary>
@@ -167,7 +167,7 @@ namespace SubGame
             }
             else
             {
-                releaseHold = 0f;
+                release.Interrupt();
             }
 
             if (IsServer)
@@ -191,26 +191,17 @@ namespace SubGame
         /// </summary>
         private void TickClamps(DiverInput controls, PilotInput command)
         {
+            // One hold, one action: a hold kept down while the boat is busy with it (the anchor running, the cradle lowering
+            // or winching in) is spent until C is let go (pass 2, R2-1: held on through the anchor's lift, the same hold
+            // dropped the anchor again, or fired the tow on a dry tank).
+            release.Update(controls.ReleaseClampsHeld, vessel.IsAnchoring || vessel.IsLaunching || vessel.IsDocking, Time.deltaTime);
+
             // At sea with an empty tank the same held control fires the tow beacon (CR-05 soft-lock).
             if (vessel.CanCallTow)
             {
                 if (Time.time >= nextClampNag)
                     Warn($"Tank dry. Hold {ReleaseGlyph(controls)} to fire the tow beacon.");
-                if (controls.ReleaseClampsHeld)
-                {
-                    releaseHold += Time.deltaTime;
-                    if (!releaseFired && releaseHold >= releaseHoldTime * 3f)
-                    {
-                        releaseFired = true;
-                        vessel.RequestEmergencyTow();
-                    }
-                }
-                else
-                {
-                    releaseHold = 0f;
-                    releaseFired = false;
-                }
-
+                if (release.Fire(releaseHoldTime * 3f)) vessel.RequestEmergencyTow();
                 return;
             }
 
@@ -220,40 +211,25 @@ namespace SubGame
                 return;
             }
 
-            if (!vessel.IsDocked || vessel.IsLaunching)
-            {
-                releaseHold = 0f;
-                releaseFired = false;
-                return;
-            }
+            if (!vessel.IsDocked || vessel.IsLaunching) return;
 
-            if (controls.ReleaseClampsHeld)
+            if (release.Fire(releaseHoldTime))
             {
-                releaseHold += Time.deltaTime;
-                if (!releaseFired && releaseHold >= releaseHoldTime)
+                if (!vessel.CanUndock(out string reason))
                 {
-                    releaseFired = true;
-                    if (!vessel.CanUndock(out string reason))
-                    {
-                        Warn(reason);
-                    }
-                    else if (vessel.LowFuelForTrip && Time.time - lowFuelWarnedAt > AcknowledgeSeconds)
-                    {
-                        // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
-                        lowFuelWarnedAt = Time.time;
-                        Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch anyway.");
-                    }
-                    else
-                    {
-                        vessel.RequestUndock();
-                        AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
-                    }
+                    Warn(reason);
                 }
-            }
-            else
-            {
-                releaseHold = 0f;
-                releaseFired = false;
+                else if (vessel.LowFuelForTrip && Time.time - lowFuelWarnedAt > AcknowledgeSeconds)
+                {
+                    // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
+                    lowFuelWarnedAt = Time.time;
+                    Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch anyway.");
+                }
+                else
+                {
+                    vessel.RequestUndock();
+                    AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
+                }
             }
 
             bool tryingToDrive = Mathf.Abs(command.Throttle) > 0.3f || Mathf.Abs(command.Yaw) > 0.3f || Mathf.Abs(command.Pitch) > 0.3f
@@ -274,17 +250,13 @@ namespace SubGame
         {
             if (vessel.IsAnchoring || !controls.ReleaseClampsHeld)
             {
-                releaseHold = 0f;
-                releaseFired = false;
                 if (vessel.IsMoored && Time.time >= nextClampNag && (Mathf.Abs(command.Throttle) > 0.3f || Mathf.Abs(command.Yaw) > 0.3f
                                                                      || Mathf.Abs(command.Pitch) > 0.3f || Mathf.Abs(command.Vertical) > 0.3f))
                     Warn($"Moored. Hold {ReleaseGlyph(controls)} to lift the anchor.");
                 return;
             }
 
-            releaseHold += Time.deltaTime;
-            if (releaseFired || releaseHold < releaseHoldTime) return;
-            releaseFired = true;
+            if (!release.Fire(releaseHoldTime)) return;
             if (vessel.IsMoored)
             {
                 if (!vessel.CanLiftAnchor(out string reason))

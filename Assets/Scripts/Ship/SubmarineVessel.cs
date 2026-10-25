@@ -71,7 +71,8 @@ namespace SubGame
         private SubmarineStats stats;
         private DockingPort dock;
         private bool redockArmed;
-        private bool docking;
+        // Replicated (pass 2, R2-5): a remote pilot's dash offered the tow beacon during the breach alarm and the tow's winch.
+        private readonly NetworkVariable<bool> docking = new NetworkVariable<bool>();
         private float dockingT;
         private Vector3 dockFromPos;
         private Quaternion dockFromRot;
@@ -88,7 +89,8 @@ namespace SubGame
         private Vector3 lastPosition;
         private Vector3 smoothedVelocity;
         private PilotSeat pilotSeat;
-        private bool breached;
+        // The breach alarm, replicated like `docking` (pass 2, R2-5).
+        private readonly NetworkVariable<bool> breached = new NetworkVariable<bool>();
         private bool peerArmed;
         private RuinMarker collar;          // server: the collar the boat is made fast to (or being drawn onto)
         private float anchorT;
@@ -100,7 +102,7 @@ namespace SubGame
         public event Action<float, Vector3> Impacted;
 
         public bool IsDocked => docked.Value;
-        public bool IsDocking => docking;
+        public bool IsDocking => docking.Value;
         /// <summary>The cradle is lowering the sub out of the moon pool (kinematic, no pilot control yet).</summary>
         public bool IsLaunching => launching.Value;
         /// <summary>Clamps released, waiting for the outer hatch to finish closing.</summary>
@@ -269,7 +271,7 @@ namespace SubGame
         /// during a breach, whose own tow is already coming (milestone 1, pass 3: the beacon fired in the alarm towed
         /// twice). Not at a collar either: the anchor comes up first, which seals the hatch and warns of divers outside
         /// (pass 1, R1-1: a dry tank at the quay fired the beacon and towed the boat home, hatch open, a diver left out).</summary>
-        public bool CanCallTow => !docked.Value && !docking && !launching.Value && !HasPower && !breached && !IsHeldByCollar;
+        public bool CanCallTow => !docked.Value && !docking.Value && !launching.Value && !HasPower && !breached.Value && !IsHeldByCollar;
 
         [Rpc(SendTo.Server)]
         private void TowRpc(RpcParams rpcParams = default)
@@ -335,8 +337,9 @@ namespace SubGame
             RuinMarker c = CollarInReach;
             string window = null;
             bool inWindow = c != null && c.InWindow(transform.position, transform.rotation, WindowVelocity, out window);
-            bool busy = launching.Value || docking || releasePending || IsAnchoring;
-            return MooringRules.CanDropAnchor(docked.Value, busy, IsHeldByCollar && !IsAnchoring, c != null, inWindow, window, out reason);
+            bool busy = launching.Value || docking.Value || releasePending || IsAnchoring;
+            // Not in the breach alarm either: its tow is coming and would cut the anchor (pass 2, R2-3).
+            return MooringRules.CanDropAnchor(docked.Value, breached.Value, busy, IsHeldByCollar && !IsAnchoring, c != null, inWindow, window, out reason);
         }
 
         public bool CanLiftAnchor(out string reason) => MooringRules.CanLiftAnchor(IsHeldByCollar, IsAnchoring, out reason);
@@ -346,7 +349,7 @@ namespace SubGame
         {
             get
             {
-                if (docked.Value || launching.Value || docking || releasePending || IsHeldByCollar) return false;
+                if (docked.Value || launching.Value || docking.Value || releasePending || IsHeldByCollar) return false;
                 RuinMarker c = CollarInReach;
                 return c != null && c.WindowFault(transform.position, transform.rotation, WindowVelocity) == MooringFault.None;
             }
@@ -452,7 +455,7 @@ namespace SubGame
         // ------------------------------------------------------------------ hull breach (PT-017)
 
         /// <summary>True from the moment the hull gives way until the tow has the sub back in the cradle.</summary>
-        public bool Breached => breached;
+        public bool Breached => breached.Value;
 
         public void DebugBreach()
         {
@@ -467,8 +470,8 @@ namespace SubGame
         /// left back for the fee, hull patched to 10 % for the workshop. (Before, 0 % did nothing: PT-017, CR-18.)</summary>
         private void ServerCheckBreach()
         {
-            if (breached || docked.Value || docking || launching.Value || hull.Value > EconomyService.BreachedHull) return;
-            breached = true;
+            if (breached.Value || docked.Value || docking.Value || launching.Value || hull.Value > EconomyService.BreachedHull) return;
+            breached.Value = true;
             BreachRpc();
             StartCoroutine(ServerBreachTow());
         }
@@ -487,9 +490,9 @@ namespace SubGame
             }
 
             // A cradle that caught the sub during the alarm is already bringing it home: no tow, and no second winch.
-            if (!docking) ServerTow();
+            if (!docking.Value) ServerTow();
             BreachTowedRpc(lost);
-            breached = false;
+            breached.Value = false;
         }
 
         [Rpc(SendTo.Everyone)]
@@ -518,7 +521,7 @@ namespace SubGame
             if (IsLocalAboard()) Toast.Show($"Tow line attached. Hauled back to Hadal Rest. Tow fee {money}.", 6f);
             AudioDirector.PlayOneShot(SfxId.ClampsEngage, transform.position, 1f, transform);
         }
-        public void RequestToggleLights() => ToggleLightsRpc();
+        public void RequestToggleLights() => ToggleLightsRpc(lightsOn.Value);
         public void RequestToggleSonar() => ToggleSonarRpc();
 
         [Rpc(SendTo.Server)]
@@ -527,10 +530,12 @@ namespace SubGame
             if (FromAboard(rpcParams) && CanUndock(out _)) ServerUndock(false);
         }
 
+        /// <summary>A press carries what its sender saw, so the pilot's L and the cabin's switch pressed together don't cancel
+        /// out (pass 2, R2-5; the doors do the same since pass 1).</summary>
         [Rpc(SendTo.Server)]
-        private void ToggleLightsRpc(RpcParams rpcParams = default)
+        private void ToggleLightsRpc(bool sawOn, RpcParams rpcParams = default)
         {
-            if (FromAboard(rpcParams)) lightsOn.Value = !lightsOn.Value;
+            if (FromAboard(rpcParams) && sawOn == lightsOn.Value) lightsOn.Value = !sawOn;
         }
 
         [Rpc(SendTo.Server)]
@@ -562,7 +567,7 @@ namespace SubGame
         {
             releasePending = false;
             docked.Value = false;
-            docking = false;
+            docking.Value = false;
             redockArmed = false;
             launchFrom = dock != null ? dock.DockedPosition : transform.position;
             launchRot = dock != null ? dock.DockedRotation : transform.rotation;
@@ -613,7 +618,7 @@ namespace SubGame
         {
             get
             {
-                if (docked.Value || docking || launching.Value) return false;
+                if (docked.Value || docking.Value || launching.Value) return false;
                 DockingPort port = DockingPort.FindNearest(transform.position, recoveryMaxDepth + recoveryRadius);
                 // Clients (a co-op pilot) judge the window from the observed motion: their body is not simulated.
                 return port != null && RecoveryArmed && CanRecover(port, IsServer ? motor.Body.linearVelocity : smoothedVelocity);
@@ -630,7 +635,7 @@ namespace SubGame
         private void ServerBeginDocking(DockingPort port)
         {
             dock = port;
-            docking = true;
+            docking.Value = true;
             dockingT = 0f;
             dockFromPos = transform.position;
             dockFromRot = transform.rotation;
@@ -662,7 +667,7 @@ namespace SubGame
                 return;
             }
 
-            if (docking)
+            if (docking.Value)
             {
                 // Recovery from below: line up under the cradle at the current depth first, then winch straight up.
                 dockingT += dt / Mathf.Max(0.1f, dockTime);
@@ -686,7 +691,7 @@ namespace SubGame
                 motor.HoldPose(pos, rot);
                 if (dockingT >= 1f)
                 {
-                    docking = false;
+                    docking.Value = false;
                     docked.Value = true;
                     redockArmed = false;
                     GameSession session = GameSession.Instance;
@@ -769,17 +774,32 @@ namespace SubGame
                     return;
                 }
                 case AnchorState.Sealing:
-                    motor.HoldPose(collar.MooredPosition, collar.MooredRotation);
-                    if (outerHatch == null || outerHatch.OpenFraction <= 0.001f)
-                    {
-                        anchor.Value = (byte)AnchorState.Lifting;
-                        anchorT = 0f;
-                        AnchorRpc(false);
-                    }
-
-                    return;
                 case AnchorState.Lifting:
                     motor.HoldPose(collar.MooredPosition, collar.MooredRotation);
+                    if (Seat == null || !Seat.IsOccupied)
+                    {
+                        // The anchor comes up only with someone at the helm (D-122). Left alone while the hatch seals or the
+                        // anchor comes up (the pilot stood up, or their game dropped), it stays down, and a diver outside
+                        // can open the hatch again (pass 2, R2-2: they were left with a sealed, empty boat, free of the quay).
+                        bool lifting = Anchor == AnchorState.Lifting;
+                        anchor.Value = (byte)AnchorState.Moored;
+                        if (lifting) AnchorRpc(true);
+                        Debug.Log("[Anchor] nobody at the helm: the anchor stays down");
+                        return;
+                    }
+
+                    if (Anchor == AnchorState.Sealing)
+                    {
+                        if (outerHatch == null || outerHatch.OpenFraction <= 0.001f)
+                        {
+                            anchor.Value = (byte)AnchorState.Lifting;
+                            anchorT = 0f;
+                            AnchorRpc(false);
+                        }
+
+                        return;
+                    }
+
                     anchorT += dt;
                     if (anchorT >= anchorLiftTime)
                     {
@@ -846,7 +866,7 @@ namespace SubGame
 
         private void OnCollisionEnter(Collision collision)
         {
-            if (!IsServer || docked.Value || docking || launching.Value || releasePending || IsHeldByCollar) return;
+            if (!IsServer || docked.Value || docking.Value || launching.Value || releasePending || IsHeldByCollar) return;
             if (Time.time - lastImpactTime < minImpactInterval) return;
             if (collision.contactCount == 0) return;
             ContactPoint contact = collision.GetContact(0);
@@ -897,7 +917,8 @@ namespace SubGame
         private void EngineDiedRpc()
         {
             AudioDirector.PlayOneShot(SfxId.EngineStop, transform.position, 1f, transform);
-            if (IsLocalAboard()) Toast.Show("Fuel exhausted. Engines dead, drifting.", 5f);
+            if (IsLocalAboard())
+                Toast.Show(IsHeldByCollar ? "Fuel exhausted. The collar holds her: lift the anchor, then fire the tow beacon." : "Fuel exhausted. Engines dead, drifting.", 5f);
         }
 
         public bool IsLocalAboard()

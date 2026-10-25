@@ -18,13 +18,16 @@ namespace SubGame.Core
         public readonly bool Moored;
         public readonly bool InnerShut;
         public readonly bool OuterShut;
+        /// <summary>Held by a ruin's collar but not moored: the anchor going down, or the hatch sealing before it comes up.</summary>
+        public readonly bool AtCollar;
 
-        public AirlockContext(bool docked, bool moored, bool innerShut, bool outerShut)
+        public AirlockContext(bool docked, bool moored, bool innerShut, bool outerShut, bool atCollar = false)
         {
             Docked = docked;
             Moored = moored;
             InnerShut = innerShut;
             OuterShut = outerShut;
+            AtCollar = atCollar;
         }
     }
 
@@ -95,7 +98,7 @@ namespace SubGame.Core
                 return reason == null;
             }
 
-            reason = !c.Moored ? "The outer hatch stays sealed while under way."
+            reason = !c.Moored ? (c.AtCollar ? "The anchor is running. The hatch stays sealed." : "The outer hatch stays sealed while under way.")
                 : !c.InnerShut ? "Shut the inner door first."
                 : Phase == AirlockPhase.Flooding ? "Flooding. Wait for the lamp."
                 : Phase != AirlockPhase.Flooded ? "Flood the airlock first."

@@ -160,7 +160,7 @@ namespace SubGame
             // At a collar the moored page comes first, dry tank or not: the anchor comes up before the tow beacon (R1-1),
             // and the page counts the divers outside.
             Mode next = vessel.IsHeldByCollar ? Mode.Moored
-                : !vessel.HasPower && !vessel.IsDocked && !vessel.IsLaunching ? Mode.Emergency
+                : !vessel.HasPower && !vessel.IsDocked && !vessel.IsLaunching && !vessel.IsDocking ? Mode.Emergency
                 : vessel.IsDocked || vessel.IsLaunching ? Mode.Launch
                 : instruments != null && instruments.SonarActive ? Mode.Scope
                 : Mode.Card;

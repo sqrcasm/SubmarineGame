@@ -95,10 +95,15 @@ namespace SubGame.Core
 
         /// <summary>Dropping the anchor: at sea, not already moored or busy (launching, docking, winching), and in a collar's
         /// window.</summary>
-        public static bool CanDropAnchor(bool docked, bool busy, bool moored, bool nearCollar, bool inWindow, string windowReason, out string reason)
+        public static bool CanDropAnchor(bool docked, bool busy, bool moored, bool nearCollar, bool inWindow, string windowReason, out string reason) =>
+            CanDropAnchor(docked, false, busy, moored, nearCollar, inWindow, windowReason, out reason);
+
+        /// <summary>As above, and not in the breach alarm: the station's tow is coming and would cut the anchor (pass 2, R2-3).</summary>
+        public static bool CanDropAnchor(bool docked, bool breached, bool busy, bool moored, bool nearCollar, bool inWindow, string windowReason, out string reason)
         {
             reason = docked ? "Docked."
                 : moored ? "Already moored."
+                : breached ? "Hull breached. The tow is coming."
                 : busy ? "Hold on: the boat is being moved."
                 : !nearCollar ? "No mooring collar here."
                 : !inWindow ? windowReason ?? "Come alongside the quay."
