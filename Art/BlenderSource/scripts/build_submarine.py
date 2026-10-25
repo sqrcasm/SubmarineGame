@@ -1893,14 +1893,23 @@ def build_mid(parent):
     col_box("Mid", (AIR_X, (FLOOR + AIR_TOP) / 2, (za + (-0.45)) / 2), (0.1, AIR_TOP - FLOOR, -0.45 - za))
     col_box("Mid", (AIR_X, (FLOOR + AIR_TOP) / 2, (1.05 + zb) / 2), (0.1, AIR_TOP - FLOOR, zb - 1.05))
     col_box("Mid", (AIR_X, (1.45 + AIR_TOP) / 2 + 0.02, 0.3), (0.1, AIR_TOP - 1.45, 1.5))
-    # airlock dressing: hazard floor, status lamps, flood valve, gauge
+    # airlock dressing: hazard floor, status lamps, flood valve, gauge. Milestone 2: the lamps' lenses and the valve's
+    # wheel are their own objects (Lamp_AirlockIn/Out, Valve_Flood), which SubAirlock lights and turns.
     mb.box((-1.45, FLOOR + 0.005, 0.3), (1.4, 0.01, 1.45), HAZ)
-    for (x, mat) in ((AIR_X - 0.06, REDBULB), (AIR_X + 0.06, REDBULB)):
+    for x in (AIR_X - 0.06, AIR_X + 0.06):
         mb.box((x, 1.62, 0.3), (0.05, 0.08, 0.16), IRON)
-        mb.box((x - 0.01 if x < AIR_X else x + 0.01, 1.62, 0.3), (0.03, 0.06, 0.12), mat)
+    for name, x in (("Lamp_AirlockIn", AIR_X - 0.07), ("Lamp_AirlockOut", AIR_X + 0.07)):
+        mesh_at(name, trs((x, 1.62, 0.3)), lambda m: m.box((0, 0, 0), (0.03, 0.06, 0.12), BULB), parent=parent, weighted=False)
     gauge(mb, (AIR_X - 0.05, 0.85, 1.6), (0, -90, 0), 0.11, DIAL_CELLS["Pressure"], 0.9)   # airlock still near sea pressure
-    mb.torus((AIR_X - 0.13, 0.25, 1.9), (1, 0, 0), 0.13, 0.016, RED, seg_major=16, seg_minor=5)
-    mb.cylinder((AIR_X - 0.04, 0.25, 1.9), (AIR_X - 0.13, 0.25, 1.9), 0.03, BRASS, segments=8)
+    mb.cylinder((AIR_X - 0.04, 0.25, 1.9), (AIR_X - 0.11, 0.25, 1.9), 0.03, BRASS, segments=8)
+
+    def valve_wheel(m):
+        m.torus((0, 0, 0), (1, 0, 0), 0.13, 0.016, RED, seg_major=20, seg_minor=6)
+        m.cylinder((0.015, 0, 0), (-0.03, 0, 0), 0.032, BRASS, segments=10)
+        for k in range(4):                                  # spokes, so the turning reads
+            a = math.pi / 4 + k * math.pi / 2
+            m.cylinder((0, 0, 0), (0, 0.12 * math.cos(a), 0.12 * math.sin(a)), 0.009, RED, segments=6)
+    mesh_at("Valve_Flood", trs((AIR_X - 0.13, 0.25, 1.9)), valve_wheel, parent=parent, weighted=False)
     # inner hatch lever (playtest: an open gull-wing hatch is outside the hull, so it could not be closed from inside)
     mb.box((AIR_X - 0.05, 0.12, 1.32), (0.06, 0.34, 0.16), BRASS, bevel=0.01)
     mb.box((AIR_X - 0.085, 0.3, 1.32), (0.01, 0.06, 0.12), HAZ)
@@ -2103,6 +2112,7 @@ def build_anchors(root):
         "Light_Crew_B": trs((0.05, 1.9, 5.9), (90, 0, 0)),
         "Light_Mid": trs((0.8, 1.88, 1.4), (90, 0, 0)),
         "Light_Airlock": trs((-1.2, AIR_TOP - 0.25, 0.3), (90, 0, 0)),
+        "Light_AirlockStatus": trs((AIR_X - 0.22, 1.45, 0.3), (90, 0, 0)),     # the status lamp's glow (milestone 2)
         "Light_Cargo_A": trs((0.0, 1.93, ZONES["Cargo"][0] + 1.4), (90, 0, 0)),
         "Light_Cargo_B": trs((0.0, 1.93, ZONES["Cargo"][1] - 1.4), (90, 0, 0)),
         "Light_Engine": trs((0.0, 1.8, -7.4), (90, 0, 0)),

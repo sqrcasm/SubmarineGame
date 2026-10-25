@@ -31,6 +31,8 @@ namespace SubGame
         private static readonly int SkyAboveId = Shader.PropertyToID("_UW_SkyAbove");
         private static readonly int AirBoxId = Shader.PropertyToID("_UW_AirBox");
         private static readonly int AirBoxCountId = Shader.PropertyToID("_UW_AirBoxCount");
+        private static readonly int WaterBoxId = Shader.PropertyToID("_UW_WaterBox");
+        private static readonly int WaterBoxOnId = Shader.PropertyToID("_UW_WaterBoxOn");
 
         [SerializeField] private Light sun;
         [SerializeField] private float sunBaseIntensity = 3f;
@@ -100,7 +102,14 @@ namespace SubGame
             bool insideSub = viewOverride == null ? local != null && local.CurrentInterior != null : InsideAnySub(p);
             bool inPocket = water.TryGetPocket(p, out AirPocketVolume pocket);
             float level = water.WaterLevelAt(p);
-            bool underwater = !insideSub && p.y < level;
+            // Aboard, the flooded airlock is the sea come in (milestone 2): with the lens under its water the camera is
+            // under water, its surface is the waterline, and the cabin's warm look gives way to the water's.
+            float lockSurface = 0f;
+            bool inLock = insideSub && InAirlockWater(local, p, out lockSurface);
+            if (inLock) level = lockSurface;
+            bool flooded = inLock && p.y < lockSurface;
+            bool underwater = flooded || (!insideSub && p.y < level);
+            if (flooded) insideSub = false;
             bool hall = inPocket && !underwater && pocket.IsInterior;
             float depth = Mathf.Max(0f, water.DepthAt(p));
 
@@ -226,6 +235,26 @@ namespace SubGame
             for (int i = n; i < airBoxes.Length; i++) airBoxes[i] = Matrix4x4.zero;
             Shader.SetGlobalMatrixArray(AirBoxId, airBoxes);
             Shader.SetGlobalFloat(AirBoxCountId, n);
+
+            // The flooded airlock (milestone 2): its water lies inside the cabin's air box, so the pass counts it again.
+            Matrix4x4 waterBox = Matrix4x4.zero;
+            bool hasWater = false;
+            for (int i = 0; i < subs.Count && !hasWater; i++)
+            {
+                SubAirlock airlock = subs[i] != null ? subs[i].Airlock : null;
+                if (airlock != null) hasWater = airlock.WaterBox(subs[i].BoundsCenter - subs[i].BoundsSize * 0.5f, out waterBox);
+            }
+
+            Shader.SetGlobalMatrix(WaterBoxId, waterBox);
+            Shader.SetGlobalFloat(WaterBoxOnId, hasWater ? 1f : 0f);
+        }
+
+        /// <summary>The camera aboard is in the airlock while it holds water (above the surface or under it).</summary>
+        private static bool InAirlockWater(DiverController local, Vector3 camera, out float surfaceY)
+        {
+            surfaceY = 0f;
+            SubAirlock airlock = local != null && local.CurrentInterior != null ? local.CurrentInterior.Airlock : null;
+            return airlock != null && airlock.InRoomWorld(camera, out surfaceY);
         }
 
         private static bool InsideAnySub(Vector3 world)

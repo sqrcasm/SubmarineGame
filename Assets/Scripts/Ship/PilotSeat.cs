@@ -34,6 +34,7 @@ namespace SubGame
         private bool releaseFired;
         private float nextClampNag;
         private bool lowFuelAcknowledged;
+        private bool leaveAcknowledged;
 
         /// <summary>0..1 progress of the held release-clamps control (drawn on the dash CRT).</summary>
         public float ReleaseProgress => releaseHoldTime > 0f ? Mathf.Clamp01(releaseHold / releaseHoldTime) : 0f;
@@ -210,6 +211,12 @@ namespace SubGame
                 return;
             }
 
+            if (!vessel.IsDocked && !vessel.IsLaunching && !vessel.IsDocking)
+            {
+                TickAnchor(controls, command);
+                return;
+            }
+
             if (!vessel.IsDocked || vessel.IsLaunching)
             {
                 releaseHold = 0f;
@@ -252,6 +259,57 @@ namespace SubGame
             {
                 vessel.CanUndock(out string reason);
                 Warn(reason ?? $"Clamped. Hold {ReleaseGlyph(controls)} to release (or pull the red lever).");
+            }
+        }
+
+        /// <summary>
+        /// At sea the same held control works the anchor (milestone 2): beside a ruin's quay, inside its collar's window, it
+        /// drops the anchor and the collar draws the boat in; moored, it lifts it. Leaving divers outside takes a second hold,
+        /// the way a launch short of fuel does (GameplayLoop §4: leave with whoever is back). Anywhere else it says why not.
+        /// </summary>
+        private void TickAnchor(DiverInput controls, PilotInput command)
+        {
+            if (vessel.IsAnchoring || !controls.ReleaseClampsHeld)
+            {
+                releaseHold = 0f;
+                releaseFired = false;
+                if (vessel.IsMoored && Time.time >= nextClampNag && (Mathf.Abs(command.Throttle) > 0.3f || Mathf.Abs(command.Yaw) > 0.3f
+                                                                     || Mathf.Abs(command.Vertical) > 0.3f))
+                    Warn($"Moored. Hold {ReleaseGlyph(controls)} to lift the anchor.");
+                return;
+            }
+
+            releaseHold += Time.deltaTime;
+            if (releaseFired || releaseHold < releaseHoldTime) return;
+            releaseFired = true;
+            if (vessel.IsMoored)
+            {
+                if (!vessel.CanLiftAnchor(out string reason))
+                {
+                    Warn(reason);
+                    return;
+                }
+
+                int outside = vessel.DiversOutside;
+                if (outside > 0 && !leaveAcknowledged)
+                {
+                    leaveAcknowledged = true;
+                    Warn((outside == 1 ? "A diver is outside." : outside + " divers are outside.") + $" Hold {ReleaseGlyph(controls)} again to leave.");
+                    return;
+                }
+
+                leaveAcknowledged = false;
+                vessel.RequestLiftAnchor();
+                AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
+            }
+            else if (vessel.CanDropAnchor(out string reason))
+            {
+                vessel.RequestDropAnchor();
+                AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
+            }
+            else
+            {
+                Warn(reason);
             }
         }
 

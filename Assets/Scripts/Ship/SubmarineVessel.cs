@@ -7,12 +7,24 @@ namespace SubGame
 {
     /// <summary>
     /// The submarine as a networked vehicle. The server owns the physics (<see cref="SubmarineMotor"/>), fuel and hull
-    /// (stored in the session's <see cref="ExpeditionState"/>), docking, lights and collision damage; every peer gets the
-    /// replicated condition plus locally-derived speed for instruments, audio and the HUD.
+    /// (stored in the session's <see cref="ExpeditionState"/>), docking, mooring at a ruin's collar, lights and collision
+    /// damage; every peer gets the replicated condition plus locally-derived speed for instruments, audio and the HUD.
     /// </summary>
     [RequireComponent(typeof(SubmarineMotor))]
     public class SubmarineVessel : NetworkBehaviour, ISubmarineProbe
     {
+        /// <summary>The anchor (milestone 2). Dropping: the collar's winch is drawing the boat onto the quay. Moored: made
+        /// fast and held still, the outer hatch may open. Sealing: the anchor is wanted up and the outer hatch is closing
+        /// first. Lifting: the anchor is coming up.</summary>
+        public enum AnchorState : byte
+        {
+            Free,
+            Dropping,
+            Moored,
+            Sealing,
+            Lifting,
+        }
+
         public static SubmarineVessel Main { get; private set; }
 
         [SerializeField] private SubDoor outerHatch;
@@ -33,6 +45,14 @@ namespace SubGame
         [SerializeField] private float recoverySpeed = 1.6f;
         [SerializeField] private float recoveryAngle = 40f;
         [SerializeField] private float recoveryArmDistance = 18f;
+        [Header("Mooring (milestone 2)")]
+        [Tooltip("The collar's winch draws the boat onto the quay at about this speed (m/s), in no less than the minimum time.")]
+        [SerializeField] private float mooringSpeed = 1.2f;
+        [SerializeField] private float mooringMinTime = 3.5f;
+        [Tooltip("Seconds the anchor takes to come up before the boat is free.")]
+        [SerializeField] private float anchorLiftTime = 2.4f;
+        [Tooltip("A collar this close (metres from its moored pose) can take the boat; the dash shows its row from here.")]
+        [SerializeField] private float collarRange = 60f;
 
         private readonly NetworkVariable<float> fuel = new NetworkVariable<float>();
         private readonly NetworkVariable<float> hull = new NetworkVariable<float>(100f);
@@ -44,6 +64,7 @@ namespace SubGame
         private readonly NetworkVariable<sbyte> verticalVisual = new NetworkVariable<sbyte>();
         private readonly NetworkVariable<sbyte> yawVisual = new NetworkVariable<sbyte>();
         private readonly NetworkVariable<sbyte> pitchVisual = new NetworkVariable<sbyte>();
+        private readonly NetworkVariable<byte> anchor = new NetworkVariable<byte>();
 
         private SubmarineMotor motor;
         private SubmarineStatsDefinition definition;
@@ -69,6 +90,11 @@ namespace SubGame
         private PilotSeat pilotSeat;
         private bool breached;
         private bool peerArmed;
+        private RuinMarker collar;          // server: the collar the boat is made fast to (or being drawn onto)
+        private float anchorT;
+        private float winchTime;
+        private Vector3 winchFromPos;
+        private Quaternion winchFromRot;
 
         /// <summary>Raised on every peer when the hull takes a hit (intensity 0..1, world point).</summary>
         public event Action<float, Vector3> Impacted;
@@ -257,12 +283,133 @@ namespace SubGame
             if (port == null) return;
             GameSession session = GameSession.Instance;
             int fee = session != null ? session.ServerChargeTow() : 0;
+            ServerClearMooring();   // a tow line on a moored boat cuts its anchor free
             motor.SetKinematic(true);
             transform.SetPositionAndRotation(port.DockedPosition + Vector3.down * 10f, port.DockedRotation);
             motor.Body.position = transform.position;
             motor.Body.rotation = transform.rotation;
             ServerBeginDocking(port);
             TowedRpc(fee);
+        }
+
+        // ------------------------------------------------------------------ the anchor (milestone 2)
+
+        public AnchorState Anchor => (AnchorState)anchor.Value;
+        /// <summary>Made fast at a collar and held still: the outer hatch may open (the airlock's rules).</summary>
+        public bool IsMoored => Anchor == AnchorState.Moored;
+        /// <summary>The anchor is running: going down (the winch drawing the boat in), or coming up.</summary>
+        public bool IsAnchoring => Anchor == AnchorState.Dropping || Anchor == AnchorState.Sealing || Anchor == AnchorState.Lifting;
+        /// <summary>Held by a collar (moored or anchoring): the server keeps the boat on its pose and ignores the helm.</summary>
+        public bool IsHeldByCollar => Anchor != AnchorState.Free;
+
+        /// <summary>The collar the boat is moored to or being drawn onto (every peer).</summary>
+        public RuinMarker Collar => !IsHeldByCollar ? null : IsServer && collar != null ? collar : RuinMarker.FindCollar(transform.position, collarRange);
+
+        /// <summary>The nearest collar close enough to take the boat (every peer: the dash's row and the guide lamp).</summary>
+        public RuinMarker CollarInReach => RuinMarker.FindCollar(transform.position, collarRange);
+
+        /// <summary>Dropping the anchor: at sea, inside a collar's window (see <see cref="MooringRules"/>). Every peer can ask;
+        /// the server asks again when the request lands.</summary>
+        public bool CanDropAnchor(out string reason)
+        {
+            RuinMarker c = CollarInReach;
+            string window = null;
+            Vector3 velocity = IsServer && !motor.Body.isKinematic ? motor.Body.linearVelocity : smoothedVelocity;
+            bool inWindow = c != null && c.InWindow(transform.position, transform.rotation, velocity, out window);
+            bool busy = launching.Value || docking || releasePending || IsAnchoring;
+            return MooringRules.CanDropAnchor(docked.Value, busy, IsHeldByCollar && !IsAnchoring, c != null, inWindow, window, out reason);
+        }
+
+        public bool CanLiftAnchor(out string reason) => MooringRules.CanLiftAnchor(IsHeldByCollar, IsAnchoring, out reason);
+
+        /// <summary>True while the boat could drop anchor now (no garbage: the dash lamps ask every frame).</summary>
+        public bool InCollarWindow
+        {
+            get
+            {
+                if (docked.Value || launching.Value || docking || releasePending || IsHeldByCollar) return false;
+                RuinMarker c = CollarInReach;
+                Vector3 velocity = IsServer && !motor.Body.isKinematic ? motor.Body.linearVelocity : smoothedVelocity;
+                return c != null && c.WindowFault(transform.position, transform.rotation, velocity) == MooringFault.None;
+            }
+        }
+
+        /// <summary>Divers not aboard: lifting the anchor would leave them (the helm asks for a second hold).</summary>
+        public int DiversOutside
+        {
+            get
+            {
+                int n = 0;
+                foreach (DiverController d in DiverController.All)
+                {
+                    if (d != null && !d.IsDead && !d.transform.IsChildOf(transform)) n++;
+                }
+
+                return n;
+            }
+        }
+
+        public void RequestDropAnchor() => DropAnchorRpc();
+        public void RequestLiftAnchor() => LiftAnchorRpc();
+
+        [Rpc(SendTo.Server)]
+        private void DropAnchorRpc()
+        {
+            if (!CanDropAnchor(out string reason))
+            {
+                Debug.Log("[Anchor] refused: " + reason);
+                return;
+            }
+
+            ServerBeginMooring(CollarInReach);
+        }
+
+        [Rpc(SendTo.Server)]
+        private void LiftAnchorRpc()
+        {
+            if (!CanLiftAnchor(out _)) return;
+            // The outer hatch is shut and sealed before the boat leaves the quay (as at the cradle, PT-004); the doorway
+            // interlock holds it open while someone stands in it.
+            anchor.Value = (byte)AnchorState.Sealing;
+            if (outerHatch != null) outerHatch.ServerSetOpen(false);
+            Debug.Log("[Anchor] lifting: sealing the outer hatch");
+        }
+
+        /// <summary>The anchor goes down and the collar's winch draws the boat onto the moored pose, kinematically (no
+        /// knocks against the quay on the way in).</summary>
+        private void ServerBeginMooring(RuinMarker c)
+        {
+            if (c == null) return;
+            collar = c;
+            anchorT = 0f;
+            winchFromPos = transform.position;
+            winchFromRot = transform.rotation;
+            winchTime = Mathf.Clamp(Vector3.Distance(winchFromPos, c.MooredPosition) / Mathf.Max(0.1f, mooringSpeed) + 1.5f, mooringMinTime, 12f);
+            motor.SetKinematic(true);
+            anchor.Value = (byte)AnchorState.Dropping;
+            AnchorRpc(true);
+            Debug.Log($"[Anchor] dropped at {c.name}: winching {Vector3.Distance(winchFromPos, c.MooredPosition):0.0} m in {winchTime:0.0} s");
+        }
+
+        /// <summary>The tow or the cradle took the boat: whatever the anchor was doing is over.</summary>
+        private void ServerClearMooring()
+        {
+            collar = null;
+            if (anchor.Value != (byte)AnchorState.Free) anchor.Value = (byte)AnchorState.Free;
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void AnchorRpc(bool down)
+        {
+            AudioDirector.PlayOneShot(SfxId.AnchorChain, transform.position + transform.forward * 9f + Vector3.down * 2f, 1f, transform);
+            if (IsLocalAboard()) CameraRig.Shake(down ? 0.3f : 0.25f);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void MooredRpc()
+        {
+            AudioDirector.PlayOneShot(SfxId.CollarLatch, transform.position + Vector3.left * 3f, 1f, transform);
+            if (IsLocalAboard()) CameraRig.Shake(0.35f);
         }
 
         // ------------------------------------------------------------------ hull breach (PT-017)
@@ -518,17 +665,16 @@ namespace SubGame
                 return;
             }
 
+            if (IsHeldByCollar)
+            {
+                ServerHoldAtCollar(dt);
+                return;
+            }
+
             if (Time.time - lastPilotInputTime > pilotInputTimeout) pilotInput = default;
             bool power = HasPower;
             motor.Simulate(pilotInput, stats, definition, power, dt);
-
-            // Fuel: the session state is the authority (the pump fills it); this is just the burn.
-            GameSession s = GameSession.Instance;
-            float current = s != null && s.State != null ? s.State.subFuel : fuel.Value;
-            float burn = FuelModel.BurnRate(definition, stats, motor.Throttle, motor.Vertical);
-            float next = FuelModel.Consume(current, burn, dt);
-            if (s != null && s.State != null) s.State.subFuel = next;
-            if (current > 0f && next <= 0f) EngineDiedRpc();
+            ServerBurn(motor.Throttle, motor.Vertical, dt);
 
             // Recovery: once the sub has been well away from the station, hovering slowly under a cradle captures it.
             if (!redockArmed)
@@ -540,6 +686,75 @@ namespace SubGame
             {
                 DockingPort port = DockingPort.FindNearest(transform.position, recoveryMaxDepth + recoveryRadius);
                 if (port != null && CanRecover(port)) ServerBeginDocking(port);
+            }
+        }
+
+        /// <summary>Fuel: the session state is the authority (the pump fills it); this is just the burn.</summary>
+        private void ServerBurn(float throttle, float vertical, float dt)
+        {
+            GameSession s = GameSession.Instance;
+            float current = s != null && s.State != null ? s.State.subFuel : fuel.Value;
+            float burn = FuelModel.BurnRate(definition, stats, throttle, vertical);
+            float next = FuelModel.Consume(current, burn, dt);
+            if (s != null && s.State != null) s.State.subFuel = next;
+            if (current > 0f && next <= 0f) EngineDiedRpc();
+        }
+
+        /// <summary>Held by a collar (milestone 2): drawn onto the moored pose, held there still whatever the helm says,
+        /// and let go once the anchor is up. The engine idles all the while (the lamps and pumps run off it), as the balance
+        /// simulation's time on site assumes.</summary>
+        private void ServerHoldAtCollar(float dt)
+        {
+            if (collar == null)
+            {
+                // The collar went away under it (a rebuilt scene): let the boat go rather than hold it nowhere.
+                anchor.Value = (byte)AnchorState.Free;
+                motor.SetKinematic(false);
+                return;
+            }
+
+            ServerBurn(0f, 0f, dt);
+            switch (Anchor)
+            {
+                case AnchorState.Dropping:
+                {
+                    anchorT += dt / Mathf.Max(0.1f, winchTime);
+                    float t = Mathf.Clamp01(anchorT);
+                    float e = t * t * t * (t * (t * 6f - 15f) + 10f);
+                    motor.HoldPose(Vector3.Lerp(winchFromPos, collar.MooredPosition, e), Quaternion.Slerp(winchFromRot, collar.MooredRotation, e));
+                    if (anchorT >= 1f)
+                    {
+                        anchor.Value = (byte)AnchorState.Moored;
+                        MooredRpc();
+                        Debug.Log("[Anchor] moored at " + collar.name);
+                    }
+
+                    return;
+                }
+                case AnchorState.Sealing:
+                    motor.HoldPose(collar.MooredPosition, collar.MooredRotation);
+                    if (outerHatch == null || outerHatch.OpenFraction <= 0.001f)
+                    {
+                        anchor.Value = (byte)AnchorState.Lifting;
+                        anchorT = 0f;
+                        AnchorRpc(false);
+                    }
+
+                    return;
+                case AnchorState.Lifting:
+                    motor.HoldPose(collar.MooredPosition, collar.MooredRotation);
+                    anchorT += dt;
+                    if (anchorT >= anchorLiftTime)
+                    {
+                        Debug.Log("[Anchor] up: the boat is free of " + collar.name);
+                        ServerClearMooring();
+                        motor.SetKinematic(false);
+                    }
+
+                    return;
+                default:
+                    motor.HoldPose(collar.MooredPosition, collar.MooredRotation);
+                    return;
             }
         }
 
@@ -576,12 +791,14 @@ namespace SubGame
                 if (!Mathf.Approximately(s.State.subHull, hull.Value)) hull.Value = s.State.subHull;
             }
 
-            // While clamped the throttle lever and gauges still follow the pilot, so input visibly registers (PT-002).
+            // While clamped (or moored) the throttle lever and gauges still follow the pilot, so input visibly registers
+            // (PT-002).
             bool fresh = Time.time - lastPilotInputTime <= pilotInputTimeout;
-            SetVisual(throttleVisual, docked.Value ? (fresh ? pilotInput.Throttle : 0f) : motor.Throttle);
-            SetVisual(verticalVisual, docked.Value ? (fresh ? pilotInput.Vertical : 0f) : motor.Vertical);
-            SetVisual(yawVisual, docked.Value ? 0f : pilotInput.Yaw);
-            SetVisual(pitchVisual, docked.Value ? 0f : pilotInput.Pitch);
+            bool held = docked.Value || IsHeldByCollar;
+            SetVisual(throttleVisual, held ? (fresh ? pilotInput.Throttle : 0f) : motor.Throttle);
+            SetVisual(verticalVisual, held ? (fresh ? pilotInput.Vertical : 0f) : motor.Vertical);
+            SetVisual(yawVisual, held ? 0f : pilotInput.Yaw);
+            SetVisual(pitchVisual, held ? 0f : pilotInput.Pitch);
         }
 
         private static void SetVisual(NetworkVariable<sbyte> variable, float value)
@@ -592,7 +809,7 @@ namespace SubGame
 
         private void OnCollisionEnter(Collision collision)
         {
-            if (!IsServer || docked.Value || docking || launching.Value || releasePending) return;
+            if (!IsServer || docked.Value || docking || launching.Value || releasePending || IsHeldByCollar) return;
             if (Time.time - lastImpactTime < minImpactInterval) return;
             if (collision.contactCount == 0) return;
             ContactPoint contact = collision.GetContact(0);

@@ -54,8 +54,11 @@ namespace SubGame
         private readonly Dictionary<Object, CharacterController> proxies = new Dictionary<Object, CharacterController>();
 
         private NetworkObject networkObject;
+        private SubAirlock airlock;
 
         public Transform ProxyRoot => proxyRoot;
+        /// <summary>The boat's airlock (milestone 2): a diver in its water walks in lead boots, here in proxy space.</summary>
+        public SubAirlock Airlock => airlock;
         public Vector3 InteriorSpawnLocal => interiorSpawnLocal;
         public List<EntryZone> EntryZones => entryZones;
         public NetworkObject NetworkObject => networkObject != null ? networkObject : (networkObject = GetComponentInParent<NetworkObject>());
@@ -64,6 +67,7 @@ namespace SubGame
 
         private void Awake()
         {
+            airlock = GetComponentInChildren<SubAirlock>(true);
             BuildProxy();
         }
 

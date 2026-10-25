@@ -25,6 +25,7 @@ namespace SubGame
             Scope,
             Card,
             Emergency,
+            Moored,
         }
 
         private const int Width = 28;
@@ -158,6 +159,7 @@ namespace SubGame
 
             Mode next = !vessel.HasPower && !vessel.IsDocked && !vessel.IsLaunching ? Mode.Emergency
                 : vessel.IsDocked || vessel.IsLaunching ? Mode.Launch
+                : vessel.IsHeldByCollar ? Mode.Moored
                 : instruments != null && instruments.SonarActive ? Mode.Scope
                 : Mode.Card;
             bool changed = next != mode;
@@ -191,6 +193,7 @@ namespace SubGame
                 case Mode.Scope: ScopePage(); break;
                 case Mode.Card: CardPage(); break;
                 case Mode.Emergency: EmergencyPage(); break;
+                case Mode.Moored: MooredPage(); break;
             }
 
             if (warning != null && Time.time < warningUntil)
@@ -255,8 +258,81 @@ namespace SubGame
             page.Add(CourseRow(nav.Homeward ? " HOME " : " CRS "));
             for (int i = 0; i < 5; i++) page.Blank();
             if (vessel.InRecoveryWindow) page.Add(" CRADLE: HOLD STILL", CrtStyle.Warn);
-            else page.Add(CradleRow() ?? DepthRow() ?? string.Empty);
+            else if (InCollarWindow()) page.Add(CollarRow(), CrtStyle.Warn);
+            else page.Add(CradleRow() ?? CollarRow() ?? DepthRow() ?? string.Empty);
             page.Add(EchoRow(), nav.Proximity > 0f ? CrtStyle.Warn : CrtStyle.Normal);
+        }
+
+        // ------------------------------------------------------------------ the collar (milestone 2)
+
+        private bool InCollarWindow() => vessel.InCollarWindow;
+
+        /// <summary>Near a ruin's mooring collar: in its window, the anchor control; otherwise bearing and range to the
+        /// moored spot and what to fix, e.g. " COLLAR 245 018M RISE 02M", " COLLAR: TURN TO 005", " COLLAR: TOO FAST".</summary>
+        private string CollarRow()
+        {
+            if (vessel.IsHeldByCollar) return null;
+            RuinMarker c = vessel.CollarInReach;
+            if (c == null) return null;
+            if (vessel.InCollarWindow)
+            {
+                float hold = seat != null ? seat.ReleaseProgress : 0f;
+                return hold > 0.01f ? " ANCHOR " + CrtPage.Bar(hold, 14) : " COLLAR: HOLD " + DeviceGlyphs.For(Action(ref release, "Submarine/ReleaseClamps")) + " ANCHOR";
+            }
+
+            MooringWindow w = c.Window;
+            Vector3 o = c.CollarOffset(vessel.transform.position);
+            Vector3 d = c.MooredPosition - vessel.transform.position;
+            float horizontal = new Vector2(d.x, d.z).magnitude;
+            bool placed = Mathf.Abs(o.z) <= w.along && o.x >= w.lateral.x && o.x <= w.lateral.y;
+            if (!placed || Mathf.Abs(o.y) > w.height)
+            {
+                string vertical = o.y > w.height ? "DIVE " + L2(o.y - w.height) + "M" : o.y < -w.height ? "RISE " + L2(-o.y - w.height) + "M" : "DEPTH OK";
+                return " COLLAR " + D3(Bearing(new Vector3(d.x, 0f, d.z))) + " " + L(horizontal) + "M " + vertical;
+            }
+
+            if (Mathf.Abs(c.HeadingError(vessel.transform.rotation)) > w.angle) return " COLLAR: TURN TO " + D3(Bearing(c.MooredRotation * Vector3.forward));
+            return " COLLAR: TOO FAST. HOLD STILL";
+        }
+
+        private void MooredPage()
+        {
+            RuinMarker c = vessel.Collar;
+            SubmarineVessel.AnchorState a = vessel.Anchor;
+            string state = a == SubmarineVessel.AnchorState.Dropping ? " ANCHORING"
+                : a == SubmarineVessel.AnchorState.Sealing ? " SEALING"
+                : a == SubmarineVessel.AnchorState.Lifting ? " WEIGHING ANCHOR"
+                : " MOORED";
+            string where = c != null && c.Map != null ? c.Map.DisplayName.ToUpperInvariant().Replace("THE ", string.Empty) : "COLLAR";
+            page.Add(Pad(state, Fit(where, 12) + " "), CrtStyle.Inverse);
+            page.Add(FuelHullRow());
+            SubAirlock airlock = vessel.Interior != null ? vessel.Interior.Airlock : null;
+            if (airlock != null)
+            {
+                AirlockPhase p = airlock.Phase;
+                string level = Mathf.RoundToInt(airlock.Level * 100f).ToString("000") + " % ";
+                string phase = p == AirlockPhase.Flooding ? "FLOODING" : p == AirlockPhase.Draining ? "DRAINING" : p == AirlockPhase.Flooded ? "FLOODED" : "DRY";
+                page.Add(Pad(" AIRLOCK " + phase, p == AirlockPhase.Flooding || p == AirlockPhase.Draining ? level : string.Empty), p == AirlockPhase.Dry ? CrtStyle.Normal : CrtStyle.Warn);
+                bool inner = airlock.InnerDoor != null && airlock.InnerDoor.TargetOpen, outer = airlock.OuterHatch != null && airlock.OuterHatch.TargetOpen;
+                page.Add(Pad(" INNER DOOR " + (inner ? "OPEN" : "SHUT"), "HATCH " + (outer ? "OPEN " : "SHUT ")));
+            }
+
+            int outside = vessel.DiversOutside;
+            page.Add(" DIVERS OUT " + outside, outside > 0 ? CrtStyle.Warn : CrtStyle.Normal);
+            page.Blank();
+            switch (a)
+            {
+                case SubmarineVessel.AnchorState.Dropping: page.Add(" ANCHOR DOWN. MAKING FAST_"); break;
+                case SubmarineVessel.AnchorState.Sealing: page.Add(" SEALING THE HATCH_"); break;
+                case SubmarineVessel.AnchorState.Lifting: page.Add(" ANCHOR COMING UP_"); break;
+                default:
+                    float hold = seat != null ? seat.ReleaseProgress : 0f;
+                    string glyph = DeviceGlyphs.For(Action(ref release, "Submarine/ReleaseClamps"));
+                    page.Add(hold > 0.01f ? " LIFT " + CrtPage.Bar(hold, 14) : " HOLD " + glyph + "  LIFT ANCHOR_");
+                    break;
+            }
+
+            ControlRows(8);
         }
 
         // ------------------------------------------------------------------ the way there and home (PT-015)
@@ -310,7 +386,7 @@ namespace SubGame
             page.Add(FuelHullRow());
             string head = " HDG " + D3(Heading()) + (nav.Homeward ? " HOME " : " CRS ");
             page.Add(nav.HasCourse ? Pad(head + D3(nav.CourseBearing) + " " + Steer(), Range(nav.CourseRange)) : head + "---");
-            page.Add(DepthRow() ?? string.Empty);
+            page.Add(CollarRow() ?? DepthRow() ?? string.Empty, InCollarWindow() ? CrtStyle.Warn : CrtStyle.Normal);
             page.Add(Pad(" " + DeviceGlyphs.For(Action(ref sonar, "Submarine/Sonar")) + "  SONAR ON", BottomText().TrimStart() + " "));
             ControlRows(5);
         }
@@ -471,8 +547,11 @@ namespace SubGame
         {
             float t = Time.time;
             bool docked = vessel.IsDocked, launching = vessel.IsLaunching, docking = vessel.IsDocking;
-            float clamped = docked && !launching && !vessel.IsReleasePending ? 1f : docked || launching || docking ? Blink(t, 1f) : 0f;
-            float clear = !docked && !launching && !docking ? (vessel.InRecoveryWindow ? Blink(t, 1f) : 1f) : 0f;
+            // Moored at a collar the boat is made fast as in the cradle: CLAMPED steady, blinking while the anchor runs.
+            bool held = vessel.IsHeldByCollar;
+            float clamped = (docked && !launching && !vessel.IsReleasePending) || vessel.IsMoored ? 1f
+                : docked || launching || docking || held ? Blink(t, 1f) : 0f;
+            float clear = !docked && !launching && !docking && !held ? (vessel.InRecoveryWindow || InCollarWindow() ? Blink(t, 1f) : 1f) : 0f;
             float hull = vessel.Hull01 < 0.25f ? Blink(t, 3f) : vessel.Hull01 < 0.5f ? 1f : 0f;
             float fuel = !vessel.HasPower ? Blink(t, 1f) : vessel.Fuel01 < 0.2f || (docked && vessel.LowFuelForTrip) ? 1f : 0f;
             if (t < lampTestUntil) clamped = clear = hull = fuel = 1f;

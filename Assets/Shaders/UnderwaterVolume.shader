@@ -5,6 +5,7 @@
 // The water path of each pixel's ray runs from the near plane to the scene depth, clipped to the sea (y < sea level)
 // and minus the air boxes (the hangar's pocket above its pool, the sub's cabin), so the hangar, the cabin and the
 // dome view all come out right and a camera on the surface splits along a per-pixel waterline with a dark meniscus.
+// The flooded airlock (milestone 2) is water inside the cabin's air box: its box is added back.
 // Parameters are globals set by UnderwaterEnvironment every frame.
 Shader "SubGame/UnderwaterVolume"
 {
@@ -25,6 +26,8 @@ Shader "SubGame/UnderwaterVolume"
         float4 _UW_SkyAbove;    // rgb sky seen in the sea surface from above
         float4x4 _UW_AirBox[4]; // world -> unit box [-0.5, 0.5]^3
         float _UW_AirBoxCount;
+        float4x4 _UW_WaterBox;  // the flooded airlock's water (inside the cabin's air box), world -> unit box
+        float _UW_WaterBoxOn;
 
         static const float Far = 1e6;
 
@@ -69,11 +72,20 @@ Shader "SubGame/UnderwaterVolume"
             return r;
         }
 
-        // Length of the ray inside water: below the sea level and outside every air box.
+        // The flooded airlock (milestone 2): the ray's length inside its water, which the cabin's air box took away.
+        float LockWater(Ray r)
+        {
+            if (_UW_WaterBoxOn < 0.5) return 0.0;
+            float2 b = BoxInterval(_UW_WaterBox, r.o, r.d);
+            return max(0.0, min(b.y, r.t1) - max(b.x, r.t0));
+        }
+
+        // Length of the ray inside water: below the sea level and outside every air box, plus the flooded airlock.
         float WaterPath(Ray r, out float tSurface)
         {
             float sea = _UW_Params.x;
             float w0 = r.t0, w1 = r.t1;
+            float lockWater = LockWater(r);
             tSurface = Far;
             if (abs(r.d.y) > 1e-6)
             {
@@ -84,11 +96,11 @@ Shader "SubGame/UnderwaterVolume"
             }
             else if (r.o.y >= sea)
             {
-                return 0.0;
+                return lockWater;
             }
 
             float len = max(0.0, w1 - w0);
-            if (len <= 0.0) return 0.0;
+            if (len <= 0.0) return lockWater;
 
             // Air boxes: clip each to [w0, w1], then subtract the union (insertion-sort the intervals, merge).
             float2 iv[4];
@@ -130,7 +142,7 @@ Shader "SubGame/UnderwaterVolume"
                 }
             }
 
-            return max(0.0, len - air);
+            return max(0.0, len - air) + lockWater;
         }
 
         float3 Transmittance(float path)

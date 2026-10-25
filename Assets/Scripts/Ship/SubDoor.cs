@@ -7,7 +7,9 @@ namespace SubGame
     /// A hinged or sliding door/hatch on the submarine. Open state is server-authoritative; every peer animates the
     /// leaf locally (eased) and plays the mechanism sounds. The leaf's collider is mirrored into the interior proxy.
     /// Interlock (LV-012): the server won't close a door on a diver standing in its doorway; a close asked for while
-    /// someone is there waits until they step clear, and a closing leaf swings back open if someone steps in.
+    /// someone is there waits until they step clear, and a closing leaf swings back open if someone steps in. The airlock's
+    /// two doors also ask <see cref="SubAirlock"/> before they open (milestone 2): at sea the outer hatch opens only moored
+    /// with the airlock flooded, the inner door only with it drained, and never both at once.
     /// </summary>
     public class SubDoor : NetworkBehaviour, IInteractable
     {
@@ -36,6 +38,7 @@ namespace SubGame
         private Quaternion closedRotation;
         private float t;
         private SubmarineVessel vessel;
+        private SubAirlock airlock;
         private Bounds doorway;          // the closed leaf, in the parent's space, grown to the doorway
         private bool hasDoorway;
         private bool closeWanted;
@@ -51,6 +54,7 @@ namespace SubGame
             closedPosition = transform.localPosition;
             closedRotation = transform.localRotation;
             vessel = GetComponentInParent<SubmarineVessel>();
+            airlock = vessel != null ? vessel.GetComponentInChildren<SubAirlock>(true) : null;
             MeshFilter mf = GetComponentInChildren<MeshFilter>();
             if (mf != null && mf.sharedMesh != null && transform.parent != null)
             {
@@ -102,6 +106,15 @@ namespace SubGame
             AudioDirector.PlayOneShot(current ? openSound : closeSound, transform.position, 1f, transform);
         }
 
+        /// <summary>May this door open now? The airlock's doors ask the airlock (milestone 2); any other door with
+        /// <see cref="requiresDocked"/> opens only in the cradle, as before.</summary>
+        public bool MayOpen(out string reason)
+        {
+            if (airlock != null && (airlock.InnerDoor == this || airlock.OuterHatch == this)) return airlock.CanOpen(this, out reason);
+            reason = requiresDocked && vessel != null && !vessel.IsDocked ? "The outer hatch stays sealed while under way." : null;
+            return reason == null;
+        }
+
         public void ServerSetOpen(bool value)
         {
             if (!IsServer) return;
@@ -111,6 +124,7 @@ namespace SubGame
                 return;
             }
 
+            if (value && !open.Value && !MayOpen(out _)) return;
             closeWanted = false;
             open.Value = value;
         }
@@ -118,14 +132,16 @@ namespace SubGame
         public string GetPrompt(DiverController diver)
         {
             if (!IsSpawned) return null;
-            return open.Value ? closePrompt : openPrompt;
+            if (open.Value) return closePrompt;
+            // A door the interlock holds says why on its tag, the way the clamp lever does, so the cycle teaches itself.
+            return MayOpen(out string reason) ? openPrompt : reason;
         }
 
         public void Interact(DiverController diver)
         {
-            if (!open.Value && requiresDocked && vessel != null && !vessel.IsDocked)
+            if (!open.Value && !MayOpen(out string reason))
             {
-                Toast.Show("The outer hatch stays sealed while under way.");
+                Toast.Show(reason);
                 AudioDirector.PlayUI(SfxId.UiDeny);
                 return;
             }
@@ -135,9 +151,15 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Server)]
-        private void ToggleRpc()
+        private void ToggleRpc(RpcParams rpcParams = default)
         {
-            if (!open.Value && requiresDocked && vessel != null && !vessel.IsDocked) return;
+            if (!open.Value && !MayOpen(out string reason))
+            {
+                // The client's view was stale (a crewmate's valve or door got there first): say why on its screen.
+                RefusedRpc(reason ?? string.Empty, RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
+                return;
+            }
+
             if (open.Value && Obstructed)
             {
                 ObstructedRpc();
@@ -146,6 +168,13 @@ namespace SubGame
 
             closeWanted = false;
             open.Value = !open.Value;
+        }
+
+        [Rpc(SendTo.SpecifiedInParams)]
+        private void RefusedRpc(string reason, RpcParams rpcParams)
+        {
+            if (!string.IsNullOrEmpty(reason)) Toast.Show(reason, 3f);
+            AudioDirector.PlayUI(SfxId.UiDeny);
         }
 
         [Rpc(SendTo.Everyone)]

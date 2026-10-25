@@ -325,11 +325,51 @@ namespace SubGame.EditorTools
             var airlock = airlockT.gameObject.AddComponent<SubDoor>();
             // Slides 1.5 m: the 1.54 m leaf clears the opening and stops at bulkhead B2 (1.62 drove it 18 cm into it).
             ConfigureDoor(airlock, SubDoor.Motion.Slide, Vector3.forward, 1.5f, 1.1f, "Open the airlock door", "Close the airlock door", false, true, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
+            // Milestone 2: the open leaf slides along the cabin side of the bulkhead, out of reach from inside the airlock,
+            // where the lockout starts by shutting it. The doorway's airlock side works it from there.
+            var handleGo = new GameObject("Handle_AirlockInner") { layer = GameLayers.Submarine };
+            handleGo.transform.SetParent(root, false);
+            handleGo.transform.localPosition = new Vector3(-0.72f, 0.4f, 0.3f);
+            var handleBox = handleGo.AddComponent<BoxCollider>();
+            handleBox.isTrigger = true;
+            handleBox.size = new Vector3(0.1f, 1.9f, 1.3f);
+            handleGo.AddComponent<SubDoorHandle>().Configure(airlock);
 
             Transform engineT = BuildUtil.Require(root, "Door_Engine");
             BoxCollider engineBox = BuildUtil.FitBox(engineT.gameObject);
             var engineDoor = engineT.gameObject.AddComponent<SubDoor>();
             ConfigureDoor(engineDoor, SubDoor.Motion.Rotate, Vector3.up, -95f, 1.2f, "Open the engine room", "Close the engine room", false, false, SfxId.DoorSlideOpen, SfxId.DoorSlideClose);
+
+            // The airlock at sea (milestone 2): the flood valve (an interactable, mirrored into the proxy like the levers),
+            // the two status lamps over the inner door, the water's surface, the status lamp's glow, and the flood and pump
+            // loops. SubAirlock runs it; the two doors ask it before they open.
+            Transform valveT = BuildUtil.Require(root, "Valve_Flood");
+            BoxCollider valveBox = null;
+            if (valveT != null)
+            {
+                valveBox = BuildUtil.FitBox(valveT.gameObject, 0.04f, 0.16f);
+                valveT.gameObject.AddComponent<AirlockValve>();
+            }
+
+            var waterRoot = new GameObject("Water_Airlock");
+            waterRoot.transform.SetParent(root, false);
+            var waterQuad = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Object.DestroyImmediate(waterQuad.GetComponent<Collider>());
+            waterQuad.name = "Surface";
+            waterQuad.transform.SetParent(waterRoot.transform, false);
+            waterQuad.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);   // the quad faces up, on the XZ plane
+            var waterRenderer = waterQuad.GetComponent<MeshRenderer>();
+            waterRenderer.sharedMaterial = FxBuilder.Water;
+            waterRenderer.shadowCastingMode = ShadowCastingMode.Off;
+            waterRenderer.receiveShadows = false;
+            Light airlockGlow = Point(root, "Light_AirlockStatus", 2.6f, 1.2f, new Color(1f, 0.5f, 0.09f));
+            Transform airlockAnchor = BuildUtil.Require(root, "Light_Airlock");
+            AudioSource floodLoop = Loop(airlockAnchor, "AirlockFloodLoop", 1.5f, 16f);
+            AudioSource pumpLoop = Loop(airlockAnchor, "AirlockPumpLoop", 1.5f, 16f);
+            var airlockSystem = inst.AddComponent<SubAirlock>();
+            Transform lampIn = BuildUtil.FindDeep(root, "Lamp_AirlockIn"), lampOut = BuildUtil.FindDeep(root, "Lamp_AirlockOut");
+            airlockSystem.Configure(airlock, hatch, valveT, waterRoot.transform, lampIn != null ? lampIn.GetComponent<Renderer>() : null,
+                lampOut != null ? lampOut.GetComponent<Renderer>() : null, airlockGlow, floodLoop, pumpLoop);
 
             // Levers and switches
             AddLever(root, "Lever_Throttle", SubLever.Kind.Throttle, -28f, 28f, false);
@@ -355,9 +395,11 @@ namespace SubGame.EditorTools
             holdBox.size = new Vector3(1.3f, 0.4f, 1.3f);
             holdT.gameObject.AddComponent<CargoHold>();
 
+            var interactables = new List<Collider> { hatchBox, airlockBox, handleBox, engineBox, clampsBox, lightsBox, hatchLeverBox, seatBox, holdBox };
+            if (valveBox != null) interactables.Add(valveBox);
             interior.Configure(collision,
                 new List<Collider> { hatchBox, airlockBox, engineBox },
-                new List<Collider> { hatchBox, airlockBox, engineBox, clampsBox, lightsBox, hatchLeverBox, seatBox, holdBox },
+                interactables,
                 new List<EntryZone> { new EntryZone { door = hatch } },
                 new Vector3(0.8f, -0.8f, 1.6f));
             BuildUtil.Set(vessel, "outerHatch", hatch);
@@ -440,11 +482,11 @@ namespace SubGame.EditorTools
             {
                 string n = child.name;
                 if (n.StartsWith("Int_") || n.StartsWith("Door_") || n.StartsWith("Needle_") || n.StartsWith("Lever_") || n.StartsWith("Lamp_")
-                    || n == "Switch_Lights" || n == "Screen_Sonar")
+                    || n.StartsWith("Valve_") || n.StartsWith("Water_") || n == "Switch_Lights" || n == "Screen_Sonar")
                     interiorRenderers.AddRange(child.GetComponentsInChildren<Renderer>(true));
             }
 
-            var cullLights = new List<Light>(interiorLights) { emA, emB };
+            var cullLights = new List<Light>(interiorLights) { emA, emB, airlockGlow };
             culling.Configure(interior, interiorRenderers.ToArray(), cullLights.ToArray());
 
             // Instruments
