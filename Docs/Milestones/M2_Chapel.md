@@ -306,6 +306,23 @@ the shelf edge to the north and east (140 m). It is built in RestStation_Start (
   recompile broke that session and the start of the next (6,006 logged errors). The owner's save was restored both
   times, and the runs were repeated.
 
+- **Pass 2, the new checks' own mistakes.** Five of the checks I added in pass 2 failed first on what I expected or on
+  the bot's own walking, not on the game:
+  - `chapelquit` expected both airlock doors shut after a reload. Every expedition starts with the inner door open
+    (`PrefabBuilder`), and so did each reload.
+  - The rood screen drop stood in front of the screen's fallen end bay (x −2.6 to −1.65), and the piece rightly went
+    through the gap. It moved to a bay still standing.
+  - The doorway check expected a press from the doorway to wait and shut the hatch once clear. A press is refused with
+    "Someone is in the hatchway."; only the boat's own seals wait for the doorway.
+  - The PlayMode run of the edge-case scenario failed where the bridge's had passed: after the drop facing the rood
+    screen, the piece lay at the diver's feet, below what the view can look down to, and the walk-up to collect it
+    again came from no side and pressed into the screen. The bot now steps back before picking it up.
+  - The D-122 check wanted the lift caught while sealing. With the hatch already shut, the lift went straight on to
+    the anchor coming up, and the stand-up caught it there: the anchor stayed down, as it should.
+- **Pass 2, a hero shot that depended on the last look.** The helmet lamp follows the view, and the walk steers by yaw
+  alone, so the moored boat's shot (02) came out with the lamp on the ground: the view was still pitched down at the
+  eagle from shot 08. The bot levels the view after 08 and looks at the hatch before 02.
+
 ## 5. Tried and reverted
 
 - **A pit in the seabed under the crypt.** Dug and blended over 3 m, it left a visible hollow outside the chancel's
@@ -351,6 +368,18 @@ the shelf edge to the north and east (140 m). It is built in RestStation_Start (
 | Pass 1 | PlayMode | **13/13** | `run_064123_507`, 1,879 s, with the new edge-case test |
 | Pass 1 | Bots | 1 failed | `station`: "cursor re-locks after closing", and its retry timed out. The PlayMode run left stuck (§4) was starting the edge-case scenario in every play session. The batch was repeated once that was cleared |
 | Pass 1 | Bots, clean re-run | **0 failed, 0 errors** | After `CancelStuckRuns`: station, edge, ui, views, hero and doors first time. `diver` failed one frame-timing gate (the turn in place's worst contact drifted 2.4 cm against the 2.0 cm gate) and passed on its re-run. The owner's save restored after every run, same SHA-1 |
+| Pass 2 | `chapelquit`, run 1 | 3 failed | The new quit-and-reload scenario's first run. Every resume check passed in all three states; the three failures were one wrong expectation of mine ("both doors shut"): every expedition starts with the airlock's inner door open (`PrefabBuilder`) |
+| Pass 2 | `chapel` bot | **0 failed, 0 errors** | Before the reviewer's fixes, with the new figures and snow, the pass 2 shots and two new gates: the turn in place with the eagle (mean 0.4 cm/s, worst contact 0.1 cm, the body 2.4° off the view) and the eagle in first person (the view's centre, 0.79 m off, the arms drawn) |
+| Pass 2 | `chapelquit`, run 2 | **0 failed, 0 errors** | Under way, mid-lockout and outside with scrap: each reload in the cradle, the dive counted (3 → 2 → 1 → 0, audit day), no fee, the tank and the hold as they were, empty hands, nothing at sea; the launch after a reload rolled 15 pieces |
+| Pass 2 | EditMode | **79/79 + 4 explicit** | `run_084724_302`, 64 s, after the reviewer's fixes: `HoldLatch_ActsOncePerHold_AndAHoldKeptThroughAManoeuvreWaitsForRelease` new; the anchor refused while breached and the hatch's words at the collar added; scene scan BLOCKER 0, MAJOR 0 |
+| Pass 2 | `chapeledge`, run 1 | 4 failed | After the reviewer's fixes, with the strengthened checks. The ones that matter passed: the valve and the hatch spammed under way (the hatch never moved) and moored (never both doors open), the shelf's lip 6.0 m, R1-1 with the hatch open and a crewmate at the helm (the hatch shut before the anchor came up), C held 8 s through the lift (the anchor up once, no tow), a diver in the doorway keeps the hatch open. The four failures were my expectations (§4): the rood screen's fallen bay, a refused press from the doorway, and two that followed from it |
+| Pass 2 | `chapeledge`, run 2 | **0 failed, 0 errors** | All of it: the airlock spam under way and moored, out of the berth in 46 s, the shelf's lip, the drop facing the rood screen (at the feet, in the nave) and at the quay's edge facing the hull, the bell's hole, the hatch's doorway (refused, with the reason; clear of it, shut), the stand-up mid-lift (the anchor stays down, D-122), the dry tank with the hatch open and C held 8 s, the dock clearing 16 pieces |
+| Pass 2 | `chapel` bot, run 2 | **0 failed, 0 errors** | After the reviewer's fixes, with the final pass 2 shots (the seabed walk from behind the diver, the moored boat's lit hatch). Out with 0 impacts and 0 assists; home in 179 s, 169.2 L for the dive; slide gates 0.8 (walk), 0.6 (with the eagle) and 0.4 cm/s (turning with it); the eagle at the view's centre in first person; paces 0.62 and 0.38 m/s |
+| Pass 2 | `chapelquit`, run 3 | **0 failed, 0 errors** | After the reviewer's fixes. The owner's save restored after every run, same SHA-1 |
+| Pass 2 | PlayMode | 13/14 | `run_092837_767`, 2,002 s, with the new quit-and-reload test. The edge-case test failed 2 checks on the bot's own walking: after the drop facing the rood screen the piece lay at the diver's feet, below what the view can look down to, and the walk-up to pick it up again came from no side and pressed into the screen; with nothing in hand, the drop at the quay found nothing (§4). The bot steps back first now |
+| Pass 2 | Bots | **0 failed, 0 errors** | station, edge, ui, views, hero, doors and diver, all first time. No PlayMode run was left stuck. The owner's save restored after every run, same SHA-1 |
+| Pass 2 | PlayMode, the edge-case test alone | **1/1** | `run_100948_093`, 756 s, after the bot's step back: 0 failed, 0 errors |
+| Pass 2 | PlayMode | **14/14** | `run_102328_031`, 1,983 s, on the final code: the chapel dive, the edge cases and the quit and reload included |
 
 ## 7. Performance
 
@@ -482,4 +511,81 @@ on four sources:
 **New:** `PlaytestBot.ChapelEdge.cs` and its PlayMode test, `Chapel_EdgeCases_BerthShelfHatchDropTowAndDock`;
 two EditMode tests; the eagle-carry frame strip. FixLog 114–123.
 
+### Pass 2
+
+The critique is [`M2_Pass_2_Critique.md`](M2_Pass_2_Critique.md): no BLOCKER or MAJOR, eight MINOR (one recorded)
+and six POLISH (two recorded), so there is no third pass. It drew on:
+- my own look at pass 1's shots and strips, frame by frame, zoomed in where something looked wrong;
+- a second independent reviewer, given only the brief and pass 1's diff (it found no BLOCKER or MAJOR);
+- a new bot scenario, `chapelquit`, for the one edge case pass 1 had only reasoned about: quit and reload;
+- renders of the chapel's figures from four sides, before and after.
+
+**Fixed:**
+- **One long hold of C acted twice.** Kept down through the anchor's lift, it dropped the anchor again, or fired the
+  tow on a dry tank. A hold now acts once and is spent until C is let go (`HoldLatch`).
+- **A lift with nobody at the helm** stranded a diver outside with a sealed, empty boat. The anchor now comes up only
+  with someone at the helm (D-122).
+- **The anchor in the breach alarm**, whose tow then cut it, is refused.
+- **The kneeling figure** read from behind as a cairn of two stones. It now kneels: the robe over the knees, a bowed
+  back, a cowl, the soles behind the hem. The face's hollow no longer shows the hood through it.
+- **Marine snow** showed as lit squares near a lamp: URP's preserve-specular blend lit the whole quad. This was
+  pre-existing since the graphics passes. The snow is straight alpha now.
+- **The edge-case scenario's weak checks** can now fail:
+  - the airlock is spammed with the doors pressed too, under way and moored;
+  - the shelf's lip has a depth to reach;
+  - the drop never skips, and a second drop faces the rood screen;
+  - R1-1 is played with the hatch open and a crewmate at the helm;
+  - the hatch's doorway is stood in.
+- **Hero shots** that showed only the dark are retaken, and the first-person carry shot looks at the eagle.
+- **Polish:**
+  - the hatch's words while the anchor runs;
+  - the engine-dead toast at the collar;
+  - the lights carry what their presser saw;
+  - the docking and breach states replicate;
+  - the seabed script's comments;
+  - the bridge's stuck-run cleanup.
+
+**Verified:**
+- **Quit and reload** in three states (under way, mid-lockout, and moored with a diver outside holding scrap) resumes
+  as D-73, D-97 and D-106 say:
+  - in the cradle, the dive used, no fee with fuel left, the tank as it was;
+  - the hold kept and the hands empty;
+  - the airlock as every expedition starts, and nothing at sea;
+  - the next launch rolls the ruin again.
+- **Turning in place with the eagle** is a new gate in the chapel bot: mean 0.4 cm/s, worst contact 0.1 cm.
+- **The eagle in first person** sits at the centre of the view, 0.79 m off, in both arms.
+
+**Recorded:**
+- **D-106's free trip home** is worth about 95 L at the chapel ($143 at $1.50/L, +41% on a solo dive's profit). It
+  goes to the owner as a recommendation in GameplayLoop §15.
+- **The hull's mesh decals** use the snow's old blend; no square shows in any shot.
+- **The helmet lamp** still burns out brass at arm's length (P1-6), now seen in first person too.
+
+**New:**
+- `Core/Sub/HoldLatch.cs`;
+- `PlaytestBot.ChapelQuit.cs` and its PlayMode test, `Chapel_QuitAndReload_UnderWayLockoutAndOutside`;
+- one new EditMode test and two extended ones;
+- D-122;
+- FixLog 124–134.
+
 ## 10. Open for later milestones
+
+- **The owner's calls**, recommended with numbers and not changed:
+  - fuel at $1.50/L and the duo multiplier at ×0.6 (§8);
+  - burning the trip home's fuel when a session resumes at sea (GameplayLoop §15; D-106 had put it in milestone 7).
+- **Milestone 3 (air and the hose).** A diver who walks out of sight of the boat has nothing to follow back but the
+  quay's beacon and the boat's lamps; the hose is the tether (P1-7).
+- **Milestone 4 (the Congregation).** The chapel's sightlines, corners and stone figures are built for it.
+- **Milestone 6 (two-machine co-op).**
+  - The server's checks on other peers' requests (D-120, stale door and light presses, D-122) are covered here only by
+    reading and by the rules' tests. The bots run as the host, so they never exercise them.
+  - A disconnected diver's hands should drop where they stood (R1-8).
+- **Milestone 7 (death, loss and the tow).**
+  - What a quit at sea costs (D-106) and what happens to the hands (R1-8).
+  - A station recall for a boat adrift.
+- **A look pass:**
+  - the helmet lamp's near field on brass at arm's length (P1-6);
+  - the hull decals' preserve-specular blend (P2-8);
+  - the scene scan's MINOR islands in the chapel (65, 28 of them the path's loose stones).
+- **The shelf.** The cliff band south-east of the site (R1-3) goes with a reworked site blend, when more ruins share the
+  shelf.
