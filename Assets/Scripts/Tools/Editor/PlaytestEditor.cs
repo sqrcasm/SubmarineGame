@@ -100,6 +100,34 @@ namespace SubGame.EditorTools
             }
         }
 
+        /// <summary>
+        /// <see cref="ShotAt"/> under a temporary work light: a grey ambient and a directional light down the view, so
+        /// geometry far from any scene light (the chapel, 100 m down) can be checked in edit mode. Not the game's look.
+        /// </summary>
+        public static string ShotLitAt(string folder, string name, float px, float py, float pz, float tx, float ty, float tz, float fov)
+        {
+            Color ambient = RenderSettings.ambientLight;
+            UnityEngine.Rendering.AmbientMode mode = RenderSettings.ambientMode;
+            var lightGo = new GameObject("PlaytestWorkLight") { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+                RenderSettings.ambientLight = new Color(0.45f, 0.47f, 0.5f);
+                var l = lightGo.AddComponent<Light>();
+                l.type = LightType.Directional;
+                l.intensity = 1.1f;
+                l.shadows = LightShadows.Soft;
+                lightGo.transform.rotation = Quaternion.LookRotation(new Vector3(tx - px, ty - py - 12f, tz - pz).normalized + new Vector3(0.3f, 0f, 0.2f));
+                return ShotAt(folder, name, px, py, pz, tx, ty, tz, fov);
+            }
+            finally
+            {
+                Object.DestroyImmediate(lightGo);
+                RenderSettings.ambientLight = ambient;
+                RenderSettings.ambientMode = mode;
+            }
+        }
+
         /// <summary>World-space vertices and UVs of the meshes whose path contains the filter, with each object's axes and
         /// lossy scale: tells which way a screen's U runs for a viewer.</summary>
         public static string UvProbe(string filter)

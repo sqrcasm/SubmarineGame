@@ -22,7 +22,7 @@ namespace SubGame.Playtest
     /// Docs/Playtest/Logs/{scenario}.log with the diver, seat, interaction-prompt, toast and submarine state, and key views
     /// are saved as screenshots. Start it from the editor bridge in play mode: exec SubGame.Playtest.PlaytestBot.Begin helm
     /// </summary>
-    public class PlaytestBot : MonoBehaviour
+    public partial class PlaytestBot : MonoBehaviour
     {
         public static string Status = "idle";
         public static string LogPath;
@@ -66,6 +66,14 @@ namespace SubGame.Playtest
             if (milestoneTag.Length > 0)
             {
                 PlayerPrefs.DeleteKey("subgame.m1tag");
+                PlayerPrefs.Save();
+            }
+
+            // Milestone 2's hero shots, the same way (PlaytestBot.Chapel.cs).
+            m2Tag = PlayerPrefs.GetString("subgame.m2tag", string.Empty);
+            if (m2Tag.Length > 0)
+            {
+                PlayerPrefs.DeleteKey("subgame.m2tag");
                 PlayerPrefs.Save();
             }
 
@@ -125,6 +133,7 @@ namespace SubGame.Playtest
                 "pad" => PadScenario(),
                 "nav" => NavScenario(),
                 "quota" => QuotaScenario(),
+                "chapel" => ChapelScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -511,6 +520,7 @@ namespace SubGame.Playtest
                     if (navAssist)
                     {
                         Vector3 past = p + flat.normalized * Mathf.Min(flat.magnitude, 1.2f);
+                        assists++;
                         Log($"  NAV ASSIST: teleport {Fmt(p)} -> {Fmt(past)} to continue the test");
                         Release(Key.W, Key.LeftShift);
                         if (d.CurrentInterior == null) d.DebugTeleportWorld(past, past + flat);
@@ -1653,9 +1663,9 @@ namespace SubGame.Playtest
 
         private IEnumerator MeasureSlide(Animator a, float seconds, SlideStats stats)
         {
-            // In-game planted-foot slide on the final, IK-corrected pose, while the clip's own stance curve says the
-            // foot is planted (FootL/FootR >= 0.9; the heel strike and toe roll-off ramps are the foot's natural
-            // roll). The contact point is the lower of heel and ball. Also the drift per contact: how far the ball
+            // In-game planted-foot slide on the final, IK-corrected pose, while the legs' stance curve says the foot is
+            // planted (DiverStance >= 0.9: the base layer's FootL/FootR, which the carry and grip layers can't
+            // override; the heel strike and toe roll-off ramps are the foot's natural roll). The contact point is the lower of heel and ball. Also the drift per contact: how far the ball
             // moves over the ground from the start to the end of each planted phase (research target <= 1 cm walking).
             Transform fl = a.GetBoneTransform(HumanBodyBones.LeftFoot), fr = a.GetBoneTransform(HumanBodyBones.RightFoot);
             Transform tl = a.GetBoneTransform(HumanBodyBones.LeftToes), tr = a.GetBoneTransform(HumanBodyBones.RightToes);
@@ -1672,7 +1682,7 @@ namespace SubGame.Playtest
                 t += dt;
                 Vector3[] pl = SolePoints(fl, tl, heelLocalL, tipLocalL);
                 Vector3[] pr = SolePoints(fr, tr, heelLocalR, tipLocalR);
-                float sl = a.GetFloat("FootL"), sr = a.GetFloat("FootR");
+                DiverStance.Read(a, out float sl, out float sr);
                 float floorNow = DiverController.Local.transform.position.y;
                 if (!first && dt > 0f)
                 {

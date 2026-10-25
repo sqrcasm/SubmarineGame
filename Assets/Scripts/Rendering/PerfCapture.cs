@@ -27,6 +27,8 @@ namespace SubGame
             public Vector3 Position;
             public Vector3 Forward;
             public bool SubLocal;
+            /// <summary>Lit by a copy of the diver's helmet lamp on the camera (the chapel has no other light).</summary>
+            public bool Lamp;
         }
 
         private static readonly View[] Views =
@@ -35,6 +37,10 @@ namespace SubGame
             new View { Name = "Dock (sub + services)", Position = new Vector3(-8.2f, 1.75f, 3.4f), Forward = new Vector3(1f, -0.12f, -0.35f) },
             new View { Name = "Sub interior (mid deck)", Position = new Vector3(0.9f, 0.85f, -1.2f), Forward = new Vector3(-0.2f, -0.15f, 1f), SubLocal = true },
             new View { Name = "Open water under station", Position = new Vector3(-20f, -16f, 30f), Forward = new Vector3(0.45f, 0.3f, -1f) },
+            // Milestone 2: the Sunken Chapel, 100 m down (ChapelBuilder.Site), seen as a diver sees it.
+            new View { Name = "Chapel from the quay", Position = new Vector3(66f, -58f, 404f), Forward = new Vector3(-26f, -1.5f, 12f), Lamp = true },
+            new View { Name = "Chapel nave", Position = new Vector3(36.4f, -59.05f, 416.3f), Forward = new Vector3(-1f, 0.05f, 0f), Lamp = true },
+            new View { Name = "Chapel crypt", Position = new Vector3(15.6f, -62.25f, 415.3f), Forward = new Vector3(-5.2f, -0.9f, 2.3f), Lamp = true },
         };
 
         [SerializeField] private float warmupSeconds = 1.5f;
@@ -71,6 +77,17 @@ namespace SubGame
             Camera cam = camGo.GetComponent<Camera>();
             cam.enabled = true;
             if (playerCam != null) playerCam.enabled = false;
+            // The helmet lamp, for the views lit only by what a diver carries.
+            Light helmet = DiverController.Local != null ? DiverController.Local.GetComponentInChildren<HelmetLamp>(true)?.GetComponent<Light>() : null;
+            Light lamp = null;
+            if (helmet != null)
+            {
+                lamp = Instantiate(helmet.gameObject, camGo.transform).GetComponent<Light>();
+                foreach (MonoBehaviour mb in lamp.GetComponents<MonoBehaviour>()) Destroy(mb);
+                lamp.transform.SetLocalPositionAndRotation(Vector3.zero, Quaternion.identity);
+                lamp.intensity = 40f;
+                lamp.enabled = false;
+            }
             IEnvironmentProbe env = FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Exclude).OfType<IEnvironmentProbe>().FirstOrDefault();
             env?.SetViewOverride(cam);
 
@@ -95,8 +112,11 @@ namespace SubGame
                 foreach (View v in Views)
                 {
                     Place(cam.transform, v);
+                    if (lamp != null) lamp.enabled = v.Lamp;
                     yield return Measure(names[tier], v.Name, cam);
                 }
+
+                if (lamp != null) lamp.enabled = false;
 
                 // Evaluate the GPU Resident Drawer: repeat Medium with it switched off.
                 if (names[tier] == "Medium" && QualitySettings.renderPipeline is UniversalRenderPipelineAsset urp &&
@@ -108,8 +128,11 @@ namespace SubGame
                     foreach (View v in Views)
                     {
                         Place(cam.transform, v);
+                        if (lamp != null) lamp.enabled = v.Lamp;
                         yield return Measure("Medium (GRD off)", v.Name, cam);
                     }
+
+                    if (lamp != null) lamp.enabled = false;
 
                     urp.gpuResidentDrawerMode = previous;
                     yield return new WaitForSeconds(0.5f);

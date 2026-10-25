@@ -86,6 +86,10 @@ namespace SubGame.Tests
         [UnityTest, Timeout(400000)]
         public IEnumerator Contract_SellDiveAuditOvertimeAndFiring_ThroughRealInput() => Run("quota", 300f);
 
+        /// <summary>Milestone 2's whole solo dive to the Sunken Chapel (about 13 minutes of game time).</summary>
+        [UnityTest, Timeout(1500000)]
+        public IEnumerator Chapel_WholeDive_MoorLockOutWalkCarryHome_ThroughRealInput() => Run("chapel", 1300f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

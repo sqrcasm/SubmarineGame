@@ -10,23 +10,36 @@ using Object = UnityEngine.Object;
 namespace SubGame.Tests
 {
     /// <summary>
-    /// The economy balance check for milestone 1 (GameplayLoop §8). Crews run through quota cycles on the real tuning
+    /// The economy balance check (GameplayLoop §8), from milestone 1. Crews run through quota cycles on the real tuning
     /// data in Assets/Data (fuel price and burn, repairs, scrap values, the contract, the upgrades) with the real rules
-    /// (EconomyService, Contract, FuelModel, SubmarineStats). Only the hauls are modelled, from §8's own anchors, because
-    /// no ruin exists until milestone 2. Seeded: every run prints the same numbers, as "[AGENT] balance" lines. The asserts
-    /// are §8's two targets plus §3's "the chapel alone carries the first two quotas".
+    /// (EconomyService, Contract, FuelModel, SubmarineStats). Since milestone 2 the chapel's hauls are the real ruin: its
+    /// spawn table rolled over its loot points as the server rolls it (RuinLoot), carried home in trips timed from the
+    /// chapel bot's run (lead-boot pace, the airlock's cycle, the weight carried) within §6.1's time on site. The foundry
+    /// has no ruin yet, so it is the same dive at its value band. Seeded: every run prints the same numbers, as
+    /// "[AGENT] balance" lines. The asserts are §8's two targets plus §3's "the chapel alone carries the first two quotas".
     /// </summary>
     public class BalanceSimulation
     {
-        // ---- The haul model: assumptions until milestone 2 measures real dives (each is §8's figure or a stated guess).
-        /// <summary>§8: "a good chapel dive ... 12-15 pieces plus the odd idol" for the intended crew (two divers out).</summary>
-        private const int ChapelPiecesMin = 12, ChapelPiecesMax = 15;
-        private const double ChapelIdolChance = 0.5;
-        /// <summary>§8: foundry hauls "about 2-2.5x the chapel's", modelled as a value band on the same pieces.</summary>
+        // ---- The haul model (milestone 2): the chapel's real table on its real points, carried in timed trips.
+        /// <summary>The chapel's loot points by depth tier (ChapelBuilder: 6 at the porch and the nave's west end; 9 in the
+        /// nave's east end, the cloister and the garth; 8 in the chancel, the vestry and the passage, one of them the heavy
+        /// point by the lectern; 6 in the crypt).</summary>
+        private static readonly int[] ChapelPointsPerTier = { 6, 9, 8, 6 };
+        /// <summary>Walking metres from the outer hatch to a piece of each tier, along the chapel bot's routes (the quay and
+        /// the path are 21 m; then the nave, the chancel steps, the crypt stair).</summary>
+        private static readonly float[] HatchToTier = { 25f, 40f, 49f, 56f };
+        /// <summary>Lead-boot pace with empty hands, m/s, as the chapel bot measured it (walk 1.08 x 0.574).</summary>
+        private const float BootPace = 0.61f;
+        /// <summary>Each trip's fixed cost, seconds, from the chapel bot's run: lock out (shut the inner door, flood 12 s,
+        /// open the hatch), lock in (shut it, drain 10 s, open the door), the walk between the airlock and the hold, stowing.</summary>
+        private const float TripOverheadSeconds = 45f;
+        /// <summary>Each piece beyond the first on a trip: the metres between loot points, and the reach to pick it up.</summary>
+        private const float PerExtraPieceMetres = 6f, PickUpSeconds = 3f;
+        /// <summary>§8: foundry hauls "about 2-2.5x the chapel's", modelled as a value band on the same dive.</summary>
         private const double FoundryValueBand = 2.25;
-        /// <summary>Haul by crew size against the intended crew of three (GameplayLoop §5: solo dives alone, a pair sends
-        /// one diver with a tender, three send two, four send two or three). A guess until co-op hauls are measured.</summary>
-        private static readonly double[] CrewHaul = { 0.5, 0.6, 1.0, 1.3 };
+        /// <summary>Divers out by crew size (GameplayLoop §5: solo dives alone, a pair sends one with a tender, three send
+        /// two, four send three), each with the same time on site. Co-op hauls are measured in milestone 6.</summary>
+        private static readonly int[] DiversOut = { 1, 1, 2, 3 };
         /// <summary>§6.1's air targets: about 12 min on site at the chapel, 9 at the foundry, at the idle burn.</summary>
         private const float ChapelSiteSeconds = 12f * 60f, FoundrySiteSeconds = 9f * 60f;
         /// <summary>Knocks per dive, in hull points (repairs are $4 a point).</summary>
@@ -61,8 +74,7 @@ namespace SubGame.Tests
         {
             private readonly GameConfig cfg;
             private readonly MapDefinition chapel, foundry;
-            private readonly ItemDefinition idol;
-            private readonly ItemDefinition[] commons;
+            private readonly List<LootDrop> drops = new List<LootDrop>();
             private readonly UpgradeDefinition tanks, economizer;
             private readonly int size;
             private readonly System.Random rng;
@@ -77,8 +89,6 @@ namespace SubGame.Tests
                 rng = new System.Random(seed);
                 chapel = cfg.FindMap("map_chapel");
                 foundry = cfg.FindMap("map_foundry");
-                idol = cfg.FindItem("scrap_idol");
-                commons = cfg.Items.Where(i => i != null && i.Category == ItemCategory.Scrap && i != idol).ToArray();
                 tanks = cfg.FindUpgrade("upg_tanks");
                 economizer = cfg.FindUpgrade("upg_economizer");
                 State = ExpeditionState.CreateNew(cfg, size);
@@ -155,19 +165,25 @@ namespace SubGame.Tests
                 Assert.IsTrue(CanReach(foundry), "the refit reaches the foundry");
             }
 
+            /// <summary>Hauls brought home, in pieces and full-price value, for the report.</summary>
+            public readonly List<(int pieces, int value, int rolled, int ruinValue, bool heavy)> Hauls = new List<(int, int, int, int, bool)>();
+
             private void Haul(MapDefinition map)
             {
-                double crewHaul = CrewHaul[Math.Clamp(size - 1, 0, CrewHaul.Length - 1)];
+                // The chapel as the server rolls it at the launch; the foundry the same dive at its value band.
+                RuinLoot.Roll(chapel, ChapelPoints, rng, drops);
                 double band = map == foundry ? FoundryValueBand : 1.0;
-                int pieces = (int)Math.Round(rng.Next(ChapelPiecesMin, ChapelPiecesMax + 1) * crewHaul);
-                for (int i = 0; i < pieces; i++)
+                int divers = DiversOut[Math.Clamp(size - 1, 0, DiversOut.Length - 1)];
+                List<LootDrop> taken = PlanTrips(cfg, drops, divers, ChapelSiteSeconds);
+                int value = 0;
+                foreach (LootDrop d in taken)
                 {
-                    ItemDefinition item = commons[rng.Next(commons.Length)];
-                    State.cargoHold.Add(new ScrapRecord(item.Id, (int)Math.Round(item.RollValue(rng) * band)));
+                    int v = (int)Math.Round(d.Value * band);
+                    value += v;
+                    State.cargoHold.Add(new ScrapRecord(d.Item.Id, v));
                 }
 
-                if (rng.NextDouble() < ChapelIdolChance * crewHaul)
-                    State.cargoHold.Add(new ScrapRecord(idol.Id, (int)Math.Round(idol.RollValue(rng) * band)));
+                Hauls.Add((taken.Count, value, drops.Count, (int)Math.Round(drops.Sum(d => d.Value) * band), taken.Any(d => d.Item.TwoHanded)));
             }
 
             public void Dive(MapDefinition map, bool botched)
@@ -212,6 +228,86 @@ namespace SubGame.Tests
             }
         }
 
+        /// <summary>The chapel's loot points (tiers and the one heavy point), as ChapelBuilder lays them out.</summary>
+        private static readonly List<LootPoint> ChapelPoints = Enumerable.Range(0, ChapelPointsPerTier.Length)
+            .SelectMany(t => Enumerable.Range(0, ChapelPointsPerTier[t]).Select(i => new LootPoint(t, t == 2 && i == 0))).ToList();
+
+        /// <summary>
+        /// The divers' trips through a rolled ruin within the time on site (no air yet: §6.1's time stands in for it). The
+        /// diver with the earliest clock goes next, on the trip with the best value per second that still ends in time:
+        /// a heavy piece alone, or up to a hand's worth of the most valuable light pieces no deeper than some tier.
+        /// </summary>
+        private static List<LootDrop> PlanTrips(GameConfig cfg, List<LootDrop> drops, int divers, float seconds)
+        {
+            var left = new List<LootDrop>(drops);
+            var taken = new List<LootDrop>();
+            var clock = new float[divers];
+            while (left.Count > 0)
+            {
+                int who = 0;
+                for (int i = 1; i < divers; i++) if (clock[i] < clock[who]) who = i;
+                (List<LootDrop> trip, float time) = BestTrip(cfg, left, seconds - clock[who]);
+                if (trip == null) break;
+                clock[who] += time;
+                foreach (LootDrop d in trip)
+                {
+                    left.Remove(d);
+                    taken.Add(d);
+                }
+            }
+
+            return taken;
+        }
+
+        private static (List<LootDrop> trip, float seconds) BestTrip(GameConfig cfg, List<LootDrop> left, float budget)
+        {
+            List<LootDrop> best = null;
+            float bestTime = 0f;
+            double bestRate = 0.0;
+
+            void Consider(List<LootDrop> trip)
+            {
+                while (trip.Count > 0)
+                {
+                    float t = TripSeconds(cfg, trip);
+                    if (t <= budget)
+                    {
+                        double rate = trip.Sum(d => d.Value) / (double)t;
+                        if (rate > bestRate)
+                        {
+                            best = trip;
+                            bestTime = t;
+                            bestRate = rate;
+                        }
+
+                        return;
+                    }
+
+                    trip = trip.Take(trip.Count - 1).ToList();   // fewer pieces to make the time left
+                }
+            }
+
+            foreach (LootDrop heavy in left.Where(d => d.Item.TwoHanded)) Consider(new List<LootDrop> { heavy });
+            for (int tier = 0; tier < ChapelPointsPerTier.Length; tier++)
+            {
+                int deepest = tier;
+                Consider(left.Where(d => !d.Item.TwoHanded && ChapelPoints[d.Point].Tier <= deepest).OrderByDescending(d => d.Value).Take(cfg.CarrySlots).ToList());
+            }
+
+            return (best, bestTime);
+        }
+
+        /// <summary>One trip: out empty to its farthest piece, picking the rest up on the way, and back slowed by the whole
+        /// load, plus the airlock's cycle and the hold.</summary>
+        private static float TripSeconds(GameConfig cfg, IReadOnlyList<LootDrop> trip)
+        {
+            float far = trip.Max(d => HatchToTier[ChapelPoints[d.Point].Tier]);
+            float kg = trip.Sum(d => d.Item.WeightKg);
+            float loaded = BootPace * CarryModel.SpeedFactor(cfg, kg);
+            return TripOverheadSeconds + far / BootPace + (trip.Count - 1) * (PerExtraPieceMetres / BootPace + PickUpSeconds) + trip.Count * PickUpSeconds +
+                   far / loaded;
+        }
+
         private struct CycleResult
         {
             public int Quota, Sold;
@@ -222,6 +318,7 @@ namespace SubGame.Tests
         {
             public string Label;
             public readonly List<List<CycleResult>> Runs = new List<List<CycleResult>>();
+            public readonly List<(int pieces, int value, int rolled, int ruinValue, bool heavy)> ChapelHauls = new List<(int, int, int, int, bool)>();
 
             /// <summary>Share of runs that met this cycle's quota (a run fired earlier never got there).</summary>
             public double MetRate(int cycle) => Runs.Count(r => r.Count >= cycle && r[cycle - 1].Met) / (double)Runs.Count;
@@ -264,6 +361,7 @@ namespace SubGame.Tests
                 }
 
                 batch.Runs.Add(cycles);
+                if (plan == Plan.ChapelOnly) batch.ChapelHauls.AddRange(crew.Hauls);
             }
 
             return batch;
@@ -276,6 +374,28 @@ namespace SubGame.Tests
         }
 
         // ------------------------------------------------------------------ the report and the targets
+
+        /// <summary>The chapel's hauls by crew size against §8's "a good chapel dive grosses about $800-1,000 at full price,
+        /// 12-15 pieces plus the odd idol" (the intended crew), on the real ruin and the timed trips.</summary>
+        [Test]
+        public void Report_ChapelHauls()
+        {
+            var probe = new Crew(config, 1, diver, 0);
+            MapDefinition chapel = probe.Chapel;
+            Debug.Log($"[AGENT] balance chapel ruin: {ChapelPoints.Count} points (tiers {string.Join("/", ChapelPointsPerTier)}), {chapel.LootCount.x}-{chapel.LootCount.y} pieces, " +
+                      $"value band x{chapel.ValueBand.x:0.00}-{chapel.ValueBand.y:0.00}, guaranteed {string.Join(", ", chapel.GuaranteedLoot.Select(i => i.Id))}; " +
+                      $"trips: pace {BootPace} m/s, overhead {TripOverheadSeconds} s, hatch to tier {string.Join("/", HatchToTier)} m, {ChapelSiteSeconds / 60f:0} min on site");
+            Debug.Log("[AGENT] balance | Crew (divers out) | pieces home of rolled (mean) | haul at full price: mean, p10, p90 | share of the ruin | the eagle home |");
+            for (int size = 1; size <= 4; size++)
+            {
+                Batch b = Simulate(config, "", size, diver, Plan.ChapelOnly, NoBotches);
+                var h = b.ChapelHauls;
+                List<int> values = h.Select(x => x.value).OrderBy(x => x).ToList();
+                Debug.Log($"[AGENT] balance | {size} ({DiversOut[size - 1]}) | {h.Average(x => x.pieces):0.0} of {h.Average(x => x.rolled):0.0} | " +
+                          $"${values.Average():0}, ${values[values.Count / 10]}, ${values[values.Count * 9 / 10]} | {h.Sum(x => x.value) / (double)h.Sum(x => x.ruinValue):P0} | " +
+                          $"{h.Count(x => x.heavy) / (double)h.Count:P0} |");
+            }
+        }
 
         [Test]
         public void Report_TheEconomyOverSixCycles()
@@ -329,8 +449,8 @@ namespace SubGame.Tests
         }
 
         /// <summary>Not a check: every crew size against the targets for candidate curves and crew multipliers, on an
-        /// in-memory copy of the config. Hauls by crew size are the guess in <see cref="CrewHaul"/>. Explicit (run it by
-        /// name): it takes about 13 s, and the suite shouldn't pay that on every run.</summary>
+        /// in-memory copy of the config. Hauls by crew size come from the divers each sends out (<see cref="DiversOut"/>).
+        /// Explicit (run it by name): it takes a while, and the suite shouldn't pay that on every run.</summary>
         [Test, Explicit("A tuning report, about 13 s: run it by name")]
         public void Report_CrewSweep()
         {
@@ -365,6 +485,88 @@ namespace SubGame.Tests
                 finally
                 {
                     Object.DestroyImmediate(copy);
+                }
+            }
+        }
+
+        /// <summary>Not a check: the chapel's value band against the targets, every crew size (milestone 2's tuning of
+        /// the ruin). The band is set on the loaded map in memory and put back after; nothing is saved. Explicit.</summary>
+        [Test, Explicit("A tuning report, about three minutes: run it by name"), Timeout(900000)]
+        public void Report_ChapelValueBandSweep()
+        {
+            MapDefinition chapel = config.FindMap("map_chapel");
+            Vector2 band0 = chapel.ValueBand;
+            var table = chapel.Loot.ToList();
+            var guaranteed = chapel.GuaranteedLoot.ToList();
+            Debug.Log("[AGENT] balance band | chapel band | crew | haul mean (full price) | Q1 one botch, worst | Q2 chapel | Q3 chapel | Q3 foundry |");
+            try
+            {
+                foreach (float mid in new[] { 0.7f, 0.75f, 0.8f, 0.85f, 0.9f, 1.05f })
+                {
+                    chapel.EditorSetupLoot(new Vector2(mid - 0.05f, mid + 0.05f), chapel.LootCount, table, guaranteed);
+                    for (int size = 1; size <= 3; size++)
+                    {
+                        double worstBotch = 1.0;
+                        for (int dive = 1; dive <= config.DivesPerCycle; dive++)
+                        {
+                            int botched = dive;
+                            worstBotch = Math.Min(worstBotch, Simulate(config, "", size, diver, Plan.ChapelOnly, (c, d) => c == 1 && d == botched).MetRate(1));
+                        }
+
+                        Batch chapelOnly = Simulate(config, "", size, diver, Plan.ChapelOnly, NoBotches);
+                        Batch withFoundry = Simulate(config, "", size, diver, Plan.Foundry, NoBotches);
+                        Debug.Log($"[AGENT] balance band | x{mid - 0.05f:0.00}-{mid + 0.05f:0.00} | {size} | ${chapelOnly.ChapelHauls.Average(h => h.value):0} | {worstBotch:P0} | " +
+                                  $"{chapelOnly.MetRate(2):P0} | {chapelOnly.MetRate(3):P0} | {withFoundry.MetRate(3):P0} |");
+                    }
+                }
+            }
+            finally
+            {
+                chapel.EditorSetupLoot(band0, chapel.LootCount, table, guaranteed);
+            }
+        }
+
+        /// <summary>Not a check: the owner's two levers (§15, milestone 1's B-3) on the real hauls, on an in-memory copy
+        /// of the config: the fuel price for every crew size, and the duo's quota multiplier. Explicit.</summary>
+        [Test, Explicit("A tuning report, a few minutes: run it by name"), Timeout(900000)]
+        public void Report_FuelPriceAndDuoSweep()
+        {
+            var priceField = typeof(GameConfig).GetField("fuelPricePerLiter", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            Assert.IsNotNull(priceField);
+            Debug.Log("[AGENT] balance levers | fuel $/L | duo mult | crew | fuel share of a chapel haul | Q1 one botch, worst | Q2 chapel | Q2 chapel, a botch every cycle | Q3 foundry | Q4 foundry |");
+            foreach (float price in new[] { 1.25f, 1.5f, 2f })
+            {
+                foreach (float duo in new[] { 0.6f, 0.7f, 0.85f })
+                {
+                    GameConfig copy = Object.Instantiate(config);
+                    try
+                    {
+                        priceField.SetValue(copy, price);
+                        copy.EditorSetupContract(config.FirstQuota, config.QuotaGrowth, config.QuotaStep, config.DivesPerCycle,
+                            new[] { config.CrewQuotaMultipliers[0], duo, config.CrewQuotaMultipliers[2] }, config.BrokerRate, config.CompanyRate, config.OvertimeRate);
+                        for (int size = 1; size <= 3; size++)
+                        {
+                            if (size != 2 && duo != 0.85f) continue;   // the duo multiplier only moves a pair
+                            double worstBotch = 1.0;
+                            for (int dive = 1; dive <= copy.DivesPerCycle; dive++)
+                            {
+                                int botched = dive;
+                                worstBotch = Math.Min(worstBotch, Simulate(copy, "", size, diver, Plan.ChapelOnly, (c, d) => c == 1 && d == botched).MetRate(1));
+                            }
+
+                            Batch chapelOnly = Simulate(copy, "", size, diver, Plan.ChapelOnly, NoBotches);
+                            Batch botchy = Simulate(copy, "", size, diver, Plan.ChapelOnly, (c, d) => d == 2);
+                            Batch withFoundry = Simulate(copy, "", size, diver, Plan.Foundry, NoBotches);
+                            var probe = new Crew(copy, size, diver, 0);
+                            double share = probe.Economy.QuoteFuel(probe.TripFuel(probe.Chapel)) / chapelOnly.ChapelHauls.Average(h => (double)h.value);
+                            Debug.Log($"[AGENT] balance levers | {price:0.00} | {duo:0.00} | {size} | {share:P0} | {worstBotch:P0} | {chapelOnly.MetRate(2):P0} | " +
+                                      $"{botchy.MetRate(2):P0} | {withFoundry.MetRate(3):P0} | {withFoundry.MetRate(4):P0} |");
+                        }
+                    }
+                    finally
+                    {
+                        Object.DestroyImmediate(copy);
+                    }
                 }
             }
         }
