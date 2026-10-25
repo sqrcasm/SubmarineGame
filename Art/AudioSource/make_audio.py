@@ -5,7 +5,8 @@ Impact Sounds, decoded to Art/AudioSource/cc0/ by convert_cc0.py (see Docs/Credi
 helmet breathing loops (AU-004).
 
 Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe" Art/AudioSource/make_audio.py [nav]
-("nav" writes only the navigation cues: the transponder ping, the homing bell and the proximity tick).
+("nav" writes only the navigation cues: the transponder ping, the homing bell and the proximity tick; "chapel" only the
+milestone 2 dive: the anchor, the collar, the airlock valve, flood and pump, and boots on silt and stone).
 Outputs: Assets/Audio/Sfx/<SfxId>_NN.wav (one-shots, file prefix = SfxId enum name) and Assets/Audio/Loops/*.wav.
 """
 import os
@@ -574,11 +575,102 @@ def make_nav():
     sfx("EchoTick", 3, echo_tick, 0.7)
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# milestone 2: the dive (the anchor, the collar, the airlock, boots on the bottom)
+# ----------------------------------------------------------------------------------------------------------------------
+
+def anchor_chain(i):
+    """Chain running through the hawse pipe, heard through the hull: a quick train of struck links over a rattle and the
+    windlass motor, ending on the anchor's thump."""
+    s = 2.6
+    ticks = np.zeros(int(s * SR))
+    tpos, rate = 0.05, jitter(13, 0.1)
+    while tpos < s - 0.45:
+        ticks[int(tpos * SR)] += rng.uniform(0.4, 1.0)
+        tpos += 1.0 / (rate * rng.uniform(0.8, 1.2))
+    links = resonator(ticks, [jitter(760, 0.1), 1430, 2280, 3150], [0.03, 0.02, 0.012, 0.008], [1.0, 0.6, 0.35, 0.2])
+    rattle = bandpass(noise(s), 1800, 2.0) * env_ad(s, 0.05, s - 0.5, 0.4) * 0.15
+    end = at(mix(metal_hit(3.2, 0.5, 0.5) * 0.7, thump(46, 0.6, 0.15), rec("impactMetal_heavy", i, 0.5, 0.5)), s - 0.35)
+    return reverb(lowpass(mix(links * 0.6, rattle, motor(s, 31, 0.45), end), 2600), 1.8, 2200, 0.35)
+
+
+def collar_latch(i):
+    """The boat drawn up against the quay and made fast: stone and steel meeting, then the collar's latch."""
+    return reverb(lowpass(mix(thump(38, 1.1, 0.32), metal_hit(4.6, 0.4, 0.75) * 0.6, lowpass(noise(0.5), 500) * env_exp(0.5, 0.12) * 0.4,
+                              at(mix(click_hard() * 0.5, metal_hit(1.2, 1.0, 0.12) * 0.45), 0.45),
+                              rec("impactMetal_heavy", i + 3, 0.45, 0.7)), 2400), 2.6, 1800, 0.4)
+
+
+def valve_turn(i):
+    """The airlock's flood valve: a stiff wheel squealing round, and the gate giving."""
+    return reverb(mix(wheel_squeal(jitter(0.75, 0.1)) * 0.8, at(metal_hit(1.0, 0.9, 0.12) * 0.5, 0.62),
+                      at(rec("impactMetal_light", i, 0.7, 0.4), 0.62)), 0.9, 3000, 0.22)
+
+
+def airlock_equalize(i):
+    """The water reaches the top (or the floor): the pressure meets with a deep knock, a hiss and a last gurgle."""
+    return reverb(mix(thump(52, 0.7, 0.16), metal_hit(2.8, 0.5, 0.4) * 0.5, at(hiss(1.3, 1500, 2.0, 0.02, 0.9) * 0.45, 0.05),
+                      at(bubbles(0.9, 18, 180, 700) * 0.4, 0.12)), 1.6, 2400, 0.32)
+
+
+def footstep_silt(i):
+    """A lead boot coming down in silt: a soft, heavy thud and a puff of grit, already under water."""
+    return underwater(mix(thump(jitter(68, 0.1), 0.28, 0.08) * 0.7,
+                          lowpass(noise(0.3), 900) * env_ad(0.3, 0.012, 0.06, 0.22) * 0.5,
+                          lowpass(rec("footstep_concrete", i, 0.68, 0.45), 1500)), 1200)
+
+
+def footstep_stone(i):
+    """A lead boot on flagstone: a hard heel and the grit under it."""
+    return reverb(mix(thump(jitter(82, 0.1), 0.2, 0.05) * 0.6, lowpass(rec("footstep_concrete", i + 2, 0.74, 0.9), 3500),
+                      bandpass(noise(0.05), 1800, 1.5) * env_exp(0.05, 0.01) * 0.15), 0.8, 3000, 0.16)
+
+
+def flood_loop(seconds):
+    """The sea coming into the airlock: a low rush, churning water and bubbles."""
+    t = t_axis(seconds)
+    rush = spectral(noise(seconds), lambda f: (f > 60) * np.exp(-f / 1800.0)) * (0.85 + 0.15 * np.sin(2 * np.pi * 0.23 * t))
+    churn = bandpass(noise(seconds), 400, 1.5) * (0.6 + 0.4 * np.sin(2 * np.pi * 1.7 * t) ** 2) * 0.5
+    bub = lowpass(bubbles(seconds, int(seconds * 40), 150, 700), 1500)[: len(rush)] * 0.5
+    return rush + churn + bub
+
+
+def pump_loop(seconds):
+    """The bilge pump drawing the airlock down: a steady motor, the piston's knock and the drain gurgling."""
+    t = t_axis(seconds)
+    phase = 2 * np.pi * 44.0 * t
+    hum = lowpass(sum(np.sin(phase * h + h) / h ** 0.8 for h in range(1, 9)), 1200) * 0.5
+    knock = np.zeros_like(t)
+    for k in range(int(seconds / 0.5)):
+        knock[int(k * 0.5 * SR)] = 1.0
+    knock = resonator(knock, [70, 160], [0.06, 0.03])[: len(t)] * 0.35
+    gurgle = lowpass(bubbles(seconds, int(seconds * 22), 90, 380), 900)[: len(t)] * 0.45
+    return hum + knock + gurgle
+
+
+def make_chapel():
+    """Run last, on its own seed, so adding these left every earlier clip byte-identical (and "chapel" alone matches)."""
+    global rng
+    rng = np.random.default_rng(2611)
+    sfx("AnchorChain", 2, anchor_chain, 0.85)
+    sfx("CollarLatch", 2, collar_latch, 0.85)
+    sfx("ValveTurn", 3, valve_turn, 0.8)
+    sfx("AirlockEqualize", 2, airlock_equalize, 0.85)
+    sfx("FootstepSilt", 6, footstep_silt, 0.8)
+    sfx("FootstepStone", 6, footstep_stone, 0.85)
+    make_loop("Loop_AirlockFlood", 8.0, flood_loop, peak=0.75)
+    make_loop("Loop_AirlockPump", 6.0, pump_loop, peak=0.7)
+
+
 if __name__ == "__main__":
     import sys
     if "nav" in sys.argv[1:]:
         make_nav()
         print("nav sfx written")
+        sys.exit(0)
+    if "chapel" in sys.argv[1:]:
+        make_chapel()
+        print("chapel sfx written")
         sys.exit(0)
     make_all()
     make_loop("Loop_Engine", 8.0, engine_loop)
@@ -593,4 +685,5 @@ if __name__ == "__main__":
     make_loop("Loop_BreathExert", 60.0 / 26 * 6, lambda s: breathing(s, 26, 1.0, 0.0, 2), xfade=0.25, peak=0.7)
     make_loop("Loop_BreathFear", 60.0 / 32 * 8, lambda s: breathing(s, 32, 0.9, 1.0, 3), xfade=0.2, peak=0.7)
     make_nav()
+    make_chapel()
     print("sfx:", len(os.listdir(SFX)), "files; loops:", sorted(os.listdir(LOOPS)))

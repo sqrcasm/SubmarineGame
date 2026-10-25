@@ -217,8 +217,14 @@ namespace SubGame
         {
             DiverController local = DiverController.Local;
             if (local == null) return Space.Interior;
-            if (local.CurrentInterior != null) return Space.Interior;
             Vector3 ear = local.CameraTransform.position;
+            if (local.CurrentInterior != null)
+            {
+                // With the head under the flooded airlock's water, the boat sounds like the sea (milestone 2).
+                SubAirlock airlock = local.CurrentInterior.Airlock;
+                return airlock != null && airlock.SubmergesWorld(ear, out _) ? Space.Underwater : Space.Interior;
+            }
+
             WaterWorld water = WaterWorld.Instance;
             if (water == null) return Space.Exterior;
             if (water.IsUnderwater(ear)) return Space.Underwater;

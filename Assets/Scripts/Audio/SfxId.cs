@@ -62,5 +62,13 @@ namespace SubGame
         DistantMoan = 90,
         DistantKnock = 91,
         WhaleCall = 92,
+
+        // the dive (milestone 2): the anchor, the airlock, the bottom
+        AnchorChain = 100,
+        CollarLatch = 101,
+        ValveTurn = 102,
+        AirlockEqualize = 103,
+        FootstepSilt = 104,
+        FootstepStone = 105,
     }
 }

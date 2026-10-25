@@ -547,3 +547,78 @@ MonoBehaviour:
     maxDistance: 500
     cooldown: 5
     group: {fileID: -2165759693528628272, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
+  - id: 100
+    clips:
+    - {fileID: 8300000, guid: 20e7251feec5edf4da07a519714214b7, type: 3}
+    - {fileID: 8300000, guid: bec90707f6694cc409b46afa1a52f7e8, type: 3}
+    volume: 0.6230172
+    pitch: {x: 0.96, y: 1.04}
+    spatialBlend: 1
+    minDistance: 4
+    maxDistance: 50
+    cooldown: 1
+    group: {fileID: -351834663766760445, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
+  - id: 101
+    clips:
+    - {fileID: 8300000, guid: 5dc66864f7c79b6439dbdd4d321e0e77, type: 3}
+    - {fileID: 8300000, guid: dcf9ddfa26110b044924cd6c099b778f, type: 3}
+    volume: 0.6538829
+    pitch: {x: 0.96, y: 1.04}
+    spatialBlend: 1
+    minDistance: 4
+    maxDistance: 50
+    cooldown: 1
+    group: {fileID: -351834663766760445, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
+  - id: 102
+    clips:
+    - {fileID: 8300000, guid: 767543ed7be040842b97bc560833b9fe, type: 3}
+    - {fileID: 8300000, guid: 59ba1add4e938414c9e0df0993a0c627, type: 3}
+    - {fileID: 8300000, guid: 7db929cce58e47e4185c04af7d7f1cf9, type: 3}
+    volume: 0.56169426
+    pitch: {x: 0.94, y: 1.06}
+    spatialBlend: 1
+    minDistance: 1
+    maxDistance: 10
+    cooldown: 0.3
+    group: {fileID: -351834663766760445, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
+  - id: 103
+    clips:
+    - {fileID: 8300000, guid: 372cb5d656bad484eae009de789d56ff, type: 3}
+    - {fileID: 8300000, guid: 48b0fffe8fd68e648aae5401d18f5ed4, type: 3}
+    volume: 0.43176755
+    pitch: {x: 0.96, y: 1.04}
+    spatialBlend: 1
+    minDistance: 1.5
+    maxDistance: 16
+    cooldown: 0.5
+    group: {fileID: -351834663766760445, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
+  - id: 104
+    clips:
+    - {fileID: 8300000, guid: 7f09fd4b8d7c3de49b85742aacbfa9e4, type: 3}
+    - {fileID: 8300000, guid: 6b9836b47a323c445b6af9e3025154da, type: 3}
+    - {fileID: 8300000, guid: 11ce56cbda566e9448fc2dd00f4c30f0, type: 3}
+    - {fileID: 8300000, guid: 1655d63beb4a23c46a10bf00f8313653, type: 3}
+    - {fileID: 8300000, guid: 83f8920995a75be4fba75189ec47c9b3, type: 3}
+    - {fileID: 8300000, guid: 68d221f8d3aaad440b749092fc90be82, type: 3}
+    volume: 0.4893091
+    pitch: {x: 0.9, y: 1.1}
+    spatialBlend: 1
+    minDistance: 1
+    maxDistance: 12
+    cooldown: 0.05
+    group: {fileID: -351834663766760445, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
+  - id: 105
+    clips:
+    - {fileID: 8300000, guid: 8549d15957ec2aa4590733ef7751c49d, type: 3}
+    - {fileID: 8300000, guid: d44b73d6b2b62d546b6df238e7afefe0, type: 3}
+    - {fileID: 8300000, guid: 0fc8954b85ae3ad4bae7a69d7df584a1, type: 3}
+    - {fileID: 8300000, guid: 6406efd13571f7549853add28769711a, type: 3}
+    - {fileID: 8300000, guid: fa179b5710443f640a18ec702f4383d6, type: 3}
+    - {fileID: 8300000, guid: 6ae9f0e5bdda4eb4c82b0385052a4fb3, type: 3}
+    volume: 0.67556435
+    pitch: {x: 0.9, y: 1.1}
+    spatialBlend: 1
+    minDistance: 1
+    maxDistance: 14
+    cooldown: 0.05
+    group: {fileID: -351834663766760445, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}

@@ -90,6 +90,14 @@ namespace SubGame.EditorTools
             { SfxId.DistantMoan, S(-20f, 30f, 400f, "Ambience", 0.8f, 0.15f, 3f) },
             { SfxId.DistantKnock, S(-21f, 20f, 200f, "Ambience", 0.85f, 0.1f, 2f) },
             { SfxId.WhaleCall, S(-22f, 40f, 500f, "Ambience", 0.7f, 0.1f, 5f) },
+            // The dive (milestone 2): the anchor and the collar are ship mechanics heard through the hull, the valve and
+            // the airlock's knock are foley in a steel room, and the boots on the bottom sit under the deck's footsteps.
+            { SfxId.AnchorChain, S(-15f, 4f, 50f, "Sfx", 1f, 0.04f, 1f) },
+            { SfxId.CollarLatch, S(-14f, 4f, 50f, "Sfx", 1f, 0.04f, 1f) },
+            { SfxId.ValveTurn, S(-19f, 1f, 10f, "Sfx", 1f, 0.06f, 0.3f) },
+            { SfxId.AirlockEqualize, S(-17f, 1.5f, 16f, "Sfx", 1f, 0.04f, 0.5f) },
+            { SfxId.FootstepSilt, S(-23f, 1f, 12f, "Sfx", 1f, 0.1f, 0.05f) },
+            { SfxId.FootstepStone, S(-22f, 1f, 14f, "Sfx", 1f, 0.1f, 0.05f) },
         };
 
         private const string LoudnessPath = "Art/AudioSource/loudness.json";
@@ -209,6 +217,8 @@ namespace SubGame.EditorTools
                     "HumLoop" => "Loop_Hum",
                     "PropLoop" => "Loop_Prop",
                     "FlowLoop" => "Loop_Flow",
+                    "AirlockFloodLoop" => "Loop_AirlockFlood",
+                    "AirlockPumpLoop" => "Loop_AirlockPump",
                     _ => null,
                 };
                 if (clipName == null) continue;
