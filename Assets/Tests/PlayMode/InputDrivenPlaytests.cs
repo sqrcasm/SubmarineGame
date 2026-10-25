@@ -90,6 +90,12 @@ namespace SubGame.Tests
         [UnityTest, Timeout(1500000)]
         public IEnumerator Chapel_WholeDive_MoorLockOutWalkCarryHome_ThroughRealInput() => Run("chapel", 1300f);
 
+        /// <summary>Milestone 2's edge cases (improvement pass 1): the valve spammed, the hatch under way, off the quay into
+        /// the berth and back, the shelf's lip, scrap set down facing the boat, the bell's hole, the hatch's doorway, a dry
+        /// tank at the collar, and the dock clearing the ruin (about 13 minutes).</summary>
+        [UnityTest, Timeout(1500000)]
+        public IEnumerator Chapel_EdgeCases_BerthShelfHatchDropTowAndDock_ThroughRealInput() => Run("chapeledge", 1300f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

@@ -116,6 +116,30 @@ namespace SubGame.Tests
         }
 
         [Test]
+        public void Mooring_HeightExcess_IsWhatTheDashAsksToDiveOrRise()
+        {
+            MooringWindow w = MooringWindow.Default;
+            Assert.AreEqual(0f, MooringRules.HeightExcess(w, new Vector3(0f, 3.9f, 0f)), 1e-5f, "inside the band");
+            Assert.AreEqual(2f, MooringRules.HeightExcess(w, new Vector3(0f, 6f, 0f)), 1e-5f, "2 m too high: dive 2");
+            Assert.AreEqual(-1.5f, MooringRules.HeightExcess(w, new Vector3(0f, -5.5f, 0f)), 1e-5f, "1.5 m too low: rise 1.5");
+            // The window's check and the dash's figures agree (pass 1: the dash had its own copy of the rule).
+            Assert.AreEqual(MooringFault.TooHigh, MooringRules.Check(w, new Vector3(1f, 6f, 0f), 0f, 0f, out float dive));
+            Assert.AreEqual(MooringRules.HeightExcess(w, new Vector3(1f, 6f, 0f)), dive, 1e-5f);
+        }
+
+        [Test]
+        public void Airlock_SaysWhyEachDoorWaits_InEveryPhase()
+        {
+            var a = new AirlockModel();
+            a.Set(AirlockPhase.Flooding, 0.4f);
+            Assert.IsFalse(a.CanOpenInner(AtSea(true, true, true), out string why));
+            StringAssert.Contains("Flooding", why, "while it floods the inner door says so, not 'flooded'");
+            a.Set(AirlockPhase.Draining, 0.4f);
+            Assert.IsFalse(a.CanOpenOuter(new AirlockContext(true, false, true, true), out why), "docked, the hatch waits for the pumps");
+            StringAssert.Contains("pumps", why);
+        }
+
+        [Test]
         public void Mooring_AnchorDropsOnlyInTheWindowAtSea_AndLiftsOnlyWhenMoored()
         {
             Assert.IsFalse(MooringRules.CanDropAnchor(true, false, false, true, true, null, out _), "docked");

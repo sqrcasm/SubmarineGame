@@ -312,6 +312,10 @@ namespace SubGame.Playtest
             Check(paceLoaded < paceIn * 0.8f, "the eagle's weight slows the walk back");
             // From behind, toward the boat's lights (from ahead, the helmet lamp burns the brass out at arm's length).
             if (!string.IsNullOrEmpty(m2Tag)) yield return M2ThirdPerson("07_carrying_the_eagle_back", d.transform, new Vector3(1.5f, 1.6f, -2.6f), new Vector3(-0.3f, 0.9f, 2.5f));
+            if (!string.IsNullOrEmpty(m2Tag)) yield return M2WalkStrip("strip_carry_eagle", C(0.2f, -17.4f));
+            // What the diver sees carrying it: the eagle in the arms under the helmet lamp, about 50 degrees down.
+            yield return LookAtPoint(d.CameraTransform.position + d.transform.forward * 1.2f + Vector3.down * 1.4f);
+            yield return M2Shot("08_first_person_with_the_eagle");
             yield return WalkPath(new[] { C(0.2f, -17.4f), C(0.3f, -21f) }, 0.5f);
             if (!string.IsNullOrEmpty(m2Tag)) yield return M2Free("02_moored_at_the_quay", d.Position + new Vector3(-3.5f, 2.6f, -9f), sub.transform.position + Vector3.up * 0.5f);
 
