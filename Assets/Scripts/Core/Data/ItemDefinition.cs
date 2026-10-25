@@ -23,6 +23,8 @@ namespace SubGame.Core
         [SerializeField] private Vector2Int valueRange = new Vector2Int(10, 20);
         [SerializeField] private int buyPrice = 50;
         [SerializeField] private float weightKg = 1f;
+        [Tooltip("A heavy piece: it takes both hands and every carry slot (GameplayLoop §6.5).")]
+        [SerializeField] private bool twoHanded;
         [SerializeField] private Sprite icon;
         [SerializeField] private GameObject worldPrefab;
 
@@ -33,6 +35,7 @@ namespace SubGame.Core
         public Vector2Int ValueRange => valueRange;
         public int BuyPrice => buyPrice;
         public float WeightKg => weightKg;
+        public bool TwoHanded => twoHanded;
         public Sprite Icon => icon;
         public GameObject WorldPrefab => worldPrefab;
 
@@ -56,6 +59,8 @@ namespace SubGame.Core
             buyPrice = newBuyPrice;
             weightKg = newWeight;
         }
+
+        public void EditorSetTwoHanded(bool heavy) => twoHanded = heavy;
 
         public void EditorSetPrefab(GameObject prefab) => worldPrefab = prefab;
 #endif

@@ -28,6 +28,10 @@ namespace SubGame.Core
 
         [Header("Player")]
         [SerializeField, Min(1)] private int carrySlots = 4;
+        [Tooltip("Each kilogram carried takes this share off the diver's speed, on land and on the seabed (GameplayLoop §6.5)...")]
+        [SerializeField, Range(0f, 0.05f)] private float carrySlowPerKg = 0.012f;
+        [Tooltip("...but the diver never drops below this share of their speed.")]
+        [SerializeField, Range(0.1f, 1f)] private float carryMinSpeed = 0.5f;
 
         [Header("The contract (quota cycle, GameplayLoop §3)")]
         [Tooltip("The first cycle's quota, before the difficulty and crew-size multipliers.")]
@@ -66,6 +70,8 @@ namespace SubGame.Core
         public float BreachPatchFraction => breachPatchFraction;
         public string CurrencySymbol => currencySymbol;
         public int CarrySlots => carrySlots;
+        public float CarrySlowPerKg => carrySlowPerKg;
+        public float CarryMinSpeed => carryMinSpeed;
         public int FirstQuota => firstQuota;
         public float QuotaGrowth => quotaGrowth;
         public int QuotaStep => quotaStep;
@@ -130,6 +136,12 @@ namespace SubGame.Core
             towFeeFraction = feeFraction;
             towFeeMinimum = feeMinimum;
             breachPatchFraction = breachPatch;
+        }
+
+        public void EditorSetupCarry(float slowPerKg, float minSpeed)
+        {
+            carrySlowPerKg = slowPerKg;
+            carryMinSpeed = minSpeed;
         }
 
         public void EditorSetupContract(int quota, float growth, int step, int dives, float[] crewMultipliers, float broker,
