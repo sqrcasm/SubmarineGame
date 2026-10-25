@@ -62,14 +62,17 @@ namespace SubGame
         public string GetPrompt(DiverController diver)
         {
             if (!IsSpawned) return null;
-            if (diver.Inventory != null && diver.Inventory.IsFull) return "Hands full (G to drop)";
+            if (diver.Inventory != null && !diver.Inventory.CanAdd(itemIndex.Value))
+                return item != null && item.TwoHanded && diver.Inventory.Count > 0 ? "Needs both hands (G to drop)" : "Hands full (G to drop)";
             int v = value.Value;
             if (v != promptValue || prompt == null)
             {
                 promptValue = v;
                 GameConfig config = GameSession.ActiveConfig;
                 string money = config != null ? config.FormatMoney(v) : v.ToString();
-                prompt = "Pick up " + (item != null ? item.DisplayName : "scrap") + "  (" + money + ")";
+                prompt = item != null && item.TwoHanded
+                    ? "Lift " + item.DisplayName + ", both hands  (" + money + ")"
+                    : "Pick up " + (item != null ? item.DisplayName : "scrap") + "  (" + money + ")";
             }
 
             return prompt;
@@ -77,7 +80,7 @@ namespace SubGame
 
         public void Interact(DiverController diver)
         {
-            if (diver.Inventory == null || diver.Inventory.IsFull)
+            if (diver.Inventory == null || !diver.Inventory.CanAdd(itemIndex.Value))
             {
                 AudioDirector.PlayUI(SfxId.UiDeny);
                 return;

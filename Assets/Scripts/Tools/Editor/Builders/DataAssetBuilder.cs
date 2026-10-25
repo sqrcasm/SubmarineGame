@@ -23,6 +23,7 @@ namespace SubGame.EditorTools
             public int Price;
             public float Kg;
             public bool NotStocked;
+            public bool TwoHanded;
         }
 
         public static readonly (string id, string mesh)[] ScrapMeshes =
@@ -33,6 +34,10 @@ namespace SubGame.EditorTools
             ("scrap_pressure_gauge", "SM_Scrap_PressureGauge"),
             ("scrap_idol", "SM_Scrap_Idol"),
             ("scrap_lantern", "SM_Scrap_Lantern"),
+            // The Sunken Chapel's own pieces (milestone 2).
+            ("scrap_chalice", "SM_Scrap_Chalice"),
+            ("scrap_thurible", "SM_Scrap_Thurible"),
+            ("scrap_lectern_eagle", "SM_Scrap_LecternEagle"),
         };
 
         private static readonly ItemSpec[] Items =
@@ -43,6 +48,11 @@ namespace SubGame.EditorTools
             new ItemSpec { Id = "scrap_pressure_gauge", Name = "Pressure Gauge", Desc = "Pegged past the red. Somebody went too deep.", Category = ItemCategory.Scrap, Value = new Vector2Int(45, 80), Kg = 2f },
             new ItemSpec { Id = "scrap_idol", Name = "Verdigris Idol", Desc = "Many-eyed and faintly warm. The buyers ask no questions.", Category = ItemCategory.Scrap, Value = new Vector2Int(150, 260), Kg = 5f },
             new ItemSpec { Id = "scrap_lantern", Name = "Storm Lantern", Desc = "Brass hurricane lamp, glass intact. A small mercy.", Category = ItemCategory.Scrap, Value = new Vector2Int(35, 60), Kg = 2f },
+            // The chapel's pieces (milestone 2, GameplayLoop §8: ruin-specific scrap). The eagle is the heavy one: both hands,
+            // every slot, and at 32 kg it slows its carrier by more than a third (CarryModel).
+            new ItemSpec { Id = "scrap_chalice", Name = "Gilt Chalice", Desc = "Silver-gilt, the bowl still bright inside. Somebody kept polishing it after the water came in.", Category = ItemCategory.Scrap, Value = new Vector2Int(70, 120), Kg = 1.2f },
+            new ItemSpec { Id = "scrap_thurible", Name = "Thurible", Desc = "A censer on three chains. The lid is packed with something that isn't incense.", Category = ItemCategory.Scrap, Value = new Vector2Int(45, 85), Kg = 2.5f },
+            new ItemSpec { Id = "scrap_lectern_eagle", Name = "Lectern Eagle", Desc = "Brass, wings spread to carry the Book, broken off its column. Both hands, and mind your back.", Category = ItemCategory.Scrap, Value = new Vector2Int(220, 320), Kg = 32f, TwoHanded = true },
             new ItemSpec { Id = "supply_patch_kit", Name = "Hull Patch Kit", Desc = "Rivets, sealant and a prayer. The crew patches the worst leak when the hull drops below a third (+25 %).", Category = ItemCategory.Supply, Price = 80, Kg = 8f },
             // Not stocked (CR-22): nothing in the game uses them yet, so the locker doesn't sell them. The assets stay.
             new ItemSpec { Id = "supply_flares", Name = "Flare Bundle", Desc = "Six magnesium flares. The dark is very large.", Category = ItemCategory.Supply, Price = 35, Kg = 2f, NotStocked = true },
@@ -67,6 +77,7 @@ namespace SubGame.EditorTools
             {
                 var item = BuildUtil.LoadOrCreate<ItemDefinition>($"{Root}/Items/{spec.Id}.asset");
                 item.EditorSetup(spec.Id, spec.Name, spec.Desc, spec.Category, spec.Value, spec.Price, spec.Kg);
+                item.EditorSetTwoHanded(spec.TwoHanded);
                 EditorUtility.SetDirty(item);
                 allItems.Add(item);
                 if (spec.Category == ItemCategory.Supply && !spec.NotStocked) stock.Add(item);
@@ -97,12 +108,33 @@ namespace SubGame.EditorTools
                     T(700, "+200 m sonar range", M(SubStat.SonarRange, ModifierOp.Add, 200f))),
             };
 
+            // The chapel is built in the station scene at its marker (ChapelBuilder, D-108), so it loads no scene of its own.
             var maps = new List<MapDefinition>
             {
-                Map("map_chapel", "The Sunken Chapel", "A drowned seminary on the shelf edge. Shallow enough for a first salvage run.", "Ruin_Chapel", 420f, 140f, 2, true, water),
+                Map("map_chapel", "The Sunken Chapel", "A drowned seminary on the shelf edge. Shallow enough for a first salvage run.", string.Empty, 420f, 140f, 2, true, water),
                 Map("map_foundry", "Drowned Foundry", "Furnaces and gantries down the slope. Something keeps the boilers warm.", "Ruin_Foundry", 950f, 260f, 3, true, water),
                 Map("map_cathedral", "Trench Cathedral", "Uncharted. The hydrophones pick up singing.", "Ruin_Cathedral", 2100f, 640f, 5, false, water),
             };
+
+            // The ruins' salvage (milestone 2, GameplayLoop §8). The chapel holds 14-17 pieces a dive, the eagle among them:
+            // commons near the porch, the censers and gauges from the nave on, the chalices and the compass from the
+            // chancel, the idol only in the crypt, so the best of it lies deepest. Its band, x0.8-0.9, is from the balance
+            // simulation on the real ruin and timed trips (D-117): the intended crew's dive grosses about $900, inside §8's
+            // $800-1,000, and Q3 still needs the foundry. The foundry's band is §8's 2-2.5x; its table waits for its ruin
+            // (milestone 8).
+            ItemDefinition I(string itemId) => allItems.First(i => i.Id == itemId);
+            maps[0].EditorSetupLoot(new Vector2(0.8f, 0.9f), new Vector2Int(14, 17), new List<LootEntry>
+            {
+                new LootEntry(I("scrap_lantern"), 14f, 0),
+                new LootEntry(I("scrap_brass_gear"), 12f, 0),
+                new LootEntry(I("scrap_copper_coil"), 9f, 0),
+                new LootEntry(I("scrap_pressure_gauge"), 8f, 1),
+                new LootEntry(I("scrap_thurible"), 12f, 1),
+                new LootEntry(I("scrap_compass"), 6f, 2),
+                new LootEntry(I("scrap_chalice"), 9f, 2),
+                new LootEntry(I("scrap_idol"), 3f, 3),
+            }, new List<ItemDefinition> { I("scrap_lectern_eagle") });
+            maps[1].EditorSetupLoot(new Vector2(1.8f, 2.3f), new Vector2Int(14, 18), new List<LootEntry>(), new List<ItemDefinition>());
 
             // The last column is the quota multiplier (milestone 1): it compounds with the scrap price multiplier.
             var difficulties = new List<DifficultyDefinition>
@@ -123,6 +155,9 @@ namespace SubGame.EditorTools
             // The emergency tow (CR-05, D-13): a quarter of the funds, at least $60. A breached hull is patched to 10 % for
             // it (PT-017, D-49).
             config.EditorSetupTow(0.25f, 60, 0.1f);
+            // Carrying (GameplayLoop §6.5, milestone 2): each kilogram takes 1.2 % off the diver's speed, down to half. Four
+            // commons (about 12-20 kg) leave 76-86 %; the 32 kg eagle leaves 62 %.
+            config.EditorSetupCarry(0.012f, 0.5f);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");

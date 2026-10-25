@@ -85,6 +85,9 @@ namespace SubGame
         private SubmarineStats stats;
         private readonly List<ScrapRecord> scrapScratch = new List<ScrapRecord>();
         private readonly List<CarriedItem> carriedScratch = new List<CarriedItem>();
+        private readonly List<ScrapSpawnPoint> lootSpawns = new List<ScrapSpawnPoint>();
+        private readonly List<LootPoint> lootPoints = new List<LootPoint>();
+        private readonly List<LootDrop> lootDrops = new List<LootDrop>();
 
         public GameConfig Config => config;
         public ExpeditionState State => state;
@@ -252,14 +255,15 @@ namespace SubGame
             ServerSpawnStash();
         }
 
-        /// <summary>The station's one-off scrap (the dock stash) that this ledger hasn't taken yet.</summary>
+        /// <summary>The station's one-off scrap (the dock stash) that this ledger hasn't taken yet. (A ruin's loot points are
+        /// rolled at each launch instead: <see cref="ServerRollRuin"/>.)</summary>
         private void ServerSpawnStash()
         {
             List<ScrapSpawnPoint> points = ScrapSpawnPoint.All;
             for (int i = 0; i < points.Count; i++)
             {
                 ScrapSpawnPoint p = points[i];
-                if (p == null || p.Item == null) continue;
+                if (p == null || p.Item == null || p.Map != null) continue;
                 if (state != null && state.collectedSpawns.Contains(p.SpawnId)) continue;
                 int index = config.IndexOfItem(p.Item);
                 int value = p.PresetValue > 0 ? p.PresetValue : p.Item.RollValue(Random);
@@ -278,6 +282,57 @@ namespace SubGame
             }
 
             ServerSpawnStash();
+        }
+
+        /// <summary>
+        /// The plotted ruin's salvage for this dive (milestone 2, GameplayLoop §8): its spawn table rolled over its loot
+        /// points when the boat launches. Ruin loot is new every dive, not a one-off like the stash, so nothing about it goes
+        /// in the save; whatever an earlier dive left lying at sea is cleared first.
+        /// </summary>
+        private void ServerRollRuin(MapDefinition map)
+        {
+            ServerClearSea();
+            if (map == null || config == null) return;
+            lootSpawns.Clear();
+            lootPoints.Clear();
+            List<ScrapSpawnPoint> all = ScrapSpawnPoint.All;
+            for (int i = 0; i < all.Count; i++)
+            {
+                if (all[i] == null || all[i].Map != map) continue;
+                lootSpawns.Add(all[i]);
+                lootPoints.Add(all[i].LootPoint);
+            }
+
+            RuinLoot.Roll(map, lootPoints, Random, lootDrops);
+            int total = 0;
+            for (int i = 0; i < lootDrops.Count; i++)
+            {
+                LootDrop d = lootDrops[i];
+                Transform at = lootSpawns[d.Point].transform;
+                ServerSpawnScrap(new CarriedItem(config.IndexOfItem(d.Item), d.Value), at.position, at.rotation);
+                total += d.Value;
+            }
+
+            Debug.Log($"[Ruin] {map.Id}: {lootDrops.Count} pieces on {lootPoints.Count} points, value {total}");
+        }
+
+        /// <summary>The boat is home (docked or towed): whatever lies at sea, the ruin's salvage and anything dropped outside,
+        /// is lost to it. Scrap in the station stays. Returns the pieces cleared.</summary>
+        public int ServerClearSea()
+        {
+            if (!IsServer) return 0;
+            int cleared = 0;
+            WaterWorld water = WaterWorld.Instance;
+            foreach (ScrapPickup pickup in FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude))
+            {
+                if (pickup == null || !pickup.IsSpawned) continue;
+                if (water != null && water.TryGetPocket(pickup.transform.position, out AirPocketVolume pocket) && pocket.IsInterior) continue;
+                pickup.NetworkObject.Despawn(true);
+                cleared++;
+            }
+
+            if (cleared > 0) Debug.Log($"[Ruin] the boat is home: {cleared} pieces left at sea are gone");
+            return cleared;
         }
 
         /// <summary>Records that the scrap from a spawn point was taken, so it does not respawn on the next session.</summary>
@@ -767,6 +822,7 @@ namespace SubGame
             TransactionResult dive = economy.BeginDive();
             if (!dive.Success) Debug.LogWarning("[Quota] forced launch not counted: " + dive.Message);
             ServerCommit();
+            ServerRollRuin(SelectedMap);
         }
 
         /// <summary>Back in the cradle, docked or towed home: the dive is used (the last one makes it audit day). The
@@ -776,6 +832,7 @@ namespace SubGame
             if (!IsServer) return;
             TransactionResult dive = economy.EndDive();
             if (dive.Success) Debug.Log($"[Quota] {dive.Message} Cycle {state.cycle}: sold {state.soldThisCycle} of {state.quotaTarget}.");
+            ServerClearSea();
             ServerCommit();
             if (dive.Success && state.auditDay) AuditDueRpc(state.cycle, state.quotaTarget, state.soldThisCycle);
         }

@@ -19,5 +19,6 @@ MonoBehaviour:
   valueRange: {x: 70, y: 110}
   buyPrice: 0
   weightKg: 3
+  twoHanded: 0
   icon: {fileID: 0}
   worldPrefab: {fileID: 7249934340496968908, guid: c9ceb48bc6435a0479ddca2a563a382d, type: 3}

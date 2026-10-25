@@ -22,3 +22,7 @@ MonoBehaviour:
   threatLevel: 5
   unlocked: 0
   environment: {fileID: 11400000, guid: 93242aaa2a569554186a4aeb0e507900, type: 2}
+  valueBand: {x: 1, y: 1}
+  lootCount: {x: 12, y: 16}
+  loot: []
+  guaranteedLoot: []

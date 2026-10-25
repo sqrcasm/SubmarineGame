@@ -31,13 +31,20 @@ namespace SubGame
 
     /// <summary>
     /// What a diver is carrying by hand (server-authoritative list, replicated to everyone). Scrap is either sold at the
-    /// salvage counter directly from the hands or stowed in the submarine's cargo hold.
+    /// salvage counter directly from the hands or stowed in the submarine's cargo hold. A heavy piece takes both hands and
+    /// every slot, and the weight carried slows the diver (milestone 2, <see cref="CarryModel"/>); every peer works both
+    /// out from the replicated list, so the animation slows with the walk.
     /// </summary>
     public class PlayerInventory : NetworkBehaviour
     {
         [SerializeField] private float dropDistance = 0.8f;
+        [Tooltip("How far below a diver at sea a dropped piece looks for the bottom (it sinks to it).")]
+        [SerializeField] private float dropReach = 120f;
 
         private NetworkList<CarriedItem> items;
+        private int usedSlots;
+        private float totalKg;
+        private float speedFactor = 1f;
 
         public event Action Changed;
 
@@ -53,7 +60,23 @@ namespace SubGame
             }
         }
 
-        public bool IsFull => items.Count >= Capacity;
+        /// <summary>Slots in use: a two-handed piece takes all of them.</summary>
+        public int UsedSlots => usedSlots;
+        public bool IsFull => usedSlots >= Capacity;
+        /// <summary>Kilograms carried (ItemDefinition.Kg).</summary>
+        public float TotalKg => totalKg;
+        /// <summary>The share of the diver's speed the load leaves, 1 empty-handed.</summary>
+        public float SpeedFactor => speedFactor;
+
+        /// <summary>True when the hands have room for a piece of this item.</summary>
+        public bool CanAdd(int itemIndex)
+        {
+            GameConfig config = GameSession.ActiveConfig;
+            if (config == null) return !IsFull;
+            return CarryModel.CanAdd(config, usedSlots, ItemAt(config, itemIndex));
+        }
+
+        private static ItemDefinition ItemAt(GameConfig config, int index) => config != null && index >= 0 && index < config.Items.Count ? config.Items[index] : null;
 
         public int TotalValue
         {
@@ -73,6 +96,7 @@ namespace SubGame
         public override void OnNetworkSpawn()
         {
             items.OnListChanged += OnListChanged;
+            Recount();
         }
 
         public override void OnNetworkDespawn()
@@ -80,14 +104,35 @@ namespace SubGame
             items.OnListChanged -= OnListChanged;
         }
 
-        private void OnListChanged(NetworkListEvent<CarriedItem> change) => Changed?.Invoke();
+        private void OnListChanged(NetworkListEvent<CarriedItem> change)
+        {
+            Recount();
+            Changed?.Invoke();
+        }
+
+        /// <summary>Slots, weight and the speed they leave, from the list (on change only, never per frame).</summary>
+        private void Recount()
+        {
+            GameConfig config = GameSession.ActiveConfig;
+            usedSlots = 0;
+            totalKg = 0f;
+            for (int i = 0; i < items.Count; i++)
+            {
+                ItemDefinition def = ItemAt(config, items[i].ItemIndex);
+                usedSlots += config != null ? CarryModel.SlotsFor(config, def) : 1;
+                totalKg += def != null ? def.WeightKg : 0f;
+            }
+
+            speedFactor = CarryModel.SpeedFactor(config, totalKg);
+        }
 
         // ------------------------------------------------------------------ server API
 
         public bool ServerTryAdd(CarriedItem item)
         {
-            if (!IsServer || IsFull) return false;
+            if (!IsServer || !CanAdd(item.ItemIndex)) return false;
             items.Add(item);
+            Recount();
             return true;
         }
 
@@ -97,6 +142,7 @@ namespace SubGame
             if (!IsServer || items.Count == 0) return false;
             item = items[items.Count - 1];
             items.RemoveAt(items.Count - 1);
+            Recount();
             return true;
         }
 
@@ -105,6 +151,7 @@ namespace SubGame
             if (!IsServer) return;
             for (int i = 0; i < items.Count; i++) into.Add(items[i]);
             items.Clear();
+            Recount();
         }
 
         // ------------------------------------------------------------------ owner requests
@@ -132,7 +179,11 @@ namespace SubGame
 
             Vector3 start = transform.position + transform.forward * dropDistance + Vector3.up * 1.0f;
             Vector3 spot = start + Vector3.down * 1.0f;
-            if (Physics.Raycast(start, Vector3.down, out RaycastHit hit, 4f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
+            // On land it lands at the feet; at sea it sinks to whatever is under it (milestone 2: dropped off a ledge or in
+            // a hop it used to hang in the water where it left the hands).
+            WaterWorld water = WaterWorld.Instance;
+            float reach = water != null && water.IsUnderwater(start) && !water.InSwimColumn(start) ? dropReach : 4f;
+            if (Physics.Raycast(start, Vector3.down, out RaycastHit hit, reach, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
                 spot = hit.point;
             session.ServerSpawnScrap(item, spot, Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
             DroppedRpc(spot);

@@ -2949,6 +2949,174 @@ def SM_Scrap_Lantern():
     return [mb.build()]
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# The Sunken Chapel's own pieces (milestone 2): a gilt chalice, a thurible on its chains and the lectern's brass eagle,
+# the one heavy, two-handed piece. Pivot at the base, like the lantern; read in the carry pose with -Z toward the eye.
+# ----------------------------------------------------------------------------------------------------------------------
+
+def _feather(mb, root, tip, side, up, width, thick, mat):
+    """One flat, pointed feather from root to tip: a thin slab, widest two thirds out, closing to a point."""
+    root, tip, side, up = Vector(root), Vector(tip), Vector(side).normalized(), Vector(up).normalized()
+    mid = root + (tip - root) * 0.68
+    h, w0, w1 = up * (thick * 0.5), side * (width * 0.32), side * (width * 0.5)
+    outline = [root - w0, mid - w1, tip, mid + w1, root + w0]
+    top = [p + h for p in outline]
+    bottom = [p - h for p in outline]
+    mb.poly([tuple(p) for p in top], mat, normal_u=tuple(up))
+    mb.poly([tuple(p) for p in reversed(bottom)], mat, normal_u=tuple(-up))
+    centre = sum(outline, Vector()) / len(outline)
+    for i in range(len(outline)):
+        j = (i + 1) % len(outline)
+        quad = [top[i], top[j], bottom[j], bottom[i]]
+        mid_e = (outline[i] + outline[j]) * 0.5
+        mb.poly([tuple(p) for p in quad], mat, normal_u=tuple((mid_e - centre).normalized()))
+
+
+@asset
+def SM_Scrap_Chalice():
+    """A silver-gilt chalice: a stepped, domed foot with a verdigris crust underneath, a knop set with six glass stones on
+    a slim stem, and a deep bell-shaped cup with an engraved band under the lip, gilt still bright inside."""
+    mb = MB("SM_Scrap_Chalice")
+    s = 32
+    foot = [(0.0, 0.0), (0.066, 0.0), (0.07, 0.003), (0.07, 0.008), (0.064, 0.011), (0.06, 0.016), (0.05, 0.026), (0.036, 0.036),
+            (0.022, 0.046), (0.013, 0.056)]
+    mb.lathe(foot, BRASS, segments=s, mats=[VERD] + [BRASS] * (len(foot) - 2))
+    stem = [(0.013, 0.056), (0.0115, 0.07), (0.016, 0.074), (0.026, 0.082), (0.028, 0.088), (0.026, 0.094), (0.016, 0.102),
+            (0.011, 0.107), (0.011, 0.118), (0.016, 0.121)]
+    mb.lathe(stem, BRASS, segments=24)
+    for k in range(6):                                  # the knop's stones
+        a = 2 * math.pi * k / 6
+        _scrap_sphere(mb, (0.0275 * math.cos(a), 0.088, 0.0275 * math.sin(a)), 0.0048, GLASS, seg=8, rows=4)
+    cup = [(0.016, 0.121), (0.03, 0.126), (0.042, 0.136), (0.05, 0.152), (0.054, 0.172), (0.056, 0.192), (0.058, 0.208),
+           (0.06, 0.214), (0.0575, 0.215), (0.0535, 0.208), (0.0515, 0.19), (0.0485, 0.166), (0.042, 0.146), (0.03, 0.134),
+           (0.0, 0.13)]
+    mb.lathe(cup, BRASS, segments=s)
+    mb.torus((0, 0.196, 0), (0, 1, 0), 0.0565, 0.0016, BRASS, seg_major=32, seg_minor=4)       # the engraved band
+    mb.torus((0, 0.188, 0), (0, 1, 0), 0.0558, 0.0012, BRASS, seg_major=32, seg_minor=4)
+    return [mb.build()]
+
+
+@asset
+def SM_Scrap_Thurible():
+    """A censer on three chains: a footed bowl, a domed lid pierced in rows (the holes black) under a spire, three lugs
+    and three chains up to a top plate and its ring. Pivot at the base."""
+    mb = MB("SM_Scrap_Thurible")
+    s = 28
+    bowl = [(0.0, 0.0), (0.035, 0.0), (0.038, 0.004), (0.034, 0.012), (0.03, 0.02), (0.046, 0.03), (0.06, 0.046), (0.067, 0.062),
+            (0.071, 0.071), (0.071, 0.077), (0.0, 0.077)]
+    mb.lathe(bowl, BRASS, segments=s, mats=[VERD, VERD] + [BRASS] * (len(bowl) - 3))
+    lid = [(0.0, 0.078), (0.068, 0.078), (0.066, 0.086), (0.06, 0.1), (0.05, 0.116), (0.036, 0.13), (0.022, 0.14), (0.016, 0.146),
+           (0.019, 0.152), (0.012, 0.158), (0.009, 0.176), (0.004, 0.19), (0.0, 0.196)]
+    mb.lathe(lid, BRASS, segments=s)
+    # Piercings: rows of small dark lozenges standing just proud of the dome.
+    for row, (y, r, n) in enumerate(((0.092, 0.0635, 14), (0.107, 0.055, 12), (0.122, 0.0435, 10))):
+        for k in range(n):
+            a = 2 * math.pi * (k + 0.5 * (row % 2)) / n
+            nrm = Vector((math.cos(a), 0.55, math.sin(a))).normalized()
+            c = Vector((r * math.cos(a), y, r * math.sin(a))) + nrm * 0.0012
+            side = Vector((-math.sin(a), 0.0, math.cos(a)))
+            up = side.cross(nrm).normalized()
+            q = [c + side * 0.0035 + up * 0.005, c - side * 0.0035 + up * 0.005, c - side * 0.0035 - up * 0.005, c + side * 0.0035 - up * 0.005]
+            mb.poly([tuple(p) for p in q], BLACK, normal_u=tuple(nrm))
+    top_y = 0.42
+    mb.lathe([(0.0, top_y), (0.03, top_y), (0.032, top_y + 0.006), (0.024, top_y + 0.012), (0.0, top_y + 0.014)], BRASS, segments=20)
+    mb.torus((0, top_y + 0.04, 0), (1, 0, 0), 0.022, 0.004, BRASS, seg_major=16, seg_minor=5)        # the hanging ring
+    mb.cylinder((0, top_y + 0.012, 0), (0, top_y + 0.02, 0), 0.006, BRASS, segments=8)
+    for k in range(3):
+        a = 2 * math.pi * k / 3 + 0.4
+        lug = Vector((0.074 * math.cos(a), 0.072, 0.074 * math.sin(a)))
+        mb.torus(tuple(lug), (math.sin(a), 0.0, -math.cos(a)), 0.006, 0.0022, BRASS, seg_major=10, seg_minor=4)
+        anchor_top = Vector((0.026 * math.cos(a), top_y, 0.026 * math.sin(a)))
+        sag = (lug + anchor_top) * 0.5 + Vector((0.006 * math.cos(a), 0.0, 0.006 * math.sin(a)))
+        chain(mb, [tuple(lug + Vector((0, 0.008, 0))), tuple(sag), tuple(anchor_top)], link=0.022, wire=0.0026, mat=BRASS, res=(6, 4))
+    return [mb.build()]
+
+
+@asset
+def SM_Scrap_LecternEagle():
+    """The lectern's eagle, broken off its column: a brass eagle with its wings spread level to carry the Book, gripping
+    a banded globe on the stub of the column. Feathered wings and tail, a hooked beak and black eyes; verdigris thick on
+    the globe's underside and under the wings, the brass worn bright where hands have held it. About 0.76 m across and
+    32 kg: the chapel's heavy, two-handed piece. Pivot at the base of the stub; the beak looks along -Z."""
+    mb = MB("SM_Scrap_LecternEagle")
+    fwd = -1.0                                           # the face looks along -Z, at whoever carries it
+    # the column's stub with its flange, broken off below
+    mb.lathe([(0.0, 0.0), (0.03, 0.0), (0.033, 0.004), (0.031, 0.012), (0.027, 0.02), (0.027, 0.05), (0.036, 0.056), (0.04, 0.064),
+              (0.032, 0.07), (0.0, 0.072)], BRASS, segments=20, mats=[VERD, VERD] + [BRASS] * 7)
+    for k in range(5):                                   # the break: torn lips of metal round the bottom
+        a = 2 * math.pi * k / 5 + 0.3
+        mb.box((0.029 * math.cos(a), 0.004, 0.029 * math.sin(a)), (0.012, 0.009, 0.008), VERD, m=trs((0, 0, 0), (0, -math.degrees(a), 0)))
+    # the globe: verdigris below, brass above, an equator band and a meridian
+    gy, gr = 0.165, 0.098
+    rows = 8
+    prof = [(gr * math.sin(math.pi * k / rows), gy - gr * math.cos(math.pi * k / rows)) for k in range(rows + 1)]
+    prof[0], prof[-1] = (0.0, gy - gr), (0.0, gy + gr)
+    mb.lathe(prof, BRASS, segments=24, mats=[VERD] * 3 + [BRASS] * 5)
+    mb.torus((0, gy, 0), (0, 1, 0), gr + 0.002, 0.0045, BRASS, seg_major=32, seg_minor=5)
+    mb.torus((0, gy, 0), (1, 0, 0), gr + 0.002, 0.0035, BRASS, seg_major=32, seg_minor=5)
+    # body: an ellipsoid along the beak line, the breast lifted
+    by = 0.322
+    body = Matrix(((0.078, 0.0, 0.0), (0.0, 0.0, -0.068), (0.0, 0.19 * fwd, 0.0)))
+    _scrap_sphere(mb, (0.0, by, 0.005), 1.0, BRASS, seg=16, rows=10, m=body)
+    _scrap_taper(mb, [(0.0, by + 0.03, 0.11 * fwd), (0.0, by + 0.075, 0.165 * fwd), (0.0, by + 0.098, 0.19 * fwd)], [0.052, 0.042, 0.036],
+                 BRASS, seg=14, caps=(None, None))
+    # head, brow, eyes and the hooked beak
+    head = Matrix(((0.04, 0.0, 0.0), (0.0, 0.0, -0.038), (0.0, 0.05 * fwd, 0.0)))
+    hc = Vector((0.0, by + 0.108, 0.205 * fwd))
+    _scrap_sphere(mb, tuple(hc), 1.0, BRASS, seg=14, rows=8, m=head)
+    for sx in (-1, 1):
+        mb.box(tuple(hc + Vector((sx * 0.022, 0.018, 0.022 * fwd))), (0.022, 0.008, 0.03), BRASS, bevel=0.002,
+               m=trs((0, 0, 0), (0, sx * 18, sx * -12)))
+        _scrap_sphere(mb, tuple(hc + Vector((sx * 0.031, 0.008, 0.024 * fwd))), 0.0075, BLACK, seg=8, rows=4)
+    beak = [hc + Vector((0.0, -0.002, 0.042 * fwd)), hc + Vector((0.0, -0.004, 0.068 * fwd)), hc + Vector((0.0, -0.016, 0.087 * fwd)),
+            hc + Vector((0.0, -0.033, 0.088 * fwd))]
+    _scrap_taper(mb, [tuple(p) for p in beak], [0.018, 0.013, 0.0075, 0.002], BRASS, seg=10, caps=("flat", None))
+    # wings, level and spread: a covert slab from the shoulder, then primaries fanning from the wrist and secondaries
+    # along the trailing edge, each feather a pointed slab; verdigris under them
+    up = Vector((0.0, 1.0, 0.0))
+    for sx in (-1, 1):
+        shoulder = Vector((sx * 0.062, by + 0.03, 0.02 * fwd))
+        wrist = Vector((sx * 0.235, by + 0.055, 0.01 * fwd))
+        side = Vector((0.0, 0.0, 1.0))
+        _feather(mb, shoulder + Vector((0, 0, -0.035 * fwd)), wrist + Vector((sx * 0.025, 0.0, -0.01 * fwd)), side, up, 0.16, 0.022, BRASS)
+        _feather(mb, shoulder + Vector((0, -0.012, -0.035 * fwd)), wrist + Vector((sx * 0.025, -0.012, -0.01 * fwd)), side, up, 0.15, 0.004, VERD)
+        for k in range(7):                                  # primaries: spread from the wrist, sweeping back
+            ang = math.radians(-34 + 12 * k)
+            length = 0.2 - 0.014 * abs(k - 3)
+            d = Vector((sx * math.cos(ang), 0.012 + 0.006 * k, -math.sin(ang) * fwd))
+            root = wrist + Vector((0.0, 0.004 * k, 0.012 * k * -fwd))
+            sd = Vector((0.0, 1.0, 0.0)).cross(d).normalized()
+            _feather(mb, root, root + d * length, sd, up, 0.038, 0.008, BRASS)
+        for k in range(6):                                  # secondaries along the trailing edge
+            f = (k + 0.5) / 6
+            root = shoulder.lerp(wrist, f) + Vector((0.0, -0.004, 0.035 * -fwd))
+            d = Vector((sx * 0.25, -0.05, 1.0 * -fwd)).normalized()
+            sd = Vector((0.0, 1.0, 0.0)).cross(d).normalized()
+            _feather(mb, root, root + d * (0.085 - 0.004 * k), sd, up, 0.042, 0.007, BRASS)
+        for k in range(5):                                  # coverts: a row of short scallops over the arm
+            f = (k + 0.5) / 5
+            root = shoulder.lerp(wrist, f) + Vector((0.0, 0.013, 0.02 * fwd))
+            d = Vector((sx * 0.15, 0.0, 1.0 * -fwd)).normalized()
+            sd = Vector((0.0, 1.0, 0.0)).cross(d).normalized()
+            _feather(mb, root, root + d * 0.05, sd, up, 0.036, 0.006, BRASS)
+    # tail fan, and the talons gripping the globe
+    for k in range(7):
+        ang = math.radians(-30 + 10 * k)
+        root = Vector((0.0, by - 0.01, 0.15 * -fwd))
+        d = Vector((math.sin(ang), -0.32, math.cos(ang) * -fwd)).normalized()
+        sd = Vector((0.0, 1.0, 0.0)).cross(d).normalized()
+        _feather(mb, root, root + d * 0.13, sd, Vector((0, 1, 0.3)), 0.04, 0.007, BRASS)
+    for sx in (-1, 1):
+        ankle = Vector((sx * 0.034, by - 0.055, 0.0))
+        _scrap_taper(mb, [tuple(ankle + Vector((0, 0.03, 0))), tuple(ankle)], [0.016, 0.013], BRASS, seg=8, caps=(None, None))
+        for k, ang in enumerate((-35.0, 0.0, 35.0, 180.0)):
+            a = math.radians(ang)
+            d = Vector((math.sin(a) * 0.6 + sx * 0.25, 0.0, math.cos(a) * fwd)).normalized()
+            pts = [ankle + d * (0.012 * t) + Vector((0.0, -0.022 * t * t, 0.0)) for t in range(4)]
+            _scrap_taper(mb, [tuple(p) for p in pts], [0.007, 0.006, 0.0045, 0.002], BRASS, seg=6, caps=(None, None))
+    return [mb.build()]
+
+
 @asset
 def SM_Diver_BeltLamp():
     """The diver's hand lamp, clipped to the belt on a short lanyard (animation pass: secondary motion). Pivot at the

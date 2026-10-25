@@ -12,6 +12,7 @@ namespace SubGame
     public sealed class CarryVisual : MonoBehaviour
     {
         private const float MaxSize = 0.42f;      // longest side of the carried piece, metres
+        private const float MaxHeavy = 0.7f;      // a two-handed piece shows at (nearly) its own size (milestone 2)
         private const float Ahead = 0.36f;        // in front of the chest bone
         private const float Below = 0.2f;         // below it
 
@@ -104,7 +105,8 @@ namespace SubGame
             }
 
             // Centre the piece on the holder and keep it a size two hands can hold.
-            float scale = Mathf.Min(1f, MaxSize / Mathf.Max(0.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z))));
+            float max = config.Items[itemIndex].TwoHanded ? MaxHeavy : MaxSize;
+            float scale = Mathf.Min(1f, max / Mathf.Max(0.01f, Mathf.Max(bounds.size.x, Mathf.Max(bounds.size.y, bounds.size.z))));
             visual.transform.localScale = Vector3.one * scale;
             visual.transform.localPosition = -bounds.center * scale;
             halfWidth = bounds.extents.x * scale;
