@@ -1277,10 +1277,12 @@ def SM_Chapel_Bell():
     shoulder, its crown and canons, inscription bands, a crack up from the lip; the snapped headstock beside it. The
     ruin's heart, later (the bell's mechanics are a later milestone's)."""
     mb, col = MB("SM_Chapel_Bell"), MB("SM_Chapel_Bell_COL")
-    prof = [(0.0, 1.32), (0.2, 1.32), (0.36, 1.28), (0.44, 1.18), (0.47, 1.0), (0.5, 0.75), (0.56, 0.5), (0.66, 0.26), (0.74, 0.1), (0.76, 0.03),
-            (0.74, 0.0), (0.66, 0.02), (0.62, 0.1), (0.54, 0.3), (0.45, 0.55), (0.41, 0.8), (0.39, 1.05), (0.33, 1.2), (0.0, 1.24)]
+    # Traversed from the inside of the crown, down the inside to the lip and up the outside, so the lathe's normals face
+    # out (pass 1: the other way round the bell was inside out, its black inside showing through).
+    prof = [(0.0, 1.24), (0.33, 1.2), (0.39, 1.05), (0.41, 0.8), (0.45, 0.55), (0.54, 0.3), (0.62, 0.1), (0.66, 0.02), (0.74, 0.0),
+            (0.76, 0.03), (0.74, 0.1), (0.66, 0.26), (0.56, 0.5), (0.5, 0.75), (0.47, 1.0), (0.44, 1.18), (0.36, 1.28), (0.2, 1.32), (0.0, 1.32)]
     bell_m = trs((0.0, 0.62, 0.0), (0, 0, 72)) @ trs((0.0, -0.66, 0.0))
-    mb.lathe(prof, VERD, segments=28, m=bell_m, mats=[VERD] * 9 + [BRASS, BRASS] + [BLACK] * 7)
+    mb.lathe(prof, VERD, segments=28, m=bell_m, mats=[BLACK] * 7 + [BRASS, BRASS] + [VERD] * 9)
     for y, rr in ((0.95, 0.49), (1.08, 0.47), (0.33, 0.64)):
         mb.torus((0.0, y, 0.0), (0, 1, 0), rr, 0.012, VERD, seg_major=28, seg_minor=4, m=bell_m)
     for i in range(4):

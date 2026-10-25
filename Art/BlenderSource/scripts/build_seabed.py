@@ -69,6 +69,8 @@ CHAPEL_TERRACE = (-4.0, 60.0, 398.0, 448.0)     # x0, x1, z0, z1: the level grou
 CHAPEL_Y = -61.0                                # its height (about 101 m down)
 CHAPEL_DEEP = -100.0                            # the foot of the shelf edge (140 m down)
 CHAPEL_HOLES = [(8.0, 16.0, 412.0, 420.0)]       # x0, x1, z0, z1 of grid cells left out (the crypt under the chancel)
+CHAPEL_BERTH = (398.0, 434.0)                    # z0, z1: the berth at full depth, the quay's length and a metre beyond
+BERTH_RAMP = 16.0                                # past each end the berth climbs back to the terrace over this (24 deg)
 
 
 def _outside(x, z, rect):
@@ -87,11 +89,16 @@ def chapel_site(x, z, natural):
     d, east, north = _outside(x, z, CHAPEL_TERRACE)
     if d > 230.0:
         return natural
-    # Under the quay wall (the last metres of the terrace and just past it) the ground falls 7 m at once: the berth.
-    quay = max(0.0, x - (CHAPEL_TERRACE[1] - 0.5)) if CHAPEL_TERRACE[2] - 30.0 < z < CHAPEL_TERRACE[3] + 6.0 else 0.0
-    drop = min(7.0, quay * 3.2) + 0.62 * max(0.0, east - 2.2) + 0.62 * north
-    if quay <= 0.0:
-        drop = 0.62 * max(east, north)
+    # Under the quay wall (the last metres of the terrace and just past it) the ground falls 7 m at once: the berth. It
+    # runs the quay's length, and past each end its floor climbs back to the terrace in a ramp (improvement pass 1: it
+    # used to run 86 m with a cliff at each end, so a diver who stepped off the quay had no way back up).
+    open_drop = 0.62 * max(east, north)
+    ramp = min(1.0, max(0.0, 1.0 - max(CHAPEL_BERTH[0] - z, z - CHAPEL_BERTH[1], 0.0) / BERTH_RAMP))
+    quay = max(0.0, x - (CHAPEL_TERRACE[1] - 0.5))
+    drop = open_drop
+    if quay > 0.0 and ramp > 0.0:
+        berth = min(7.0, quay * 3.2) + 0.62 * max(0.0, east - 2.2) + 0.62 * north
+        drop = open_drop + (berth - open_drop) * smoothstep(0.0, 1.0, ramp)
     site = max(CHAPEL_DEEP, CHAPEL_Y - drop)
     # Rubble and talus on the slopes, silt ripples on the level ground.
     site += sample(_mid, x, z, 37.0) * (0.12 + 1.4 * smoothstep(1.0, 12.0, drop))
