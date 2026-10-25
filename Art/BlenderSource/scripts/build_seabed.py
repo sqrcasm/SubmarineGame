@@ -69,8 +69,8 @@ CHAPEL_TERRACE = (-4.0, 60.0, 398.0, 448.0)     # x0, x1, z0, z1: the level grou
 CHAPEL_Y = -61.0                                # its height (about 101 m down)
 CHAPEL_DEEP = -100.0                            # the foot of the shelf edge (140 m down)
 CHAPEL_HOLES = [(8.0, 16.0, 412.0, 420.0)]       # x0, x1, z0, z1 of grid cells left out (the crypt under the chancel)
-CHAPEL_BERTH = (398.0, 434.0)                    # z0, z1: the berth at full depth, the quay's length and a metre beyond
-BERTH_RAMP = 16.0                                # past each end the berth climbs back to the terrace over this (24 deg)
+CHAPEL_BERTH = (398.0, 434.0)                    # z0, z1: the berth at full depth, the quay's length (z 400-432) and 2 m beyond
+BERTH_RAMP = 16.0                                # past each end the berth's floor rises over this (about 19 deg, 28 at most)
 
 
 def _outside(x, z, rect):
@@ -90,8 +90,9 @@ def chapel_site(x, z, natural):
     if d > 230.0:
         return natural
     # Under the quay wall (the last metres of the terrace and just past it) the ground falls 7 m at once: the berth. It
-    # runs the quay's length, and past each end its floor climbs back to the terrace in a ramp (improvement pass 1: it
-    # used to run 86 m with a cliff at each end, so a diver who stepped off the quay had no way back up).
+    # runs the quay's length, and past each end its floor rises in a ramp onto the shelf's east slope, 1-2.5 m below the
+    # terrace, which a diver walks up (about 32 degrees). Improvement pass 1: it used to run 86 m with a cliff at each
+    # end, so a diver who stepped off the quay had no way back up.
     open_drop = 0.62 * max(east, north)
     ramp = min(1.0, max(0.0, 1.0 - max(CHAPEL_BERTH[0] - z, z - CHAPEL_BERTH[1], 0.0) / BERTH_RAMP))
     quay = max(0.0, x - (CHAPEL_TERRACE[1] - 0.5))

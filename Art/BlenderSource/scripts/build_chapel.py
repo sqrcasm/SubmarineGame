@@ -1232,27 +1232,51 @@ def SM_Chapel_RoodScreen():
     return [mb.build(), col.build(weighted=False)]
 
 
+def cowl(mb, base, tip, radius=0.12):
+    """A habit's cowl: a flattened cone from the back of the hood down the back, from `base` to `tip` (both on the
+    figure's centre line, in its +y/+z plane)."""
+    dy, dz = tip[1] - base[1], tip[2] - base[2]
+    length = math.hypot(dy, dz)
+    tilt = math.degrees(math.atan2(dz, dy))
+    prof = [(0.0, 0.0), (radius, 0.02), (radius * 0.9, 0.4), (radius * 0.5, 0.78), (0.0, 1.0)]
+    mb.lathe([(r, h * length) for r, h in prof], SLATE, segments=10, m=trs(base, (tilt, 0, 0), (1.3, 1.0, 0.75)))
+
+
 def figure(mb, kneel, hood_tilt=12.0):
     """A hooded figure in a heavy habit, carved in the chapel's dark stone: the robe, the hood with a black hollow for a
-    face, the sleeves meeting over joined hands; growth on the shoulders and the hood's crown."""
+    face and its cowl down the back, the sleeves meeting over joined hands; silt at the hem. Kneeling, the
+    robe pools forward over the knees, the back bows a little from the hips and the soles show behind the hem (pass 2:
+    one turned robe under a round hood, both capped with growth, read from behind as a cairn of two stones; a growth
+    patch on the crown alone read as a skullcap)."""
     if kneel:
-        chest, shoulders, head = 0.78, 1.0, 1.18
-        prof = [(0.0, 0.0), (0.42, 0.0), (0.46, 0.06), (0.4, 0.3), (0.34, 0.42), (0.27, chest), (0.24, shoulders - 0.05), (0.2, shoulders),
-                (0.0, shoulders + 0.02)]
+        # The robe over the folded legs: longer than it is wide, the knees forward, silt where the hem meets the floor.
+        mb.lathe([(0.0, 0.0), (0.32, 0.0), (0.34, 0.035), (0.31, 0.12), (0.27, 0.26), (0.22, 0.4), (0.0, 0.44)], SLATE, segments=16,
+                 mats=[SLATE, SILT, SLATE, SLATE, SLATE, SLATE], m=trs((0, 0, 0.03), (0, 0, 0), (1.0, 1.0, 1.15)))
+        # The upper body, bowed 8 degrees from the hips.
+        mb.lathe([(0.0, 0.0), (0.23, 0.0), (0.25, 0.14), (0.25, 0.3), (0.23, 0.42), (0.19, 0.5), (0.11, 0.56), (0.0, 0.58)], SLATE,
+                 segments=16, m=trs((0.0, 0.36, -0.05), (8.0, 0, 0), (1.0, 1.0, 0.74)))
+        head = (0.0, 1.02, 0.11)
+        for s in (-1, 1):
+            mb.tube([(s * 0.22, 0.8, 0.01), (s * 0.24, 0.64, 0.1), (s * 0.09, 0.7, 0.24)], 0.075, SLATE, segments=8)
+            # The soles behind the hem, heels up.
+            mb.box((0, 0, 0), (0.085, 0.07, 0.2), SLATE, m=trs((s * 0.09, 0.04, -0.38), (12.0, 0, 0)), bevel=0.015)
+        mb.box((0, 0, 0), (0.1, 0.16, 0.08), SLATE, m=trs((0.0, 0.74, 0.23), (15.0, 0, 0)), bevel=0.02)
+        cowl(mb, (0.0, 0.99, -0.12), (0.0, 0.7, -0.19))
     else:
-        chest, shoulders, head = 1.22, 1.42, 1.62
+        chest, shoulders = 1.22, 1.42
         prof = [(0.0, 0.0), (0.36, 0.0), (0.4, 0.05), (0.33, 0.3), (0.27, 0.7), (0.24, 0.95), (0.22, chest), (0.24, shoulders - 0.08), (0.21, shoulders),
                 (0.0, shoulders + 0.03)]
-    mats = [SLATE] * (len(prof) - 3) + [GROWTH, GROWTH]
-    mb.lathe(prof, SLATE, segments=16, mats=mats, m=trs((0, 0, 0), (0, 0, 0), (1.0, 1.0, 0.82)))
-    hm = trs((0.0, head - 0.02, 0.03), (hood_tilt, 0, 0))
-    mb.lathe([(0.0, -0.14), (0.17, -0.12), (0.2, 0.0), (0.17, 0.12), (0.1, 0.2), (0.0, 0.23)], SLATE, segments=14, m=hm,
-             mats=[SLATE, SLATE, SLATE, GROWTH, GROWTH])
-    mb.box((0.0, -0.01, 0.15), (0.2, 0.24, 0.06), BLACK, m=hm)
-    mb.box((0.0, -0.02, 0.17), (0.26, 0.3, 0.02), SLATE, m=hm, faces=("+x", "-x", "+y", "-y"))
-    for s in (-1, 1):
-        mb.tube([(s * 0.21, shoulders - 0.06, 0.0), (s * 0.22, chest - 0.08, 0.08), (s * 0.08, chest - 0.02, 0.2)], 0.075, SLATE, segments=8)
-    mb.box((0.0, chest + 0.02, 0.22), (0.1, 0.14, 0.08), SLATE, bevel=0.02)
+        mb.lathe(prof, SLATE, segments=16, mats=[SLATE, SILT] + [SLATE] * (len(prof) - 3), m=trs((0, 0, 0), (0, 0, 0), (1.0, 1.0, 0.82)))
+        head = (0.0, 1.6, 0.03)
+        for s in (-1, 1):
+            mb.tube([(s * 0.21, shoulders - 0.06, 0.0), (s * 0.22, chest - 0.08, 0.08), (s * 0.08, chest - 0.02, 0.2)], 0.075, SLATE, segments=8)
+        mb.box((0.0, chest + 0.02, 0.22), (0.1, 0.14, 0.08), SLATE, bevel=0.02)
+        cowl(mb, (0.0, 1.56, -0.14), (0.0, 1.26, -0.2))
+    hm = trs(head, (hood_tilt, 0, 0))
+    mb.lathe([(0.0, -0.14), (0.17, -0.12), (0.2, 0.0), (0.17, 0.12), (0.1, 0.2), (0.0, 0.23)], SLATE, segments=14, m=hm)
+    # The face's hollow stands just proud of the hood's front (inside it, the hood showed through as a grey hexagon).
+    mb.box((0.0, -0.01, 0.2), (0.18, 0.22, 0.04), BLACK, m=hm)
+    mb.box((0.0, -0.02, 0.21), (0.24, 0.28, 0.03), SLATE, m=hm, faces=("+x", "-x", "+y", "-y"))
 
 
 @asset
@@ -1267,7 +1291,7 @@ def SM_Chapel_Figure():
 def SM_Chapel_FigureKneel():
     mb, col = MB("SM_Chapel_FigureKneel"), MB("SM_Chapel_FigureKneel_COL")
     figure(mb, True, hood_tilt=24.0)
-    col.box((0.0, 0.6, 0.0), (0.8, 1.2, 0.7), SLATE)
+    col.box((0.0, 0.6, -0.05), (0.8, 1.2, 0.86), SLATE)
     return [mb.build(), col.build(weighted=False)]
 
 

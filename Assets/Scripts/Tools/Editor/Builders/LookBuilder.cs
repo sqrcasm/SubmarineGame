@@ -199,6 +199,10 @@ namespace SubGame.EditorTools
                 m.SetFloat("_Smoothness", 0f);
                 m.SetFloat("_Metallic", 0f);
                 SetTransparent(m, additive: false);
+                // Straight alpha (M2 pass 2). URP's "preserve specular" blend multiplies only the diffuse by alpha in the
+                // shader, so a flake's specular and fog lit its whole quad: a square around each flake near a lamp.
+                m.SetFloat("_BlendModePreserveSpecular", 0f);
+                m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
                 m.SetFloat("_SoftParticlesEnabled", 0f);
             });
         }
