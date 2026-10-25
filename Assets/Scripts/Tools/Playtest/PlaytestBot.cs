@@ -135,6 +135,7 @@ namespace SubGame.Playtest
                 "quota" => QuotaScenario(),
                 "chapel" => ChapelScenario(),
                 "chapeledge" => ChapelEdgeScenario(),
+                "chapelquit" => ChapelQuitScenario(),
                 _ => Unknown()
             };
             while (true)

@@ -1,0 +1,215 @@
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+using System.Collections;
+using System.Linq;
+using SubGame.Core;
+using Unity.Netcode;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
+
+namespace SubGame.Playtest
+{
+    /// <summary>
+    /// Milestone 2's quit and reload (improvement pass 2), in three states of a dive to the chapel: under way at the helm,
+    /// halfway through the lockout at the collar, and moored with the airlock flooded, the hatch open and the diver out on
+    /// the quay with scrap in hand. The quit is the in-process one the PlayMode tests use between tests: the network shuts
+    /// down (the session saves as it despawns, as on a quit to the desktop), the scene loads again and the bootstrap opens a
+    /// new solo session, which loads the save. Each reload must resume as coming home does (D-73, D-97, D-106): in the
+    /// cradle, the dive used, no fee with fuel in the tank, the hold kept, the hands empty (R1-8), the airlock as every
+    /// expedition starts and nothing at sea; and the next launch rolls the ruin again. With persistence off (the PlayMode
+    /// suite) a reload is a new expedition, so only the reset is checked.
+    /// </summary>
+    public partial class PlaytestBot
+    {
+        private bool quitReady;
+
+        private IEnumerator ChapelQuitScenario()
+        {
+            bool saved = !RuntimeFlags.DisablePersistence && !GameSession.DisablePersistence;
+            if (!saved) Log("  persistence is off: each reload starts a new expedition, so only the reset is checked");
+            SetGameView(1920, 1080);
+
+            // ---- 1. under way beside the chapel's quay, seated at the helm
+            yield return QuitLaunch("1");
+            if (!quitReady) yield break;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            RuinMarker marker = RuinMarker.ForSelectedMap();
+            PlaceSub(sub.GetComponent<Rigidbody>(), marker.MooredPosition + marker.MooredRotation * new Vector3(6f, 2f, -8f), marker.MooredRotation);
+            yield return HoldFor(1.5f, Key.W);
+            Check(!sub.IsDocked && !sub.IsMoored && DiverController.Local.IsSeated, "under way at the chapel, at the helm");
+            yield return QuitAndReload("under way", saved);
+            if (!quitReady) yield break;
+
+            // ---- 2. moored at the collar, the diver in the airlock with the water coming in
+            yield return QuitLaunch("2");
+            if (!quitReady) yield break;
+            yield return QuitMoor();
+            if (!quitReady) yield break;
+            sub = SubmarineVessel.Main;
+            SubAirlock airlock = sub.GetComponentInChildren<SubAirlock>(true);
+            AirlockValve valve = sub.GetComponentInChildren<AirlockValve>(true);
+            SubDoorHandle handle = sub.GetComponentsInChildren<SubDoorHandle>(true).FirstOrDefault(h => h.Door == airlock.InnerDoor);
+            yield return Tap(Key.E);
+            yield return Wait(1.0f);
+            yield return IntoAirlock(sub, airlock.InnerDoor, handle);
+            yield return Press(valve, "flood");
+            yield return Wait(1.5f);
+            Log($"  mid-lockout: the airlock {airlock.Phase} at {airlock.Level:0.00}");
+            Check(airlock.Phase == AirlockPhase.Flooding, "moored, the diver in the airlock as it floods");
+            yield return QuitAndReload("mid-lockout", saved);
+            if (!quitReady) yield break;
+
+            // ---- 3. moored, flooded and open, the diver on the quay with a piece in hand and one in the hold; this launch
+            //         follows a reload, so it also shows the ruin rolled again
+            yield return QuitLaunch("3");
+            if (!quitReady) yield break;
+            Check(ChapelLoot().Length >= 12, $"the launch after a reload rolls the ruin again ({ChapelLoot().Length} pieces at the chapel)");
+            yield return QuitMoor();
+            if (!quitReady) yield break;
+            sub = SubmarineVessel.Main;
+            GameSession session = GameSession.Instance;
+            session.State.cargoHold.Add(new ScrapRecord("scrap_brass_gear", 40));   // a piece stowed earlier in the dive
+            airlock = sub.GetComponentInChildren<SubAirlock>(true);
+            valve = sub.GetComponentInChildren<AirlockValve>(true);
+            handle = sub.GetComponentsInChildren<SubDoorHandle>(true).FirstOrDefault(h => h.Door == airlock.InnerDoor);
+            yield return Tap(Key.E);
+            yield return Wait(1.0f);
+            yield return IntoAirlock(sub, airlock.InnerDoor, handle);
+            yield return Press(valve, "flood");
+            float t;
+            for (t = 0f; t < 16f && airlock.Phase != AirlockPhase.Flooded; t += Time.deltaTime) yield return null;
+            yield return Press(airlock.OuterHatch, "open the hatch");
+            yield return Wait(1.8f);
+            Vector3 doorstep = sub.transform.TransformPoint(new Vector3(-3.75f, -0.8f, 0.3f));
+            yield return WalkTo(sub.transform.TransformPoint(new Vector3(-2.3f, -0.8f, 0.3f)), 0.35f, 8f);
+            yield return WalkTo(doorstep + (doorstep - sub.transform.position).normalized * 1.2f, 0.4f, 10f);
+            DiverController d = DiverController.Local;
+            if (!Check(d.CurrentInterior == null && d.IsWeighted, "out on the quay in lead boots")) yield break;
+            GameConfig config = session.Config;
+            ItemDefinition kind = config.Items.FirstOrDefault(i => i != null && !i.TwoHanded && i.WorldPrefab != null && i.Id.Contains("chalice"))
+                ?? config.Items.FirstOrDefault(i => i != null && !i.TwoHanded && i.WorldPrefab != null);
+            int small = config.IndexOfItem(kind);
+            Vector3 at = d.Position + d.transform.forward * 1.1f + Vector3.up * 0.3f;
+            session.ServerSpawnScrap(new CarriedItem(small, 30), at, Quaternion.identity);
+            yield return Wait(1.2f);
+            ScrapPickup piece = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).Where(p => p != null && p.IsSpawned)
+                .OrderBy(p => (p.transform.position - at).sqrMagnitude).FirstOrDefault();
+            if (piece != null)
+            {
+                yield return LookAtPoint(piece.transform.position);
+                yield return Tap(Key.E);
+                yield return Wait(0.9f);
+            }
+
+            if (!Check(d.Inventory.Count == 1 && airlock.OuterHatch.TargetOpen && airlock.Phase == AirlockPhase.Flooded,
+                    "moored, the hatch open on the flooded airlock, the diver outside with a piece in hand")) yield break;
+            yield return QuitAndReload("a diver outside with scrap in hand", saved);
+        }
+
+        /// <summary>Plots the chapel at the board if it isn't, sits at the helm and launches (the second hold when the first is
+        /// a warning). Sets <see cref="quitReady"/>.</summary>
+        private IEnumerator QuitLaunch(string label)
+        {
+            quitReady = false;
+            GameSession session = GameSession.Instance;
+            GameConfig config = session.Config;
+            MapDefinition chapel = config.Maps.FirstOrDefault(m => m != null && m.Id == "map_chapel");
+            GameObject site = GameObject.Find("OpenWater/SunkenChapel");
+            chapelRoot = site != null ? site.transform : null;
+            StationTerminal board = Terminal(TerminalKind.ExpeditionBoard);
+            if (!Check(chapel != null && chapelRoot != null && board != null, $"launch {label}: the chapel and the board are there")) yield break;
+            if (session.SelectedMap != chapel)
+            {
+                yield return OpenTerminal(board);
+                int index = 0;
+                while (index < config.Maps.Count && config.Maps[index] != chapel) index++;
+                yield return Tap(Key.Digit1 + index);
+                yield return Wait(0.6f);
+                yield return Tap(Key.Escape);
+                yield return Wait(0.4f);
+            }
+
+            RuinMarker marker = RuinMarker.ForSelectedMap();
+            if (!Check(marker != null && marker.HasCollar, $"launch {label}: the chapel is plotted")) yield break;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            DiverController.Local.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+            yield return Wait(0.5f);
+            yield return TrySit("quit sit " + label);
+            yield return HoldFor(0.9f, Key.C);
+            if (sub.IsDocked && !sub.IsReleasePending)
+            {
+                yield return Wait(0.3f);
+                yield return HoldFor(0.9f, Key.C);
+            }
+
+            yield return WaitLaunched(sub);
+            quitReady = Check(!sub.IsDocked && !sub.IsLaunching, $"launch {label}");
+        }
+
+        /// <summary>From the helm: the boat placed in the collar's window, the anchor dropped (C held). Sets
+        /// <see cref="quitReady"/>.</summary>
+        private IEnumerator QuitMoor()
+        {
+            SubmarineVessel sub = SubmarineVessel.Main;
+            RuinMarker marker = RuinMarker.ForSelectedMap();
+            PlaceSub(sub.GetComponent<Rigidbody>(), marker.MooredPosition + marker.MooredRotation * new Vector3(4f, 0f, 0f), marker.MooredRotation);
+            yield return Wait(1.0f);
+            yield return HoldFor(0.9f, Key.C);
+            for (float t = 0f; t < 16f && !sub.IsMoored; t += Time.deltaTime) yield return null;
+            quitReady = Check(sub.IsMoored, "moored at the collar");
+        }
+
+        /// <summary>
+        /// Quits and opens the game again (in-process: the network shut down, the scene loaded again, a new solo session from
+        /// the save), then checks the resumed state. Sets <see cref="quitReady"/>.
+        /// </summary>
+        private IEnumerator QuitAndReload(string label, bool saved)
+        {
+            quitReady = false;
+            ExpeditionState before = GameSession.Instance.SnapshotState();
+            float fuel = SubmarineVessel.Main.Fuel;
+            Log($"  quitting {label}: {SubState()}\n    {DiverState()}\n    money {before.money}, dives left {before.divesLeft}, hold {before.cargoHold.Count}");
+            int toasts0 = toasts.Count;
+            string scene = SceneManager.GetActiveScene().name;
+            NetworkManager nm = NetworkManager.Singleton;
+            nm.Shutdown();
+            for (float t = 0f; t < 5f && nm != null && nm.ShutdownInProgress; t += Time.unscaledDeltaTime) yield return null;
+            if (nm != null) Destroy(nm.gameObject);
+            yield return null;
+            yield return SceneManager.LoadSceneAsync(scene, LoadSceneMode.Single);
+            float until = Time.realtimeSinceStartup + 30f;
+            while ((GameSession.Instance == null || !GameSession.Instance.IsReady || SubmarineVessel.Main == null || DiverController.Local == null)
+                   && Time.realtimeSinceStartup < until)
+                yield return null;
+            if (!Check(DiverController.Local != null, $"quit {label}: the game opens again")) yield break;
+            yield return Wait(1.5f);
+
+            SubmarineVessel sub = SubmarineVessel.Main;
+            DiverController d = DiverController.Local;
+            ExpeditionState after = GameSession.Instance.SnapshotState();
+            SubAirlock airlock = sub.GetComponentInChildren<SubAirlock>(true);
+            WaterWorld water = WaterWorld.Instance;
+            int atSea = FindObjectsByType<ScrapPickup>(FindObjectsInactive.Exclude).Count(p => p != null && p.IsSpawned
+                && !(water != null && water.TryGetPocket(p.transform.position, out AirPocketVolume pocket) && pocket.IsInterior));
+            Log($"  reloaded: {SubState()}\n    {DiverState()}\n    money {after.money}, dives left {after.divesLeft}, audit day {after.auditDay}, hold {after.cargoHold.Count}, " +
+                $"airlock {airlock.Phase}, pieces at sea {atSea}, toasts: {string.Join(" | ", toasts.Skip(toasts0))}");
+            Check(sub.IsDocked && !sub.IsMoored && !sub.IsAnchoring && !after.expeditionStarted, $"{label}, reloaded: the boat is in the cradle and the dive is over");
+            // As every expedition starts (PrefabBuilder): dry, the hatch shut, the inner door open to the cabin.
+            Check(airlock.Phase == AirlockPhase.Dry && airlock.InnerDoor.TargetOpen && !airlock.OuterHatch.TargetOpen,
+                $"{label}, reloaded: the airlock is dry, its hatch shut and its inner door open, as a new expedition starts");
+            Check(d.Inventory.Count == 0 && !d.IsWeighted && !d.IsSeated && d.CurrentInterior == null, $"{label}, reloaded: the diver stands in the station, hands empty");
+            Check(atSea == 0, $"{label}, reloaded: nothing lies at sea");
+            if (saved)
+            {
+                Check(toasts.Skip(toasts0).Any(m => m.StartsWith("Last session ended at sea")), $"{label}, reloaded: the toast says the last session ended at sea");
+                Check(after.divesLeft == before.divesLeft - 1 && after.money == before.money,
+                    $"{label}, reloaded: the dive counts, and with fuel in the tank there is no fee (D-97, D-106)");
+                Check(after.cargoHold.Count == before.cargoHold.Count, $"{label}, reloaded: the hold is kept");
+                Check(Mathf.Abs(sub.Fuel - fuel) < 2f, $"{label}, reloaded: the tank holds what it held at sea ({fuel:0.0} L, now {sub.Fuel:0.0} L)");
+            }
+
+            quitReady = true;
+        }
+    }
+}
+#endif

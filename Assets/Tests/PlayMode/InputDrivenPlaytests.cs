@@ -96,6 +96,12 @@ namespace SubGame.Tests
         [UnityTest, Timeout(1500000)]
         public IEnumerator Chapel_EdgeCases_BerthShelfHatchDropTowAndDock_ThroughRealInput() => Run("chapeledge", 1300f);
 
+        /// <summary>Milestone 2's quit and reload (improvement pass 2): under way, mid-lockout, and moored with a diver outside
+        /// holding scrap. Persistence is off in this suite, so each reload is a new expedition and only the reset is checked;
+        /// the bot run with a save checks the resume too.</summary>
+        [UnityTest, Timeout(900000)]
+        public IEnumerator Chapel_QuitAndReload_UnderWayLockoutAndOutside_ThroughRealInput() => Run("chapelquit", 700f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

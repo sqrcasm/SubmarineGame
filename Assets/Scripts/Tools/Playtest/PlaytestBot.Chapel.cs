@@ -120,9 +120,6 @@ namespace SubGame.Playtest
             // lamp asks; she stops 6.5 m off the quay (clear of its corner on the way in) and the winch does the rest.
             Vector3 alongside = moored + mooredRot * new Vector3(6.5f, 0f, 0f);
             yield return SailLine(lastLamp, Vector3.Lerp(lastLamp, alongside, 0.45f), 3f, 99f, 4f);
-            // From the quay under the collar's lamp: the boat's lamps coming up the berth out of the dark.
-            if (!string.IsNullOrEmpty(m2Tag) && guide != null)
-                yield return M2Free("01_approach", guide.transform.position + Vector3.down * 2.6f + mooredRot * new Vector3(-2.5f, 0f, 0f), sub.transform.position);
             yield return SailLine(lastLamp, alongside, 2.2f, 0.8f, 4f);
             yield return Wait(1.0f);
             HelmDisplay dash = sub.GetComponent<HelmDisplay>();
@@ -131,6 +128,10 @@ namespace SubGame.Playtest
             Check(sub.InCollarWindow, "slow and alongside the quay: in the collar's window");
             Check(dash != null && dash.PageText.Contains("ANCHOR"), "the dash offers the anchor");
             Check(guide != null && guide.enabled && guide.color.g > guide.color.r, "the collar's guide lamp burns green in the window");
+            // The approach's end, from the quay by the collar's mast: the boat alongside in the window, its lamps on the
+            // water, the guide lamp green over the berth (pass 2: from further out she was lost in the dark).
+            if (!string.IsNullOrEmpty(m2Tag) && guide != null)
+                yield return M2Free("01_approach", guide.transform.position + Vector3.down * 3.2f + mooredRot * new Vector3(-2.2f, 0f, -4f), sub.transform.position + Vector3.up * 0.5f);
 
             // ---- moor: hold C, the collar draws her in
             yield return HoldFor(0.9f, Key.C);
@@ -227,8 +228,10 @@ namespace SubGame.Playtest
             yield return WalkPath(new[] { C(0f, -12f) }, 0.5f);
             float paceIn = paceMeasured;
             if (animator != null) Log(SlideReport("seabed walk (lead boots)", seabedSlide));
-            yield return LookAtPoint(C(0f, -1f, 2.5f));
-            yield return M2Shot("05_seabed_walk_to_the_porch");
+            // From behind the diver's left shoulder, the diver looking down the path: the flags in the helmet lamp's pool, the
+            // route lamps, the porch beyond (pass 2: first person toward the porch, 11 m off, showed only the dark).
+            yield return LookAtPoint(C(0f, -8.5f));
+            if (!string.IsNullOrEmpty(m2Tag)) yield return M2ThirdPerson("05_seabed_walk_to_the_porch", d.transform, new Vector3(-0.9f, 1.75f, -2.4f), new Vector3(0.25f, 0.4f, 4.5f));
             if (!string.IsNullOrEmpty(m2Tag)) yield return M2WalkStrip("strip_lead_boots", C(0f, -6f));
             yield return WalkPath(new[] { C(0f, -6f), C(0f, -4.6f), C(0f, -1.8f), C(0f, 0.45f), C(0.25f, 3f) }, 0.5f);
             // A piece from the nave on the way in, if the roll put one there.
@@ -296,6 +299,26 @@ namespace SubGame.Playtest
             float expect = Mathf.Clamp(1f - d.Inventory.TotalKg * config.CarrySlowPerKg, config.CarryMinSpeed, 1f);
             Check(Mathf.Abs(d.Inventory.SpeedFactor - expect) < 0.001f, $"its {d.Inventory.TotalKg:0} kg slow the diver to {d.Inventory.SpeedFactor:P0}");
 
+            // A turn in place with the eagle in both arms: the body steps round on the legs' stance (the carry and grip
+            // layers once pinned both feet, M2_Chapel.md section 4), measured as the station's turn gate is.
+            if (animator != null)
+            {
+                yield return Wait(0.6f);
+                var turnLoaded = new SlideStats();
+                for (int i = 0; i < 10; i++)
+                {
+                    MouseDelta(new Vector2(10f / 0.09f, 0f));
+                    yield return null;
+                }
+
+                BallOnly = true;   // a stepping turn pivots on the ball: the heel swings round by design
+                yield return MeasureSlide(animator, 1.6f, turnLoaded);
+                BallOnly = false;
+                yield return Wait(0.8f);
+                Log(SlideReport("turn in place with the eagle", turnLoaded));
+                Check(Mathf.Abs(d.Animation.BodyYawOffset) <= 30f, $"with the eagle the body steps round after the view ({d.Animation.BodyYawOffset:0.0} deg off it, 30 allowed)");
+            }
+
             // ---- carry it back: the aisle, the porch, the path, the quay
             Vector3[] back =
             {
@@ -313,11 +336,30 @@ namespace SubGame.Playtest
             // From behind, toward the boat's lights (from ahead, the helmet lamp burns the brass out at arm's length).
             if (!string.IsNullOrEmpty(m2Tag)) yield return M2ThirdPerson("07_carrying_the_eagle_back", d.transform, new Vector3(1.5f, 1.6f, -2.6f), new Vector3(-0.3f, 0.9f, 2.5f));
             if (!string.IsNullOrEmpty(m2Tag)) yield return M2WalkStrip("strip_carry_eagle", C(0.2f, -17.4f));
-            // What the diver sees carrying it: the eagle in the arms under the helmet lamp, about 50 degrees down.
-            yield return LookAtPoint(d.CameraTransform.position + d.transform.forward * 1.2f + Vector3.down * 1.4f);
+            // What the diver sees carrying it: looking down at the eagle in the arms, under the helmet lamp.
+            CarryVisual carried = d.GetComponent<CarryVisual>();
+            if (carried != null && carried.Carrying)
+            {
+                Vector3 held = (carried.LeftGrip + carried.RightGrip) * 0.5f;
+                Camera eye = d.PlayerCamera;
+                Vector3 vp = eye.WorldToViewportPoint(held);
+                Log($"  first person, carrying: the eagle at viewport ({vp.x:0.00}, {vp.y:0.00}, {vp.z:0.00} m), {Vector3.Angle(eye.transform.forward, held - eye.transform.position):0} deg off the view, arms drawn {d.Animation.ArmsVisible}");
+                yield return LookAtPoint(held + Vector3.up * 0.1f);
+                vp = eye.WorldToViewportPoint(held);
+                Log($"  looking at it: viewport ({vp.x:0.00}, {vp.y:0.00}, {vp.z:0.00} m), view pitch {Vector3.SignedAngle(Vector3.ProjectOnPlane(eye.transform.forward, Vector3.up), eye.transform.forward, eye.transform.right):0} deg");
+                Check(vp.z > 0.1f && vp.x > 0f && vp.x < 1f && vp.y > 0f && vp.y < 1f, "in first person the diver can look down at the eagle in the arms");
+            }
+
             yield return M2Shot("08_first_person_with_the_eagle");
+            // Look up again: the walk steers by yaw alone and the lamp follows the view (pass 2: left looking down at the
+            // eagle, the lamp lit the ground in the moored boat's shot instead of her open hatch).
+            yield return LookAtPoint(C(0.3f, -21f, 1.2f));
             yield return WalkPath(new[] { C(0.2f, -17.4f), C(0.3f, -21f) }, 0.5f);
-            if (!string.IsNullOrEmpty(m2Tag)) yield return M2Free("02_moored_at_the_quay", d.Position + new Vector3(-3.5f, 2.6f, -9f), sub.transform.position + Vector3.up * 0.5f);
+            if (!string.IsNullOrEmpty(m2Tag))
+            {
+                yield return LookAtPoint(doorstep + Vector3.up);
+                yield return M2Free("02_moored_at_the_quay", d.Position + new Vector3(-3.5f, 2.6f, -9f), sub.transform.position + Vector3.up * 0.5f);
+            }
 
             // ---- lock in: through the hatch, shut it, drain, inner door
             yield return WalkTo(doorstep, 0.4f, 20f);

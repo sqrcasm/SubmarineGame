@@ -8,7 +8,7 @@ namespace SubGame.Tests
 {
     /// <summary>
     /// Milestone 2's rules on their own (the chapel bot plays them through on real input): the airlock's cycle and its
-    /// interlock, the anchor, a ruin's loot roll, and what carrying weighs.
+    /// interlock, the anchor and the helm's held control, a ruin's loot roll, and what carrying weighs.
     /// </summary>
     public class ChapelDiveTests
     {
@@ -137,6 +137,9 @@ namespace SubGame.Tests
             a.Set(AirlockPhase.Draining, 0.4f);
             Assert.IsFalse(a.CanOpenOuter(new AirlockContext(true, false, true, true), out why), "docked, the hatch waits for the pumps");
             StringAssert.Contains("pumps", why);
+            a.Set(AirlockPhase.Flooded, 1f);
+            Assert.IsFalse(a.CanOpenOuter(new AirlockContext(false, false, true, true, atCollar: true), out why), "the anchor running at the quay keeps it sealed");
+            StringAssert.Contains("anchor", why, "and the hatch says it is the anchor, not 'under way' (pass 2)");
         }
 
         [Test]
@@ -150,10 +153,52 @@ namespace SubGame.Tests
             Assert.IsFalse(MooringRules.CanDropAnchor(false, false, false, true, false, "Too fast. Hold still.", out why));
             Assert.AreEqual("Too fast. Hold still.", why, "out of the window it says what to fix");
             Assert.IsTrue(MooringRules.CanDropAnchor(false, false, false, true, true, null, out _));
+            Assert.IsFalse(MooringRules.CanDropAnchor(false, true, false, false, true, true, null, out why), "not in the breach alarm (pass 2, R2-3)");
+            StringAssert.Contains("breached", why);
 
             Assert.IsFalse(MooringRules.CanLiftAnchor(false, false, out _), "not moored");
             Assert.IsFalse(MooringRules.CanLiftAnchor(true, true, out _), "still winching");
             Assert.IsTrue(MooringRules.CanLiftAnchor(true, false, out _));
+        }
+
+        [Test]
+        public void HoldLatch_ActsOncePerHold_AndAHoldKeptThroughAManoeuvreWaitsForRelease()
+        {
+            var latch = new HoldLatch();
+            latch.Update(true, false, 0.25f);
+            latch.Update(true, false, 0.25f);
+            Assert.IsFalse(latch.Fire(0.6f), "half a second is not yet a hold");
+            latch.Update(true, false, 0.25f);
+            Assert.IsTrue(latch.Fire(0.6f), "held past 0.6 s, it acts");
+            latch.Update(true, false, 0.25f);
+            Assert.IsFalse(latch.Fire(0.6f), "once per hold");
+
+            // Kept down through the anchor's lift and after (pass 2, R2-1): no second anchor, and no tow on a dry tank.
+            latch.Update(true, true, 2.4f);
+            latch.Update(true, false, 3f);
+            Assert.IsFalse(latch.Fire(0.6f), "the boat free and the key still down, the spent hold drops no anchor");
+            Assert.IsFalse(latch.Fire(1.8f), "nor fires the tow beacon");
+
+            latch.Update(false, false, 0.25f);
+            Assert.AreEqual(0f, latch.Held, "let go, it re-arms");
+            for (int i = 0; i < 3; i++) latch.Update(true, false, 0.25f);
+            Assert.IsTrue(latch.Fire(0.6f), "and the next hold acts");
+
+            latch.Update(false, false, 0.25f);
+            latch.Update(true, true, 0.25f);
+            for (int i = 0; i < 4; i++) latch.Update(true, false, 0.25f);
+            Assert.IsFalse(latch.Fire(0.6f), "a hold begun while the boat is busy waits for the key to be let go");
+
+            latch.Update(false, false, 0.25f);
+            latch.Update(true, false, 0.25f);
+            latch.Update(true, false, 0.25f);
+            latch.Interrupt();
+            Assert.AreEqual(0f, latch.Held, "a menu over the helm starts the count again");
+            latch.Update(true, false, 0.25f);
+            Assert.IsFalse(latch.Fire(0.6f));
+            latch.Update(true, false, 0.25f);
+            latch.Update(true, false, 0.25f);
+            Assert.IsTrue(latch.Fire(0.6f), "an unspent hold acts once the count is made up again");
         }
 
         // ------------------------------------------------------------------ the loot roll

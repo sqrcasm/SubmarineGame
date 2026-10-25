@@ -69,9 +69,11 @@ namespace SubGame.EditorTools
             if (start != null) UnityEditor.SceneManagement.EditorSceneManager.playModeStartScene = null;
             // ...or leave its init-test scene (with the "Code-based tests runner" in it) as the open scene, which plays
             // the tests again on every play: reopen the game's first scene.
-            string active = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+            // By name, not an empty path: an untitled scene of someone's would be discarded without a prompt (pass 2, R2-6).
+            UnityEngine.SceneManagement.Scene scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            string active = string.IsNullOrEmpty(scene.path) ? scene.name : scene.path;
             string reopened = "kept";
-            if ((string.IsNullOrEmpty(active) || active.Contains("InitTestScene")) && EditorBuildSettings.scenes.Length > 0 && !EditorApplication.isPlaying)
+            if (scene.name.StartsWith("InitTestScene") && EditorBuildSettings.scenes.Length > 0 && !EditorApplication.isPlaying)
             {
                 UnityEditor.SceneManagement.EditorSceneManager.OpenScene(EditorBuildSettings.scenes[0].path, UnityEditor.SceneManagement.OpenSceneMode.Single);
                 reopened = "reopened " + EditorBuildSettings.scenes[0].path;
