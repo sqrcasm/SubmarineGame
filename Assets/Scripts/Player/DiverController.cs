@@ -9,7 +9,10 @@ namespace SubGame
     /// First-person controller for the hard-hat diver (owner-authoritative, NGO). Three movement spaces:
     /// world (own CharacterController), submarine interior (a CharacterController in the sub's static proxy, see
     /// <see cref="SubmarineInterior"/>; the visible body is parented to the sub), and seated at the pilot station.
-    /// Swimming happens in world space whenever the chest is below the local water level.
+    /// With the chest under water the diver swims in the moon pool's column (<see cref="WaterWorld.InSwimColumn"/>) and
+    /// everywhere else walks the bottom in lead boots (milestone 2): the same walk at a heavy pace, low gravity, small hops
+    /// and no swimming up, in open water and in the flooded airlock alike. What the diver carries slows every gait
+    /// (<see cref="CarryModel"/>).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     [RequireComponent(typeof(DiverInput))]
@@ -21,7 +24,7 @@ namespace SubGame
         public static DiverController Local { get; private set; }
         private static readonly Dictionary<ulong, DiverController> ByClient = new Dictionary<ulong, DiverController>();
 
-        public const byte FlagGrounded = 1, FlagSwimming = 2, FlagSeated = 4, FlagDead = 8, FlagSprinting = 16;
+        public const byte FlagGrounded = 1, FlagSwimming = 2, FlagSeated = 4, FlagDead = 8, FlagSprinting = 16, FlagWeighted = 32;
 
         [Header("References")]
         [SerializeField] private Transform cameraPivot;
@@ -57,6 +60,20 @@ namespace SubGame
         [SerializeField] private float chestHeight = 1.25f;
         [SerializeField] private float climbReach = 2.0f;
 
+        [Header("Seabed (lead boots, milestone 2)")]
+        [Tooltip("Under water outside the moon pool: the walk's speeds times this. DiverAnimator plays the walk clips at the "
+                 + "same share of their rate, so the boots stay planted (forward 0.62 m/s).")]
+        [SerializeField] private float seabedPace = 0.574f;
+        // Heavy but answering: 0.62 m/s in about 0.4 s, a stop in about a quarter of a second (the water holds you).
+        [SerializeField] private float seabedAcceleration = 1.6f;
+        [SerializeField] private float seabedDeceleration = 2.4f;
+        [Tooltip("What the water leaves of gravity with lead boots and a suit full of air (m/s2).")]
+        [SerializeField] private float seabedGravity = -3.2f;
+        [SerializeField] private float seabedHopHeight = 0.3f;
+        [SerializeField] private float seabedAirControl = 0.35f;
+        [Tooltip("The fastest a diver sinks off a ledge (m/s).")]
+        [SerializeField] private float seabedMaxSink = 2.2f;
+
         [Header("Look")]
         [SerializeField] private float lookSensitivity = 0.09f;
         [SerializeField] private float gamepadLookSpeed = 140f;
@@ -78,6 +95,10 @@ namespace SubGame
         private bool grounded;
         private bool sprinting;
         private bool swimming;
+        private bool weighted;               // lead boots on the bottom (under water, outside the swim column)
+        private bool underwater;             // the chest is under water, swimming or walking
+        private bool steepContact;           // this move touched footing too steep to stand on (world only)
+        private bool flatContact;            // ...and footing it can stand on
         private bool dead;
         private float airTime;
         private float eyeHeight;
@@ -111,6 +132,12 @@ namespace SubGame
         /// <summary>Frame on which the diver sat down or stood up. Interaction skips that frame so one key press can't do both.</summary>
         public int SeatChangedFrame => seatChangedFrame;
         public bool IsSwimming => swimming;
+        /// <summary>Lead boots on the bottom: under water outside the moon pool, in open water or the flooded airlock.</summary>
+        public bool IsWeighted => weighted;
+        /// <summary>The chest is under water (swimming or walking the bottom).</summary>
+        public bool IsUnderwater => underwater;
+        /// <summary>The walk's speeds times this share in lead boots (the animator plays the clips at the same rate).</summary>
+        public float SeabedPace => seabedPace;
         public bool IsGrounded => grounded;
         public bool IsDead => dead;
         public bool IsSprinting => sprinting;
@@ -329,17 +356,19 @@ namespace SubGame
             }
 
             WaterWorld water = WaterWorld.Instance;
-            bool nowSwimming = water != null && water.IsUnderwater(transform.position + Vector3.up * chestHeight);
-            if (nowSwimming != swimming)
+            Vector3 chest = transform.position + Vector3.up * chestHeight;
+            bool wet = water != null && water.IsUnderwater(chest);
+            if (wet && !underwater)
             {
-                swimming = nowSwimming;
-                if (swimming)
-                {
-                    velocity *= 0.35f;
-                    AudioDirector.PlayOneShot(SfxId.Splash, transform.position + Vector3.up * chestHeight);
-                }
+                // Into the water from the air (the moon pool): a splash, and the water takes most of the speed.
+                velocity *= 0.35f;
+                AudioDirector.PlayOneShot(SfxId.Splash, chest);
             }
 
+            // The moon pool's column swims; anywhere else under water the boots hold the diver to the bottom (D-109).
+            underwater = wet;
+            swimming = wet && water.InSwimColumn(chest);
+            weighted = wet && !swimming;
             if (swimming)
             {
                 bool up = !blocked && input.AscendHeld;
@@ -348,7 +377,7 @@ namespace SubGame
             }
             else
             {
-                Walk(worldCC, move, sprint, jump, dt);
+                Walk(worldCC, move, sprint, jump, dt, weighted);
             }
 
             transform.rotation = Quaternion.Euler(0f, yaw, 0f);
@@ -357,8 +386,12 @@ namespace SubGame
 
         private void MoveInterior(Vector2 move, bool sprint, bool jump, float dt)
         {
+            // The flooded airlock is open water in the boat's own space: the same lead boots as on the seabed.
             swimming = false;
-            Walk(proxyCC, move, sprint, jump, dt);
+            SubAirlock airlock = interior.Airlock;
+            underwater = airlock != null && airlock.SubmergesLocal(interiorLocal + Vector3.up * chestHeight);
+            weighted = underwater;
+            Walk(proxyCC, move, sprint, jump, dt, weighted);
             interiorLocal = interior.ProxyToLocal(proxyCC.transform.position);
             if (interiorLocal.y < -8f)
             {
@@ -369,35 +402,45 @@ namespace SubGame
             }
         }
 
-        private void Walk(CharacterController cc, Vector2 move, bool sprint, bool jump, float dt)
+        /// <summary>The share of the walk's speeds this diver moves at: the lead boots' pace under water, times what the load
+        /// leaves (<see cref="CarryModel.SpeedFactor"/>). The animator plays the gait clips at the same rate.</summary>
+        public float Pace => (weighted ? seabedPace : 1f) * (Inventory != null ? Inventory.SpeedFactor : 1f);
+
+        private void Walk(CharacterController cc, Vector2 move, bool sprint, bool jump, float dt, bool heavy)
         {
             // The capsule goes where the stick points; how fast depends on the direction (GaitSpeed), the same ring the
-            // animation blends on, so every direction plays its clip at 1x with the boots planted.
+            // animation blends on, so every direction plays its clip with the boots planted. On the bottom (heavy) it is the
+            // same walk at the lead boots' pace, with the water's low gravity, short hops and no sprint.
             Quaternion facing = Quaternion.Euler(0f, yaw, 0f);
             float amount = Mathf.Min(1f, move.magnitude);
-            sprinting = sprint && grounded && move.y > 0.3f && Mathf.Abs(move.x) < move.y;
+            sprinting = !heavy && sprint && grounded && move.y > 0.3f && Mathf.Abs(move.x) < move.y;
             Vector3 wish = amount > 1e-4f ? facing * new Vector3(move.x, 0f, move.y) * (amount / move.magnitude) : Vector3.zero;
 
             Vector3 planar = new Vector3(velocity.x, 0f, velocity.z);
-            Vector3 goal = wish * GaitSpeed(move, sprinting);
-            float rate = goal.sqrMagnitude >= planar.sqrMagnitude ? acceleration : deceleration;
-            planar = Vector3.MoveTowards(planar, goal, rate * (grounded ? 1f : airControl) * dt);
+            Vector3 goal = wish * (GaitSpeed(move, sprinting) * Pace);
+            float rate = goal.sqrMagnitude >= planar.sqrMagnitude ? (heavy ? seabedAcceleration : acceleration) : (heavy ? seabedDeceleration : deceleration);
+            planar = Vector3.MoveTowards(planar, goal, rate * (grounded ? 1f : heavy ? seabedAirControl : airControl) * dt);
+            float g = heavy ? seabedGravity : gravity;
             float vy = velocity.y;
             if (grounded)
             {
                 if (vy < 0f) vy = -2f;
                 if (jump)
                 {
-                    vy = Mathf.Sqrt(2f * -gravity * jumpHeight);
+                    vy = Mathf.Sqrt(2f * -g * (heavy ? seabedHopHeight : jumpHeight));
                     grounded = false;
                     if (diverAnimator != null) diverAnimator.PlayAction(DiverAction.Jump);
                 }
             }
 
-            vy += gravity * dt;
+            vy += g * dt;
+            if (heavy) vy = Mathf.Max(vy, -seabedMaxSink);
             velocity = new Vector3(planar.x, vy, planar.z);
+            steepContact = flatContact = false;
             CollisionFlags flags = cc.Move(velocity * dt);
-            bool nowGrounded = (flags & CollisionFlags.Below) != 0;
+            // Footing too steep to stand on (a rock face, the lip of the shelf edge) doesn't hold the boots: with nothing
+            // flatter under them the diver slides down it instead of hanging there or hopping up it.
+            bool nowGrounded = (flags & CollisionFlags.Below) != 0 && (cc != worldCC || flatContact || !steepContact);
             if (nowGrounded && !grounded && airTime > 0.3f)
             {
                 float strength = Mathf.Clamp01(-velocity.y / 9f);
@@ -408,6 +451,14 @@ namespace SubGame
             airTime = nowGrounded ? 0f : airTime + dt;
             grounded = nowGrounded;
             if ((flags & CollisionFlags.Above) != 0 && velocity.y > 0f) velocity.y = 0f;
+        }
+
+        /// <summary>The world capsule's contacts during its move: which footing it touched under its bottom sphere.</summary>
+        private void OnControllerColliderHit(ControllerColliderHit hit)
+        {
+            if (hit.normal.y <= 0.1f || hit.point.y > transform.position.y + worldCC.radius) return;
+            if (hit.normal.y < Mathf.Cos(worldCC.slopeLimit * Mathf.Deg2Rad)) steepContact = true;
+            else flatContact = true;
         }
 
         /// <summary>Top speed on foot in an input direction: the walk forward (the trot when sprinting) and on the
@@ -686,6 +737,7 @@ namespace SubGame
             if (seat != null) flags |= FlagSeated;
             if (dead) flags |= FlagDead;
             if (sprinting) flags |= FlagSprinting;
+            if (weighted) flags |= FlagWeighted;
             if (netFlags.Value != flags) netFlags.Value = flags;
             Vector2 mv = LocalPlanarVelocity;
             if ((netMove.Value - mv).sqrMagnitude > 0.0025f) netMove.Value = mv;

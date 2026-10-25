@@ -58,6 +58,21 @@ namespace SubGame
 
         public bool IsUnderwater(Vector3 position) => position.y < WaterLevelAt(position);
 
+        /// <summary>
+        /// True where a diver swims: under an air pocket's water anywhere in its footprint (the moon pool and the water below
+        /// the station). Everywhere else underwater the lead boots hold the diver to the bottom (milestone 2, D-109), so
+        /// nobody who goes down the pool or wanders under the station is left unable to come back up.
+        /// </summary>
+        public bool InSwimColumn(Vector3 position)
+        {
+            for (int i = 0; i < pockets.Count; i++)
+            {
+                if (pockets[i] != null && pockets[i].InColumn(position)) return true;
+            }
+
+            return false;
+        }
+
         /// <summary>Depth below the ocean surface in meters (drives the look of the water; positive underwater).</summary>
         public float DepthAt(Vector3 position) => oceanSurfaceY - position.y;
     }

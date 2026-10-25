@@ -47,5 +47,16 @@ namespace SubGame
             Vector3 half = box.size * 0.5f;
             return Mathf.Abs(local.x) <= half.x && Mathf.Abs(local.y) <= half.y && Mathf.Abs(local.z) <= half.z;
         }
+
+        /// <summary>Under the pocket's water, at any depth inside its footprint: the moon pool and the water column below
+        /// the station, where divers swim (milestone 2, D-109).</summary>
+        public bool InColumn(Vector3 worldPoint)
+        {
+            if (box == null) box = GetComponent<BoxCollider>();
+            if (worldPoint.y >= waterLevel) return false;
+            Vector3 local = transform.InverseTransformPoint(worldPoint) - box.center;
+            Vector3 half = box.size * 0.5f;
+            return Mathf.Abs(local.x) <= half.x && Mathf.Abs(local.z) <= half.z;
+        }
     }
 }

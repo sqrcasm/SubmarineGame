@@ -1,3 +1,4 @@
+using SubGame.Core;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -21,7 +22,7 @@ namespace SubGame
     /// B2). Locomotion blend positions are the clips' measured ground speeds in m/s, so feeding the deck-relative
     /// velocity keeps the boots planted; MotionSpeed only stretches playback beyond the blend ring. The visual body lags
     /// the camera yaw while standing and catches up with a stepping turn clip (body yaw lives on the Model child; the
-    /// capsule still turns with the camera). Footsteps and the camera bob come from the clips' FootL/FootR stance curves.
+    /// capsule still turns with the camera). Footsteps and the camera bob come from the legs' FootL/FootR stance curves.
     /// For the owner the body renders shadow-only and the first-person arms mesh shows only while the hands are busy
     /// (see UpdateArms). One-shot actions replicate through a small RPC; DiverIK (on the Model) does the feet, look-at
     /// and hand IK.
@@ -39,8 +40,6 @@ namespace SubGame
         private static readonly int DeadId = Animator.StringToHash("Dead");
         private static readonly int DieId = Animator.StringToHash("Die");
         private static readonly int CarryingId = Animator.StringToHash("Carrying");
-        private static readonly int FootLId = Animator.StringToHash("FootL");
-        private static readonly int FootRId = Animator.StringToHash("FootR");
         private static readonly int JumpId = Animator.StringToHash("Jump");
         private static readonly int ClimbId = Animator.StringToHash("Climb");
         private static readonly int TurnLeftId = Animator.StringToHash("TurnLeft");
@@ -302,8 +301,13 @@ namespace SubGame
             Vector2 body = Rotate(v, -bodyYaw);
             float speed = body.magnitude;
             float ring = RingSpeed(body, controller.IsSprinting || (flags & DiverController.FlagSprinting) != 0);
-            float motionSpeed = speed > ring && ring > 0.01f ? Mathf.Clamp(speed / ring, 1f, 1.35f) : 1f;
-            Vector2 blend = speed > ring && ring > 0.01f ? body * (ring / speed) : body;
+            // The pace (milestone 2): lead boots on the bottom and the weight carried slow the walk, so the clips play at
+            // that share of their rate (MotionSpeed) with the blend on the ring, and the boots stay planted. Below the
+            // paced speed the blend runs toward the idle, as a slow stick always did; above it the clips play faster.
+            float pace = Pace(flags);
+            float paced = ring * pace;
+            float motionSpeed = speed > paced && ring > 0.01f ? Mathf.Clamp(speed / ring, pace, 1.35f) : pace;
+            Vector2 blend = speed > 1e-4f && paced > 0.01f ? body * (ring * Mathf.Min(1f, speed / paced) / speed) : body;
             animator.SetFloat(MoveXId, blend.x, blendDamp, dt);
             animator.SetFloat(MoveZId, blend.y, blendDamp, dt);
             animator.SetFloat(MotionSpeedId, motionSpeed, blendDamp, dt);
@@ -318,14 +322,27 @@ namespace SubGame
             UpdateLean(body, grounded && !swimming && !seated && !dead, dt);
         }
 
+        /// <summary>The share of the gait clips' rate this diver walks at: the lead boots' pace on the bottom times what the
+        /// load leaves. The owner reads its controller; other peers work it out from the replicated flags and hands.</summary>
+        private float Pace(byte flags)
+        {
+            if (IsOwner) return controller.Pace;
+            if (inventory == null) inventory = GetComponent<PlayerInventory>();
+            float load = inventory != null ? inventory.SpeedFactor : 1f;
+            return ((flags & DiverController.FlagWeighted) != 0 ? controller.SeabedPace : 1f) * load;
+        }
+
         /// <summary>Inertia lean (AN weight): the torso pitches into a push-off and settles back against a stop, from the
-        /// change in forward speed (body frame), smoothed so steady walking reads upright.</summary>
+        /// change in forward speed (body frame), smoothed so steady walking reads upright. In lead boots the diver also
+        /// leans into the water while walking (milestone 2).</summary>
         private void UpdateLean(Vector2 bodyVelocity, bool onFoot, float dt)
         {
             float forward = bodyVelocity.y;
             float accel = dt > 0f ? (forward - lastForward) / dt : 0f;
             lastForward = forward;
             float target = onFoot ? Mathf.Clamp(accel / 3.6f, -1f, 1f) : 0f;   // full lean at the walk's 3.6 m/s2 push-off
+            if (onFoot && (Flags & DiverController.FlagWeighted) != 0)
+                target = Mathf.Clamp(target + 0.9f * Mathf.Clamp01(forward / (walkForward * controller.SeabedPace)), -1f, 1f);
             lean = Mathf.Lerp(lean, target, 1f - Mathf.Exp(-dt / 0.12f));
         }
 
@@ -458,6 +475,7 @@ namespace SubGame
         private float lastForward;
         private Transform leanChest, leanUpper;
         private CarryVisual carry;
+        private PlayerInventory inventory;
         private float breathClock;
         private float breathEffort;
 
@@ -502,10 +520,10 @@ namespace SubGame
 
         private bool IsHandsState(int hash) => hash == InteractId || hash == InteractHeavyId || hash == PickUpId || (armsWhileCarrying && hash == CarryStateId);
 
-        /// <summary>Footsteps and the gait phase from the stance curves (heel strike = the curve crossing 0.6).</summary>
+        /// <summary>Footsteps and the gait phase from the legs' stance curves (heel strike = the curve crossing 0.6).</summary>
         private void UpdateGait(bool walking, float speed)
         {
-            float fl = animator.GetFloat(FootLId), fr = animator.GetFloat(FootRId);
+            DiverStance.Read(animator, out float fl, out float fr);
             bool active = walking && (speed > 0.15f || turning);
             if (active)
             {
@@ -536,13 +554,18 @@ namespace SubGame
             if (IsOwner && CameraRig.Local != null) CameraRig.Local.Footfall(Mathf.InverseLerp(0.3f, trot, speed));
         }
 
-        /// <summary>Station floors (AU-001): grating (the grate tiles, the gangway) rattles, deck plate thuds.</summary>
+        /// <summary>Station floors (AU-001): grating (the grate tiles, the gangway) rattles, deck plate thuds. On the bottom
+        /// (milestone 2) the boots sink into silt or ring on the chapel's stone.</summary>
         private static SfxId SurfaceAt(Vector3 foot)
         {
             if (!Physics.Raycast(foot + Vector3.up * 0.3f, Vector3.down, out RaycastHit hit, 0.8f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
                 return SfxId.FootstepMetal;
             Transform t = hit.collider.transform;
-            bool grating = t.name.Contains("Grate") || t.name.Contains("Gangway") || (t.parent != null && t.parent.name.Contains("Gangway"));
+            string n = t.name;
+            if (n.StartsWith("Seabed", System.StringComparison.Ordinal)) return SfxId.FootstepSilt;
+            if (n.StartsWith("SM_Chapel", System.StringComparison.Ordinal) || (t.parent != null && t.parent.name.StartsWith("SM_Chapel", System.StringComparison.Ordinal)))
+                return n.Contains("Grate") ? SfxId.FootstepGrate : SfxId.FootstepStone;
+            bool grating = n.Contains("Grate") || n.Contains("Gangway") || (t.parent != null && t.parent.name.Contains("Gangway"));
             return grating ? SfxId.FootstepGrate : SfxId.FootstepMetal;
         }
 
@@ -554,6 +577,7 @@ namespace SubGame
             if (controller.IsSeated) f |= DiverController.FlagSeated;
             if (controller.IsDead) f |= DiverController.FlagDead;
             if (controller.IsSprinting) f |= DiverController.FlagSprinting;
+            if (controller.IsWeighted) f |= DiverController.FlagWeighted;
             return f;
         }
     }

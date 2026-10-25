@@ -1,3 +1,4 @@
+using SubGame.Core;
 using UnityEngine;
 
 namespace SubGame
@@ -6,9 +7,9 @@ namespace SubGame
     /// Humanoid IK for the HD diver (playtest pass B2, issues AN-001/AN-005), on the Model next to its Animator:
     ///   Feet (base layer IK pass): each foot is ray-cast to the ground under its animated position (inside a sub the
     ///   ray runs in the interior proxy, where the collision lives) and set on it with the swing lift kept; the pelvis
-    ///   drops to the lower foot; soles align to the slope up to 25 degrees. While a clip's stance curve (FootL/FootR)
-    ///   says the foot is planted, it is locked in the support frame (the sub or the world) so blends, starts, stops
-    ///   and deck motion can't skate it.
+    ///   drops to the lower foot; soles align to the slope up to 25 degrees. While the legs' stance (DiverStance: the
+    ///   base layer's FootL/FootR curves) says the foot is planted, it is locked in the support frame (the sub or the
+    ///   world) so blends, starts, stops and deck motion can't skate it.
     ///   Look-at: the torso turns toward where the camera looks (the Mark V helmet is bolted to the corselet, so the
     ///   look must come from the spine); the visual body may lag the camera yaw.
     ///   Hands (actions layer IK pass): the throttle and ballast lever knobs while piloting, and the interaction point
@@ -18,8 +19,6 @@ namespace SubGame
     [RequireComponent(typeof(Animator))]
     public class DiverIK : MonoBehaviour
     {
-        private static readonly int FootLId = Animator.StringToHash("FootL");
-        private static readonly int FootRId = Animator.StringToHash("FootR");
         private const int GroundMask = (1 << GameLayers.Default) | (1 << GameLayers.Submarine) | (1 << GameLayers.SubWalk);
         private const int ProxyMask = 1 << GameLayers.InteriorProxy;
 
@@ -35,7 +34,7 @@ namespace SubGame
         private struct Foot
         {
             public AvatarIKGoal Goal;
-            public int Curve;
+            public float Stance;           // the base layer's stance this frame (1 = planted)
             public bool Locked;
             public bool[] PointLocked;     // heel, ball, toe tip: each pins where it touched down this stance
             public Vector3[] PointLock;    // ... in the support frame
@@ -84,8 +83,8 @@ namespace SubGame
         {
             animator = GetComponent<Animator>();
             if (diverAnimator == null) diverAnimator = GetComponentInParent<DiverAnimator>();
-            left = new Foot { Goal = AvatarIKGoal.LeftFoot, Curve = FootLId, Rotation = Quaternion.identity, Sole = new Vector3[3], PointLocked = new bool[3], PointLock = new Vector3[3], Tilt = Quaternion.identity };
-            right = new Foot { Goal = AvatarIKGoal.RightFoot, Curve = FootRId, Rotation = Quaternion.identity, Sole = new Vector3[3], PointLocked = new bool[3], PointLock = new Vector3[3], Tilt = Quaternion.identity };
+            left = new Foot { Goal = AvatarIKGoal.LeftFoot, Rotation = Quaternion.identity, Sole = new Vector3[3], PointLocked = new bool[3], PointLock = new Vector3[3], Tilt = Quaternion.identity };
+            right = new Foot { Goal = AvatarIKGoal.RightFoot, Rotation = Quaternion.identity, Sole = new Vector3[3], PointLocked = new bool[3], PointLock = new Vector3[3], Tilt = Quaternion.identity };
             if (animator != null && animator.runtimeAnimatorController != null)
             {
                 gripLayerL = animator.GetLayerIndex("GripL");
@@ -150,6 +149,7 @@ namespace SubGame
 
             Probe(ref left, standing, interior, up);
             Probe(ref right, standing, interior, up);
+            DiverStance.Read(animator, out left.Stance, out right.Stance);
 
             // Pelvis: drop to the lower foot (never raise above the animation), fast down, slower up.
             float want = standing ? Mathf.Min(0f, Mathf.Min(left.HasGround ? left.GroundDelta : 0f, right.HasGround ? right.GroundDelta : 0f)) : 0f;
@@ -192,7 +192,7 @@ namespace SubGame
 
         private void Apply(ref Foot f, bool standing, Transform support, float dt)
         {
-            float stance = animator.GetFloat(f.Curve);
+            float stance = f.Stance;
             Vector3 up = transform.up;
             bool active = standing && f.HasGround && calibrated;
             if (active && stance > 0.35f)

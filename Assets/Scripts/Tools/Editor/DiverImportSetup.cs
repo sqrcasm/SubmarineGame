@@ -159,34 +159,9 @@ namespace SubGame.EditorTools
         }
 
         /// <summary>1 while the foot is planted, eased over 4% of the cycle at each edge. Windows are [start, end] pairs
-        /// in normalised time; for loops an end beyond 1 wraps to the start of the clip.</summary>
-        public static AnimationCurve StanceCurve(float[] windows, bool loop)
-        {
-            const float ease = 0.04f;
-            var samples = new float[101];
-            if (windows != null)
-            {
-                for (int w = 0; w + 1 < windows.Length; w += 2)
-                {
-                    float a = windows[w], b = windows[w + 1];
-                    for (int i = 0; i <= 100; i++)
-                    {
-                        float t = i / 100f;
-                        foreach (float shift in loop ? new[] { -1f, 0f, 1f } : new[] { 0f })
-                        {
-                            float x = t + shift;
-                            float v = Mathf.Min(Mathf.InverseLerp(a, a + ease, x), 1f - Mathf.InverseLerp(b - ease, b, x));
-                            if (x >= a && x <= b) samples[i] = Mathf.Max(samples[i], Mathf.SmoothStep(0f, 1f, v));
-                        }
-                    }
-                }
-            }
-
-            var curve = new AnimationCurve();
-            for (int i = 0; i <= 100; i += 2) curve.AddKey(new Keyframe(i / 100f, samples[i]));
-            for (int k = 0; k < curve.length; k++) curve.SmoothTangents(k, 0f);
-            return curve;
-        }
+        /// in normalised time; for loops an end beyond 1 wraps to the start of the clip. The runtime reads the base
+        /// layer's stance through the same curve (DiverStance).</summary>
+        public static AnimationCurve StanceCurve(float[] windows, bool loop) => SubGame.Core.DiverStance.Curve(windows, loop);
 
         private static void ConfigureTextures()
         {
