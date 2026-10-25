@@ -174,10 +174,21 @@ namespace SubGame
         private void DropRpc(RpcParams rpcParams = default)
         {
             if (rpcParams.Receive.SenderClientId != OwnerClientId) return;
+            // Aboard, scrap goes in the hold (the owner's request refuses it; the server holds the same line).
+            if (GetComponentInParent<SubmarineVessel>() != null) return;
             GameSession session = GameSession.Instance;
             if (session == null || !ServerTakeLast(out CarriedItem item)) return;
 
-            Vector3 start = transform.position + transform.forward * dropDistance + Vector3.up * 1.0f;
+            // Set down a step ahead, on the ground the diver stands on. Where that step is blocked (the moored boat's hull, a
+            // wall) or over a drop (the quay's edge beside the boat, a ledge), at the feet instead: the boat isn't in the
+            // world-static mask, so a piece set down facing it went through the hull or the gap beside it into the berth,
+            // 7 m down (pass 1, R1-2).
+            Vector3 chest = transform.position + Vector3.up * 1.0f;
+            Vector3 ahead = chest + transform.forward * dropDistance;
+            Vector3 start = chest;
+            if (!Physics.Linecast(chest, ahead + transform.forward * 0.25f, GameLayers.WorldStaticMask | (1 << GameLayers.Submarine), QueryTriggerInteraction.Ignore)
+                && Physics.Raycast(ahead, Vector3.down, out _, 1.6f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
+                start = ahead;
             Vector3 spot = start + Vector3.down * 1.0f;
             // On land it lands at the feet; at sea it sinks to whatever is under it (milestone 2: dropped off a ledge or in
             // a hop it used to hang in the water where it left the hands).

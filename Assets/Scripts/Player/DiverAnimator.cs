@@ -560,7 +560,17 @@ namespace SubGame
         {
             if (!Physics.Raycast(foot + Vector3.up * 0.3f, Vector3.down, out RaycastHit hit, 0.8f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
                 return SfxId.FootstepMetal;
-            Transform t = hit.collider.transform;
+            // Object.name makes a string on every read: each collider's surface is worked out once.
+            if (SurfaceByCollider.TryGetValue(hit.collider, out SfxId known)) return known;
+            SfxId surface = SurfaceOf(hit.collider.transform);
+            SurfaceByCollider[hit.collider] = surface;
+            return surface;
+        }
+
+        private static readonly System.Collections.Generic.Dictionary<Collider, SfxId> SurfaceByCollider = new System.Collections.Generic.Dictionary<Collider, SfxId>();
+
+        private static SfxId SurfaceOf(Transform t)
+        {
             string n = t.name;
             if (n.StartsWith("Seabed", System.StringComparison.Ordinal)) return SfxId.FootstepSilt;
             if (n.StartsWith("SM_Chapel", System.StringComparison.Ordinal) || (t.parent != null && t.parent.name.StartsWith("SM_Chapel", System.StringComparison.Ordinal)))

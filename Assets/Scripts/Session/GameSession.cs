@@ -316,8 +316,9 @@ namespace SubGame
             Debug.Log($"[Ruin] {map.Id}: {lootDrops.Count} pieces on {lootPoints.Count} points, value {total}");
         }
 
-        /// <summary>The boat is home (docked or towed): whatever lies at sea, the ruin's salvage and anything dropped outside,
-        /// is lost to it. Scrap in the station stays. Returns the pieces cleared.</summary>
+        /// <summary>Clears the sea: when the boat is home (docked or towed) whatever lies out there, the ruin's salvage and
+        /// anything dropped outside, is lost to it; and at a launch, before the new roll. Scrap in the station stays.
+        /// Returns the pieces cleared.</summary>
         public int ServerClearSea()
         {
             if (!IsServer) return 0;
