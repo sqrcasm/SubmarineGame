@@ -358,3 +358,65 @@ file by file, is `Milestones/M1_QuotaCycle.md`, and each pass has a critique bes
 - **Open.** B-3: solo and duo crews can't absorb a botched dive, because fuel costs the same at any crew size. Duo
   ×0.7 is recommended, and it's the owner's call, with the fuel price at milestone 2. The hold's forfeit on every tow
   is milestone 7, and two-machine co-op is milestone 6.
+
+## 2026-10-25 — Milestone 2: the Sunken Chapel, solo (`feature/chapel-dive`)
+
+The second milestone of `GameplayLoop.md` §14: a whole solo dive from the station to a real ruin and back, on real
+input. Built, then put through two improvement passes; the second found no BLOCKER or MAJOR, so there was no third. The
+running log, file by file, is `Milestones/M2_Chapel.md`, and each pass has a critique beside it.
+
+- **Mooring.**
+  - The chapel's marker is a mooring collar on an old quay: a capture window, a guide lamp (amber, green in the
+    window), a `COLLAR` row on the dash, and the held C.
+  - The anchor drops and the collar winches the boat onto its pose. Moored, the server holds it still and the pilot
+    can leave the seat.
+  - Lifting seals the hatch first, warns of divers outside, and needs someone at the helm (D-122).
+- **The lockout.** `AirlockModel` (pure, tested) is the interlock the server runs:
+  - at sea the hatch opens only moored, flooded and with the inner door shut;
+  - the inner door opens only dry with the hatch shut;
+  - the two are never open at once.
+  - The water rises in the room, the lamps blink and the valve turns, and divers are handed between the boat's interior
+    and the sea at 100 m, both ways.
+- **Lead boots.** Underwater, outside an air pocket's column, a diver walks the bottom: heavy, slow (0.62 m/s), no
+  swimming, helmet lamp on. Weight carried slows it further (1.2% per kg, down to 50%; the 32 kg eagle leaves 62%). The
+  legs' stance is read from the animator's base layer, so the carry and grip layers can't slide the feet.
+- **The Sunken Chapel.** A drowned seminary on the shelf's lip: quay, path, porch, nave, chancel, crypt with the fallen
+  bell, vestry and cloister.
+  - It is built from a Blender kit (36 pieces, about 80k triangles) that `ChapelBuilder` places and can rebuild alone.
+  - Inside there is no light but the diver's lamp and placed violet glows (D-118), with the congregation in stone:
+    hooded figures standing and kneeling where no one would put a statue.
+- **Loot.** Per-ruin spawn tables on 29 tiered points (the best deepest, the eagle on the heavy point), rolled at the
+  launch and cleared at the dock. Sold under milestone 1's rules.
+- **Balance.**
+  - `BalanceSimulation` hauls from the real ruin on the bot's timings. The chapel's value band is ×0.8–0.9 (D-117).
+  - Recommended to the owner, not changed: fuel $1.50/L, duo ×0.6, and charging the trip home's fuel when a session
+    resumes at sea (D-106 put that in milestone 7; from the chapel a quit saves about 95 L).
+- **The passes.**
+  - Pass 1 found three MAJORs and fixed them:
+    - a diver who stepped off the quay had no way back up;
+    - a dry tank at the collar fired the tow with the hatch open;
+    - scrap set down facing the boat fell through it.
+  - Pass 1 also added sender checks on the boat's requests (D-120) and the edge-case scenario.
+  - Pass 2 fixed:
+    - one long hold of C acting twice;
+    - a lift with nobody at the helm stranding a diver outside;
+    - the kneeling figure that read as a cairn;
+    - marine snow drawn as squares.
+  - Pass 2 also tested quit and reload on real input and made the edge-case checks able to fail.
+- **Records.** FixLog 114–134, DecisionLog D-107–D-122, `Milestones/M2_Pass_1_Critique.md` and
+  `M2_Pass_2_Critique.md`, screenshots in `Milestones/M2_Screenshots/`. PerfReport has the chapel's views.
+  `GameplayLoop.md` §7, §8, §13, §14 and §15 are updated.
+- **Verification.**
+  - Compile 0 errors.
+  - EditMode 79/79 (62 before the milestone), plus 4 explicit tuning sweeps; the scene scan BLOCKER 0, MAJOR 0.
+  - PlayMode 14/14 (11 before): the chapel dive, its edge cases, and quit and reload.
+  - On real input, `chapel`, `chapeledge` and `chapelquit` pass with 0 failures and 0 errors. So do the other seven
+    bots: station, edge, ui, views, hero, doors and diver.
+  - Perf: the chapel's views run 1.2–1.7 ms on this machine across the tiers, the cheapest place in the game, and
+    project code allocates nothing new.
+- **Open.**
+  - Milestone 3: the hose, which also tethers a diver who loses sight of the boat.
+  - Milestones 6–7: what a quit or a disconnect costs the hands (R1-8).
+  - A look pass: the helmet lamp's near field on brass, and the hull decals' blend.
+  - The cliff band south-east of the site, for when more ruins share the shelf.
+  - Two-machine co-op (milestone 6), where the server's checks on other peers get exercised.

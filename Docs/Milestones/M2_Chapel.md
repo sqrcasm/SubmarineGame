@@ -393,6 +393,18 @@ in a development player build on the RTX 4070 SUPER:
 | Medium | 1.25–1.27 | 0.57–0.60 | 36–38 | 95–187k | 2.01–2.14 |
 | High | 1.49–1.58 | 0.81–1.04 | 40–41 | 104–196k | 2.19–2.41 |
 
+**After pass 2** (the final capture, same machine; PerfReport "Milestone 2, final"):
+
+| Tier | Chapel views: frame ms | GPU ms | SetPass | Triangles | Station views: frame ms |
+|---|---|---|---|---|---|
+| Low | 1.18–1.21 | 0.45–0.46 | 36–37 | 36–69k | 1.88–1.98 |
+| Medium | 1.32–1.33 | 0.57–0.62 | 36–38 | 95–187k | 2.11–2.21 |
+| High | 1.57–1.66 | 0.83–1.08 | 40–42 | 105–197k | 2.26–2.51 |
+
+Pass 2 added 1,068 triangles (the figures). The times are 0.05–0.1 ms up in every view, the station's included, which
+pass 2 didn't touch: this machine's spread. Profiled allocations are unchanged (272 B/frame, none new from project
+code).
+
 - **Budgets.** The chapel is the cheapest place in the game, so the Low budget's worst views are still the station's
   (127 SetPass calls of 400, 404k triangles of 300–500k). The station's draws and triangles are within 1% of
   milestone 1's.

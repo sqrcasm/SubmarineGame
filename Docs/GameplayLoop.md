@@ -199,11 +199,14 @@ and reacts sooner. It never shows a number.
 
 | Ruin | Distance / depth | Round-trip fuel* | Threat | Lives inside | Heart |
 |---|---|---|---|---|---|
-| **The Sunken Chapel** | 420 m / 140 m | ≈ 132 L ≈ $265 | 2 | The Congregation | The bell |
+| **The Sunken Chapel** | 420 m / 101 m (on the shelf's lip; the shelf falls to 140 m) | ≈ 132 L ≈ $265 (169 L measured, below) | 2 | The Congregation | The bell |
 | **Drowned Foundry** | 950 m / 260 m | ≈ 300 L ≈ $600. Needs Aux Tanks II. (Aux Tanks I with the Economizer makes the trip, but with 9 minutes on site and a 5% reserve it is 6 L short: milestone 1, B-2.) | 3 | The Stoker | The still-warm boiler core ("something keeps the boilers warm") |
 | **Trench Cathedral** | 2,100 m / 640 m | ≈ 660 L. Needs Aux Tanks III with Economizer II, or a forward station. Also needs a crush-depth rating. | 5 | Later ("the hydrophones pick up singing") | Later |
 
-\* From `FuelModel.RoundTrip` at Diver difficulty, $2/L, with no upgrades except where noted.
+\* From `FuelModel.RoundTrip` at Diver difficulty, $2/L, with no upgrades except where noted. **Measured at the chapel
+(milestone 2):** the chapel bot sails out at full throttle in 103 s on 66 L, and its whole dive burns 169 L, about $338,
+with 5–6 minutes moored at the idle burn and the trip home. A new crew's starting 140 L is not enough: the first job
+is the pump, as the checklist says.
 
 **The first ruins are hand-built.** Once the loop is proven, layouts get assembled from per-ruin Blender kits, like
 Lethal Company's generated interiors. A ruin's structure stays fixed: mooring collar, seabed approach, entrance, rooms,
@@ -240,8 +243,20 @@ All figures are **(tune)**. They are sized from the current data (`DataAssetBuil
     fixed cost per dive at any crew size, so this rides on the fuel price (§15).
 - **Starting state** is unchanged: $600 and 70% fuel (140 L of 200; this doc said 35%, but the data has been 70% since
   D-13). The first job is still buying enough fuel for the chapel, which the checklist already teaches.
-- **Scrap value per ruin:** `MapDefinition` gets a value band, so deeper ruins roll higher on the same items and get
-  ruin-specific pieces.
+- **Scrap value per ruin:** `MapDefinition` has a value band, so deeper ruins roll higher on the same items and get
+  ruin-specific pieces. The chapel's is ×0.8–0.9 (D-117).
+- **Milestone 2's hauls, on the real ruin** (`BalanceSimulation`, 2,000 crews a row; the spawn table on the chapel's 29
+  tiered points, carried home on the chapel bot's timings, 12 minutes on site):
+  - the intended crew of three sends two divers and brings home 14.5 of 15.5 pieces, **$903** at full price (inside
+    the $800–1,000 target);
+  - solo, or a pair with one diver out and one tending, brings home 8.1 pieces, **$602**;
+  - with one botched dive, Q1 is made 100% of the time solo and 98% as a pair (milestone 1's B-3 found about half);
+  - Q3 still needs the foundry for any crew (a chapel-only crew of three: 0%).
+- **The owner's two levers** (§15), swept on those hauls and recommended, not changed:
+  - **fuel $1.50/L:** at $2 fuel takes 49% of a one-diver chapel haul, and a solo crew that botches a dive each cycle
+    makes Q2 29% of the time; at $1.50 it is 37% and 86%;
+  - **two-player quota ×0.6** (the same as solo): a pair sends one diver, so it hauls what a solo crew does. At ×0.85
+    it never reaches Q4 even with the foundry refit (0%, against 99% solo); ×0.7 gives 44% and ×0.6 99%.
 
 ## 9. Progression
 
@@ -326,13 +341,13 @@ The opt-in Assist mirror shows all of these as plain text.
 
 ## 13. Risks
 
-1. **Leaving the boat at sea.** Today the outer hatch opens only while docked (`SubDoor.requiresDocked`). Its entry zone
-   is where `SubmarineInterior` hands the diver between the interior and the world. At sea, the airlock needs a flood
-   cycle, and that handoff has to work at depth, in both directions, while the boat drifts at anchor.
-2. **Walking the seabed.** The diver walks on land and swims in the moon pool. Lead-boot walking underwater, with hose
-   drag, is a new movement mode.
-3. **Flooding inside the moving boat.** Per-compartment water has to render in the boat's space and switch the
-   diver's movement in the interior proxy.
+1. **Leaving the boat at sea. Resolved (milestone 2).** The airlock's interlock (`AirlockModel`, run by the server)
+   floods and drains it and never opens both doors at sea. The hatch's entry zone hands the diver between the interior
+   and the sea at 100 m, both ways. The boat doesn't drift at anchor: the collar holds it still (D-110).
+2. **Walking the seabed. Resolved for walking (milestone 2):** lead boots everywhere underwater outside an air
+   pocket's column (D-109), at the clips' own pace so the feet stay planted. Hose drag is milestone 3's.
+3. **Flooding inside the moving boat. Partly resolved (milestone 2):** the airlock's water renders in the boat's
+   space and puts the diver in lead boots in the interior proxy. Compartment flooding from breaches is milestone 5's.
 4. **Co-op is untested on two machines** (PlaytestReport). The tender role means nothing until it is tested.
 5. **Voice.** Vivox is installed but not wired. The phone and helmet-to-helmet rules need voice routed per channel.
 6. **Hose physics.** Start with a length check plus a cosmetic rope. Snagging comes later.
@@ -344,7 +359,7 @@ Prove the fun solo on the chapel before widening.
 | # | Milestone | Done when |
 |---|---|---|
 | 1 | **Quota cycle:** quota, dives left, Marta's cut, audit, overtime, firing, board display | EditMode tests cover every rule; the board shows the quota. **Done** 2026-10-09 ([log](Milestones/M1_QuotaCycle.md)). |
-| 2 | **The chapel, solo:** lockout at sea, seabed walking, a small hand-built chapel, scrap spawns, carry back, sell | A playtest-bot scenario completes a dive on real input. |
+| 2 | **The chapel, solo:** lockout at sea, seabed walking, a small hand-built chapel, scrap spawns, carry back, sell | A playtest-bot scenario completes a dive on real input. **Done** 2026-10-25 ([log](Milestones/M2_Chapel.md)). |
 | 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. |
 | 4 | **The Congregation** | It moves only outside lamp cones; flares hold it; a PlayMode test covers it. |
 | 5 | **Breaches, flooding, the Stir, limpets** | The Stir bands trigger; a breach floods and can be patched and pumped. |
@@ -362,5 +377,6 @@ Later: conditions, the wanted list, kit-assembled ruin layouts, the cathedral an
 | What survives firing? | **Nothing,** as in Lethal Company. Only the station remembers you (the Crews board). | Keep some upgrades: softer, but the quota loses its teeth. |
 | How do sell rates work? | **Marta's flat cut, plus audit day at 100%.** Easy to read and fits the fiction. | Lethal Company's rate, rising day by day. |
 | Hand-built or generated ruins? | **Hand-built first**, generated from kits once the loop is proven. | Generated from the start: more replay value, much slower to make fun. |
-| Fuel price | Decide at milestone 2, with real hauls. Milestone 1's simulation found that fuel is what keeps solo and duo crews from absorbing a botched dive (B-3). | — |
-| Crew-size quota multipliers | Milestone 1's simulation suggests **two ×0.7**: at ×0.85 a pair's chapel makes Q2 60% of the time, at ×0.7 98%. Kept at ×0.85 until the hauls are real (D-92). | Keep solo ×0.6, two ×0.85, three ×1. |
+| Fuel price | **$1.50/L**, from milestone 2's real hauls (§8): fuel is 37% of a one-diver chapel haul, against 49% at $2, and a solo crew botching a dive each cycle makes Q2 86% of the time instead of 29%. $1.25 buys almost nothing more. Still $2 until the owner decides. | Keep $2: fuel stays a real cost, and small crews struggle. |
+| Crew-size quota multipliers | **Two ×0.6**, the same as solo, from milestone 2's real hauls (§8): a pair sends one diver and hauls what a solo crew does, so at ×0.85 it never reaches Q4 even with the foundry (0%), at ×0.7 44%, at ×0.6 99%. Revisit when the tender role (milestone 6) lets a pair haul more. Still ×0.85 until the owner decides (D-92). | Keep solo ×0.6, two ×0.85, three ×1. |
+| Quitting at sea | **Burn the fuel for the trip home from the plotted ruin** when a session resumes at sea, and tow for the fee if the tank can't cover it. Measured at the chapel (milestone 2, pass 2): a quit at the ruin saves about 95 L and three minutes, $143 at $1.50/L, 41% on top of a solo dive's profit (72% at $2). The plotted ruin is already in the save, so nothing new is written at sea. Free until the owner decides (D-106 put it in milestone 7). | Keep it free until milestone 7 (D-106): simpler, but quitting beats sailing home. |

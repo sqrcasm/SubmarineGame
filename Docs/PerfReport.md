@@ -295,16 +295,56 @@ same ratios as before: Low on Iris Xe 0.44–0.85 ms × 11 ≈ 4.8–9.4 ms, Med
 3.4–7.9 ms, High on an RTX 3060 0.81–1.81 ms × 2 ≈ 1.6–3.6 ms. All are inside 16.6 ms. They are still estimates
 until the laptops are measured.
 
+### Milestone 2, final (after improvement pass 2), 2026-10-25
+
+Same build settings, machine and views, after both improvement passes. Pass 2 added 1,068 triangles (the remodelled
+stone figures), two replicated booleans on the boat, and straight alpha on the marine snow.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.92 / 2.61 | 1.47 | 0.63 | 0.77 | 102 | 1,141 (1,095 / 0 / 46) | 0 | 403,636 | 477 |
+| Low | Dock (sub + services) | 1.98 / 2.82 | 1.43 | 0.59 | 0.84 | 85 | 730 (687 / 0 / 42) | 0 | 280,123 | 481 |
+| Low | Sub interior (mid deck) | 1.88 / 2.64 | 1.35 | 0.60 | 0.85 | 83 | 624 (591 / 0 / 32) | 0 | 239,742 | 469 |
+| Low | Open water under station | 1.90 / 2.51 | 1.55 | 0.65 | 0.60 | 127 | 1,388 (1,341 / 0 / 47) | 0 | 397,686 | 471 |
+| Low | Chapel from the quay | 1.21 / 1.55 | 1.02 | 0.48 | 0.45 | 37 | 302 (277 / 0 / 25) | 0 | 68,464 | 381 |
+| Low | Chapel nave | 1.21 / 1.56 | 1.03 | 0.48 | 0.46 | 36 | 218 (192 / 0 / 25) | 0 | 68,598 | 382 |
+| Low | Chapel crypt | 1.18 / 1.53 | 1.00 | 0.48 | 0.45 | 36 | 100 (75 / 0 / 25) | 0 | 35,528 | 377 |
+| Medium | Hangar overview | 2.11 / 2.93 | 1.55 | 0.67 | 1.07 | 120 | 2,227 (2,158 / 0 / 68) | 0 | 831,707 | 499 |
+| Medium | Dock (sub + services) | 2.21 / 3.15 | 1.45 | 0.63 | 1.29 | 98 | 1,419 (1,359 / 0 / 60) | 0 | 609,538 | 511 |
+| Medium | Sub interior (mid deck) | 2.16 / 3.09 | 1.44 | 0.64 | 1.31 | 95 | 1,195 (1,154 / 0 / 40) | 0 | 551,136 | 505 |
+| Medium | Open water under station | 2.11 / 2.79 | 1.71 | 0.70 | 0.82 | 143 | 2,709 (2,640 / 0 / 69) | 0 | 787,318 | 498 |
+| Medium | Chapel from the quay | 1.32 / 1.70 | 1.09 | 0.51 | 0.57 | 38 | 552 (526 / 0 / 25) | 0 | 164,997 | 395 |
+| Medium | Chapel nave | 1.33 / 1.73 | 1.07 | 0.51 | 0.61 | 36 | 399 (373 / 0 / 25) | 0 | 187,454 | 396 |
+| Medium | Chapel crypt | 1.33 / 1.75 | 1.06 | 0.51 | 0.62 | 36 | 183 (157 / 0 / 25) | 0 | 95,359 | 397 |
+| High | Hangar overview | 2.39 / 3.28 | 1.60 | 0.79 | 1.53 | 136 | 2,254 (2,186 / 0 / 68) | 0 | 910,288 | 536 |
+| High | Dock (sub + services) | 2.51 / 3.42 | 1.52 | 0.77 | 1.76 | 113 | 1,425 (1,365 / 0 / 60) | 0 | 664,538 | 551 |
+| High | Sub interior (mid deck) | 2.46 / 3.22 | 1.46 | 0.82 | 1.85 | 111 | 1,202 (1,162 / 0 / 40) | 0 | 582,586 | 544 |
+| High | Open water under station | 2.26 / 3.11 | 1.71 | 0.79 | 1.03 | 154 | 2,719 (2,649 / 0 / 69) | 0 | 819,326 | 518 |
+| High | Chapel from the quay | 1.57 / 2.07 | 1.17 | 0.58 | 0.83 | 42 | 584 (558 / 0 / 25) | 0 | 189,970 | 427 |
+| High | Chapel nave | 1.62 / 2.13 | 1.16 | 0.59 | 0.98 | 40 | 415 (389 / 0 / 25) | 0 | 196,695 | 434 |
+| High | Chapel crypt | 1.66 / 2.18 | 1.13 | 0.59 | 1.08 | 40 | 201 (175 / 0 / 25) | 0 | 104,846 | 440 |
+
+- **The chapel's views** draw what they did before, plus the new figures in view (100–960 triangles more), with the
+  same SetPass calls (36–42). Draws outside the SRP Batcher are 25 in every chapel view, against 27–28.
+- **Times.** The frame and CPU render times are 0.05–0.1 ms higher than the first version's capture in every view.
+  That includes the station's views, which pass 2 didn't change, and the GPU times match within 0.04 ms. So the
+  difference is this machine's run-to-run spread, with the editor open.
+- **Allocations.** Profiled on Low in the dock view: 272 B/frame, the same as the first version. Unity's
+  `EventSystem` takes 224 B and the dash page 17 B, plus UI Toolkit's own. Project code allocates nothing else every
+  frame; the new hold latch is a value type.
+- **Budgets on Low (worst view):** 127 SetPass calls (limit 400) and 404k triangles (limit 300–500k), both the
+  station's. The chapel's worst is 37 and 69k. The estimates for the target machines are unchanged.
+
 ## Summary across passes (Low tier, worst view)
 
-| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version |
-|---|---|---|---|---|---|---|
-| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 |
-| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 |
-| SetPass | 85 | 84 | 83 | 118 | 126 | 127 |
-| Triangles | 217k | 235k | 166k | 404k | 416k | 404k |
-| Lit fragment variants | 2,496 | 480 | 256 | — | — | — |
-| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) |
+| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final |
+|---|---|---|---|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 | 1.98 |
+| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 | 0.85 |
+| SetPass | 85 | 84 | 83 | 118 | 126 | 127 | 127 |
+| Triangles | 217k | 235k | 166k | 404k | 416k | 404k | 404k |
+| Lit fragment variants | 2,496 | 480 | 256 | — | — | — | — |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) | 0 |
 
 ## Manual steps
 
