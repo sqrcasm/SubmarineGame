@@ -76,7 +76,8 @@ is sealed, the anchor comes up, and you sail home to the cradle and sell at the 
 - *Phases.* Dry → Flooding → Flooded → Draining.
 - *At sea*, the outer hatch opens only when moored, with the inner door shut and the airlock flooded; the inner door
   opens only when dry with the hatch shut. So the two are never open together. The rule lives in the model, and
-  `SubDoor.ServerSetOpen` asks it; the old doorway interlock (`requiresDocked`) still covers the other doors.
+  `SubDoor.ServerSetOpen` asks it. The old docked-only flag (`requiresDocked`) is left only as the outer hatch's
+  fallback if it had no airlock; no other door sets it (pass 1, R1-9).
 - *Docked*, nothing changes: both doors may stand open, and a flooded airlock drains on the station's pumps.
 - *The valve* takes the phase its sender saw, so two divers pressing at once can't skip a cycle. A refused press says
   why on the door's tag and in a toast.
@@ -291,6 +292,19 @@ the shelf edge to the north and east (140 m). It is built in RestStation_Start (
     the altar's crosses beyond), the crypt from the bell's side, the approach from outside over the boat toward the
     collar, and the carry from behind the diver toward the boat's lights.
   - The walk strip gets a soft review light, because its frames are for judging the legs, not the mood.
+- **Pass 1, the tooling: a PlayMode run that wouldn't stop.**
+  - *What happened.* The bot batch entered play mode four seconds after the PlayMode suite wrote its results, while
+    the Test Framework was still cleaning up. It threw ("This cannot be used during play mode") and left its own
+    init-test scene, with the "Code-based tests runner" in it, as the editor's open scene. From then on every play
+    session silently re-ran the first PlayMode test, the edge-case scenario, whose first seconds teleport the diver
+    aboard at the helm. The `station` bot then started aboard behind a shut hatch and failed.
+  - *Found* by a stack trace on `PlaytestBot.Begin` (`InputDrivenPlaytests.Run` under the framework's coroutine
+    runner), and then the bridge's `activeScene`.
+  - *Fixed* with a bridge command, `AgentBridgeTests.CancelStuckRuns`, which clears stuck runs and reopens the first
+    build scene. The bots were then re-run cleanly. The game was never at fault.
+- **Pass 1, my mistake: a script edit during a bot run.** A wait loop timed out and I took it for a finished run. The
+  recompile broke that session and the start of the next (6,006 logged errors). The owner's save was restored both
+  times, and the runs were repeated.
 
 ## 5. Tried and reverted
 
@@ -299,6 +313,11 @@ the shelf edge to the north and east (140 m). It is built in RestStation_Start (
 - **A sliding-door "open leaf" target from inside the airlock.** The open leaf sits behind the bulkhead from there, so
   no ray reaches it. Replaced by the handle.
 - **Waypoint-to-waypoint sailing for the run-in.** Replaced by `SailLine` (above).
+- **Pass 1: a wider blend from the site into the seabed** (`smoothstep` over 24 m of drop instead of 6), to soften the
+  cliff band south-east of the terrace (R1-3). It moved the band 16–24 m east and made it longer (40 steep cells
+  against 30). Reverted; the band is recorded.
+- **Pass 1: a drop that only checked for the hull** (R1-2). The piece no longer went through the hull, but it still
+  sank 5.2 m into the gap between the quay and the boat. Replaced by "ahead only over ground within a step".
 
 ## 6. Test runs
 
@@ -323,6 +342,15 @@ the shelf edge to the north and east (140 m). It is built in RestStation_Start (
 | First version | PlayMode | **12/12** | `run_050035_469`, 1,122 s, the chapel dive included |
 | First version | Bots | **0 failed, 0 errors** | `diver`, `station`, `edge`, `ui`, `views` and `hero`. The diver's eight milestone 1 slide gates pass on the base-layer stance (walk 0.7 cm/s, trot 0.2, turn 1.0). The owner's save restored after every run, same SHA-1 |
 | First version | Perf capture | Budgets met | Development player. The chapel's views run 1.11–1.58 ms on this machine across the tiers (§7). The first capture found 60 B/frame of new allocations (`DiverStance` read `Object.name`), fixed and recaptured: project code back to the dash page's 17 B/frame |
+| Pass 1 | `chapeledge`, run 1 | 10 failed | On the first version's terrain: the berth trap (stuck at the berth's wall after 27 s). The probe's own straight-line route ran into a crypt pier, and a nav assist then pushed the diver through the crypt wall into the terrain's hole; the rest cascaded from that. Valve spam, the hatch under way and the shelf's lip passed |
+| Pass 1 | `chapeledge`, run 2 | 1 failed | With the ramps: the berth climb turned west too early (beside the quay the bank is still about 43° at z 388). The bell's hole, a drop on the path (0.00 m above the seabed), the hatch round trips and the dock passed |
+| Pass 1 | `chapeledge`, run 3 | broken | Up the ramp at z 380; the drop facing the hull (first fix) sank 5.2 m. Then my script edit recompiled the editor mid-run, which broke that session and the next run's start. The owner's save was restored both times |
+| Pass 1 | `chapeledge`, run 5 | **0 failed, 0 errors** | All of it: out of the berth in 46 s, the shelf's lip, the drop facing the hull (0.04 m below the deck), the bell's hole, the hatch round trips, the dry tank at the collar (no tow, the anchor lifts), the dock clearing 17 pieces |
+| Pass 1 | EditMode | **78/78 + 4 explicit** | `run_062834_836`, 37 s, with two new tests (`Airlock_SaysWhyEachDoorWaits_InEveryPhase`, `Mooring_HeightExcess_IsWhatTheDashAsksToDiveOrRise`); scene scan BLOCKER 0, MAJOR 0 |
+| Pass 1 | `chapel` bot | **0 failed, 0 errors** | On the new terrain, with the pass 1 shots and the carry strip: out in 103 s on 66.2 L, home in 179 s, 169.1 L for the dive, 0 impacts, 0 assists; slide gates 0.8 and 0.6 cm/s mean |
+| Pass 1 | PlayMode | **13/13** | `run_064123_507`, 1,879 s, with the new edge-case test |
+| Pass 1 | Bots | 1 failed | `station`: "cursor re-locks after closing", and its retry timed out. The PlayMode run left stuck (§4) was starting the edge-case scenario in every play session. The batch was repeated once that was cleared |
+| Pass 1 | Bots, clean re-run | **0 failed, 0 errors** | After `CancelStuckRuns`: station, edge, ui, views, hero and doors first time. `diver` failed one frame-timing gate (the turn in place's worst contact drifted 2.4 cm against the 2.0 cm gate) and passed on its re-run. The owner's save restored after every run, same SHA-1 |
 
 ## 7. Performance
 
@@ -421,5 +449,37 @@ here, not changed.
   - ×0.7 (milestone 1's recommendation) gives 44%; ×0.6 gives 99%.
 
 ## 9. Improvement passes
+
+### Pass 1
+
+The critique is [`M2_Pass_1_Critique.md`](M2_Pass_1_Critique.md): three MAJOR, nine MINOR and three POLISH. It drew
+on four sources:
+- my own read against the brief's edge cases;
+- an independent reviewer given only the brief and the diff (it found two of the three MAJORs);
+- a new bot scenario, `chapeledge`, that plays the edge cases on real input;
+- a slope map of the seabed and Blender's signed volume of the bell.
+
+**Fixed:**
+- **The berth (MAJOR).** A diver who stepped off the quay had no way back up. The berth now runs the quay's length
+  and climbs back to the terrace in a ramp past each end (D-119).
+- **The tow at the collar (MAJOR).** With a dry tank at the collar, the held C fired the tow beacon with the hatch
+  open and a diver outside. The anchor now comes up first, sealing the hatch and counting divers.
+- **Scrap through the hull (MAJOR).** A piece set down facing the boat went through the hull into the berth. It now
+  goes down at the feet over any drop or obstacle.
+- **Server checks.** The boat's RPCs answer only the pilot or a diver aboard (D-120), and the server checks drops too.
+- **Helm warnings.** A warning's acknowledgement expires after 8 s (D-121), and divers outside means divers in open
+  water.
+- **Smaller fixes:** door presses carry the state their sender saw; the valve's tag no longer allocates; the bell is no
+  longer inside out; and the polish (wording, comments, one window rule on the dash, footstep names).
+
+**Recorded:**
+- the cliff band south-east of the site, which can be walked out of at its north end;
+- carried pieces lost on a quit or a disconnect (milestones 6–7);
+- the helmet lamp burning out the carried brass from in front;
+- leaving sight of the boat (milestone 3's hose);
+- the scene scan's MINOR islands.
+
+**New:** `PlaytestBot.ChapelEdge.cs` and its PlayMode test, `Chapel_EdgeCases_BerthShelfHatchDropTowAndDock`;
+two EditMode tests; the eagle-carry frame strip. FixLog 114–123.
 
 ## 10. Open for later milestones
