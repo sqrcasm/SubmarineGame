@@ -27,7 +27,7 @@ namespace SubGame
         [SerializeField] private float duration = 1.3f;
         [SerializeField] private string openPrompt = "Open hatch";
         [SerializeField] private string closePrompt = "Close hatch";
-        [Tooltip("Outer hatches can only be opened while the submarine is docked.")]
+        [Tooltip("Opens only while the submarine is docked, unless the boat's airlock rules this door (the outer hatch asks the airlock).")]
         [SerializeField] private bool requiresDocked;
         [SerializeField] private bool startOpen;
         [SerializeField] private SfxId openSound = SfxId.HatchOpen;
@@ -42,6 +42,7 @@ namespace SubGame
         private Bounds doorway;          // the closed leaf, in the parent's space, grown to the doorway
         private bool hasDoorway;
         private bool closeWanted;
+        private float lastPress = -10f;
         private float obstructedToastAt = -10f;
 
         public bool IsOpen => t > 0.7f;
@@ -106,8 +107,8 @@ namespace SubGame
             AudioDirector.PlayOneShot(current ? openSound : closeSound, transform.position, 1f, transform);
         }
 
-        /// <summary>May this door open now? The airlock's doors ask the airlock (milestone 2); any other door with
-        /// <see cref="requiresDocked"/> opens only in the cradle, as before.</summary>
+        /// <summary>May this door open now? The airlock's doors ask the airlock (milestone 2). A door marked
+        /// <see cref="requiresDocked"/> that has no airlock opens only in the cradle: the outer hatch's fallback.</summary>
         public bool MayOpen(out string reason)
         {
             if (airlock != null && (airlock.InnerDoor == this || airlock.OuterHatch == this)) return airlock.CanOpen(this, out reason);
@@ -146,13 +147,18 @@ namespace SubGame
                 return;
             }
 
+            // A double press is one press (D-94), and the press carries what its sender saw: two crew working the same
+            // door at once (its leaf and its lever, or the inner door's handle) no longer open it and shut it again.
+            if (Time.unscaledTime - lastPress < 0.3f) return;
+            lastPress = Time.unscaledTime;
             if (diver.Animation != null) diver.Animation.PlayAction(DiverAction.Interact);
-            ToggleRpc();
+            ToggleRpc(open.Value);
         }
 
         [Rpc(SendTo.Server)]
-        private void ToggleRpc(RpcParams rpcParams = default)
+        private void ToggleRpc(bool sawOpen, RpcParams rpcParams = default)
         {
+            if (sawOpen != open.Value) return;
             if (!open.Value && !MayOpen(out string reason))
             {
                 // The client's view was stale (a crewmate's valve or door got there first): say why on its screen.

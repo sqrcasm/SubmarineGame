@@ -140,14 +140,23 @@ namespace SubGame
             AirlockContext c = Context;
             switch (Phase)
             {
-                case AirlockPhase.Flooding: return "Flooding " + Percent(shown) + ". Turn back to drain";
-                case AirlockPhase.Draining: return "Draining " + Percent(shown) + ". Turn back to flood";
+                case AirlockPhase.Flooding: return Cycling(FloodingTags, "Flooding {0} %. Turn back to drain");
+                case AirlockPhase.Draining:
+                    // Docked, the station's pumps drain it and it can't be flooded: no "turn back".
+                    return c.Docked ? Cycling(PumpedTags, "Draining {0} % on the station's pumps") : Cycling(DrainingTags, "Draining {0} %. Turn back to flood");
                 case AirlockPhase.Flooded: return rules.CanDrain(c, out string drain) ? "Drain the airlock" : drain;
                 default: return rules.CanFlood(c, out string flood) ? "Flood the airlock" : flood;
             }
         }
 
-        private static string Percent(float level) => Mathf.RoundToInt(level * 100f) + " %";
+        // The tag while the water moves, one string per whole percent, made once (the interactor asks every frame).
+        private static readonly string[] FloodingTags = new string[101], DrainingTags = new string[101], PumpedTags = new string[101];
+
+        private string Cycling(string[] tags, string format)
+        {
+            int percent = Mathf.Clamp(Mathf.RoundToInt(shown * 100f), 0, 100);
+            return tags[percent] ??= string.Format(format, percent);
+        }
 
         /// <summary>Turns the flood valve: floods a dry (or draining) airlock, drains a flooded (or flooding) one. The
         /// request carries the phase its sender saw, so a second press that lands after the first changed it does

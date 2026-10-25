@@ -267,14 +267,33 @@ namespace SubGame
 
         /// <summary>Out of fuel at sea there is no other way home (CR-05): the station winches the sub back for a fee. Not
         /// during a breach, whose own tow is already coming (milestone 1, pass 3: the beacon fired in the alarm towed
-        /// twice).</summary>
-        public bool CanCallTow => !docked.Value && !docking && !launching.Value && !HasPower && !breached;
+        /// twice). Not at a collar either: the anchor comes up first, which seals the hatch and warns of divers outside
+        /// (pass 1, R1-1: a dry tank at the quay fired the beacon and towed the boat home, hatch open, a diver left out).</summary>
+        public bool CanCallTow => !docked.Value && !docking && !launching.Value && !HasPower && !breached && !IsHeldByCollar;
 
         [Rpc(SendTo.Server)]
-        private void TowRpc()
+        private void TowRpc(RpcParams rpcParams = default)
         {
-            if (!CanCallTow) return;
+            if (!FromHelm(rpcParams) || !CanCallTow) return;
             ServerTow();
+        }
+
+        /// <summary>The helm's own controls (the anchor, the tow beacon, the sonar) answer only the diver in the seat. The
+        /// host's tools (the demo and the playtest bots) run on the server and may always ask.</summary>
+        private bool FromHelm(RpcParams rpcParams)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (sender == NetworkManager.ServerClientId) return true;
+            PilotSeat seat = Seat;
+            return seat != null && seat.IsOccupied && seat.Occupant == sender;
+        }
+
+        /// <summary>The cabin's levers (the release lever, the lights switch) and the helm answer a diver aboard.</summary>
+        private bool FromAboard(RpcParams rpcParams)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (sender == NetworkManager.ServerClientId) return true;
+            return DiverController.TryGet(sender, out DiverController diver) && diver.transform.IsChildOf(transform);
         }
 
         private void ServerTow()
@@ -297,7 +316,8 @@ namespace SubGame
         public AnchorState Anchor => (AnchorState)anchor.Value;
         /// <summary>Made fast at a collar and held still: the outer hatch may open (the airlock's rules).</summary>
         public bool IsMoored => Anchor == AnchorState.Moored;
-        /// <summary>The anchor is running: going down (the winch drawing the boat in), or coming up.</summary>
+        /// <summary>The anchor is running: going down (the winch drawing the boat in), the hatch sealing before it comes up,
+        /// or coming up.</summary>
         public bool IsAnchoring => Anchor == AnchorState.Dropping || Anchor == AnchorState.Sealing || Anchor == AnchorState.Lifting;
         /// <summary>Held by a collar (moored or anchoring): the server keeps the boat on its pose and ignores the helm.</summary>
         public bool IsHeldByCollar => Anchor != AnchorState.Free;
@@ -314,8 +334,7 @@ namespace SubGame
         {
             RuinMarker c = CollarInReach;
             string window = null;
-            Vector3 velocity = IsServer && !motor.Body.isKinematic ? motor.Body.linearVelocity : smoothedVelocity;
-            bool inWindow = c != null && c.InWindow(transform.position, transform.rotation, velocity, out window);
+            bool inWindow = c != null && c.InWindow(transform.position, transform.rotation, WindowVelocity, out window);
             bool busy = launching.Value || docking || releasePending || IsAnchoring;
             return MooringRules.CanDropAnchor(docked.Value, busy, IsHeldByCollar && !IsAnchoring, c != null, inWindow, window, out reason);
         }
@@ -329,20 +348,29 @@ namespace SubGame
             {
                 if (docked.Value || launching.Value || docking || releasePending || IsHeldByCollar) return false;
                 RuinMarker c = CollarInReach;
-                Vector3 velocity = IsServer && !motor.Body.isKinematic ? motor.Body.linearVelocity : smoothedVelocity;
-                return c != null && c.WindowFault(transform.position, transform.rotation, velocity) == MooringFault.None;
+                return c != null && c.WindowFault(transform.position, transform.rotation, WindowVelocity) == MooringFault.None;
             }
         }
 
-        /// <summary>Divers not aboard: lifting the anchor would leave them (the helm asks for a second hold).</summary>
+        /// <summary>What keeps the boat out of a collar's window now (the dash's guidance, the anchor's own check).</summary>
+        public MooringFault CollarFault(RuinMarker c) => c == null ? MooringFault.Position : c.WindowFault(transform.position, transform.rotation, WindowVelocity);
+
+        /// <summary>The boat's velocity as the window measures it: the body's on the server, the smoothed replica elsewhere.</summary>
+        private Vector3 WindowVelocity => IsServer && !motor.Body.isKinematic ? motor.Body.linearVelocity : smoothedVelocity;
+
+        /// <summary>Divers out in the water, not aboard: lifting the anchor would leave them (the helm asks for a second
+        /// hold). Crew in the station's air or its pool are home, not outside (pass 1, R1-4: every lift warned for them).</summary>
         public int DiversOutside
         {
             get
             {
+                WaterWorld water = WaterWorld.Instance;
                 int n = 0;
                 foreach (DiverController d in DiverController.All)
                 {
-                    if (d != null && !d.IsDead && !d.transform.IsChildOf(transform)) n++;
+                    if (d == null || d.IsDead || d.transform.IsChildOf(transform)) continue;
+                    Vector3 p = d.transform.position;
+                    if (water == null || (water.IsUnderwater(p) && !water.InSwimColumn(p))) n++;
                 }
 
                 return n;
@@ -353,11 +381,14 @@ namespace SubGame
         public void RequestLiftAnchor() => LiftAnchorRpc();
 
         [Rpc(SendTo.Server)]
-        private void DropAnchorRpc()
+        private void DropAnchorRpc(RpcParams rpcParams = default)
         {
+            if (!FromHelm(rpcParams)) return;
             if (!CanDropAnchor(out string reason))
             {
+                // The pilot's replica thought it was in the window: say why on the dash (pass 1, R1-7).
                 Debug.Log("[Anchor] refused: " + reason);
+                AnchorRefusedRpc(reason ?? string.Empty, RpcTarget.Single(rpcParams.Receive.SenderClientId, RpcTargetUse.Temp));
                 return;
             }
 
@@ -365,9 +396,9 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Server)]
-        private void LiftAnchorRpc()
+        private void LiftAnchorRpc(RpcParams rpcParams = default)
         {
-            if (!CanLiftAnchor(out _)) return;
+            if (!FromHelm(rpcParams) || !CanLiftAnchor(out _)) return;
             // The outer hatch is shut and sealed before the boat leaves the quay (as at the cradle, PT-004); the doorway
             // interlock holds it open while someone stands in it.
             anchor.Value = (byte)AnchorState.Sealing;
@@ -396,6 +427,12 @@ namespace SubGame
         {
             collar = null;
             if (anchor.Value != (byte)AnchorState.Free) anchor.Value = (byte)AnchorState.Free;
+        }
+
+        [Rpc(SendTo.SpecifiedInParams)]
+        private void AnchorRefusedRpc(string reason, RpcParams rpcParams)
+        {
+            if (Seat != null) Seat.ShowRefusal(reason);
         }
 
         [Rpc(SendTo.Everyone)]
@@ -485,21 +522,21 @@ namespace SubGame
         public void RequestToggleSonar() => ToggleSonarRpc();
 
         [Rpc(SendTo.Server)]
-        private void UndockRpc()
+        private void UndockRpc(RpcParams rpcParams = default)
         {
-            if (CanUndock(out _)) ServerUndock(false);
+            if (FromAboard(rpcParams) && CanUndock(out _)) ServerUndock(false);
         }
 
         [Rpc(SendTo.Server)]
-        private void ToggleLightsRpc()
+        private void ToggleLightsRpc(RpcParams rpcParams = default)
         {
-            lightsOn.Value = !lightsOn.Value;
+            if (FromAboard(rpcParams)) lightsOn.Value = !lightsOn.Value;
         }
 
         [Rpc(SendTo.Server)]
-        private void ToggleSonarRpc()
+        private void ToggleSonarRpc(RpcParams rpcParams = default)
         {
-            sonarOn.Value = !sonarOn.Value;
+            if (FromHelm(rpcParams)) sonarOn.Value = !sonarOn.Value;
         }
 
         // ------------------------------------------------------------------ server

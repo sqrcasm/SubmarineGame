@@ -78,6 +78,7 @@ namespace SubGame.Core
         public bool CanOpenInner(in AirlockContext c, out string reason)
         {
             reason = Phase == AirlockPhase.Draining ? "Draining. The inner door stays locked."
+                : Phase == AirlockPhase.Flooding ? "Flooding. The inner door stays locked."
                 : Phase != AirlockPhase.Dry ? "The airlock is flooded. Drain it first."
                 : !c.Docked && !c.OuterShut ? "Shut the outer hatch first."
                 : null;
@@ -90,7 +91,7 @@ namespace SubGame.Core
         {
             if (c.Docked)
             {
-                reason = Phase == AirlockPhase.Dry ? null : "Draining.";
+                reason = Phase == AirlockPhase.Dry ? null : "Draining on the station's pumps.";
                 return reason == null;
             }
 

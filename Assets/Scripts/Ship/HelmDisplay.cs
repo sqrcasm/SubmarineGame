@@ -157,9 +157,11 @@ namespace SubGame
             TickLamps(Time.deltaTime, visible);
             if (!visible || crt == null || scope == null) return;
 
-            Mode next = !vessel.HasPower && !vessel.IsDocked && !vessel.IsLaunching ? Mode.Emergency
+            // At a collar the moored page comes first, dry tank or not: the anchor comes up before the tow beacon (R1-1),
+            // and the page counts the divers outside.
+            Mode next = vessel.IsHeldByCollar ? Mode.Moored
+                : !vessel.HasPower && !vessel.IsDocked && !vessel.IsLaunching ? Mode.Emergency
                 : vessel.IsDocked || vessel.IsLaunching ? Mode.Launch
-                : vessel.IsHeldByCollar ? Mode.Moored
                 : instruments != null && instruments.SonarActive ? Mode.Scope
                 : Mode.Card;
             bool changed = next != mode;
@@ -280,19 +282,21 @@ namespace SubGame
                 return hold > 0.01f ? " ANCHOR " + CrtPage.Bar(hold, 14) : " COLLAR: HOLD " + DeviceGlyphs.For(Action(ref release, "Submarine/ReleaseClamps")) + " ANCHOR";
             }
 
-            MooringWindow w = c.Window;
-            Vector3 o = c.CollarOffset(vessel.transform.position);
-            Vector3 d = c.MooredPosition - vessel.transform.position;
-            float horizontal = new Vector2(d.x, d.z).magnitude;
-            bool placed = Mathf.Abs(o.z) <= w.along && o.x >= w.lateral.x && o.x <= w.lateral.y;
-            if (!placed || Mathf.Abs(o.y) > w.height)
+            // The window's own rule picks the row (MooringRules, as the anchor asks it); the row only says it in figures.
+            switch (vessel.CollarFault(c))
             {
-                string vertical = o.y > w.height ? "DIVE " + L2(o.y - w.height) + "M" : o.y < -w.height ? "RISE " + L2(-o.y - w.height) + "M" : "DEPTH OK";
-                return " COLLAR " + D3(Bearing(new Vector3(d.x, 0f, d.z))) + " " + L(horizontal) + "M " + vertical;
+                case MooringFault.Position:
+                case MooringFault.TooHigh:
+                case MooringFault.TooLow:
+                {
+                    float excess = MooringRules.HeightExcess(c.Window, c.CollarOffset(vessel.transform.position));
+                    string vertical = excess > 0f ? "DIVE " + L2(excess) + "M" : excess < 0f ? "RISE " + L2(-excess) + "M" : "DEPTH OK";
+                    Vector3 d = c.MooredPosition - vessel.transform.position;
+                    return " COLLAR " + D3(Bearing(new Vector3(d.x, 0f, d.z))) + " " + L(new Vector2(d.x, d.z).magnitude) + "M " + vertical;
+                }
+                case MooringFault.Heading: return " COLLAR: TURN TO " + D3(Bearing(c.MooredRotation * Vector3.forward));
+                default: return " COLLAR: TOO FAST. HOLD STILL";
             }
-
-            if (Mathf.Abs(c.HeadingError(vessel.transform.rotation)) > w.angle) return " COLLAR: TURN TO " + D3(Bearing(c.MooredRotation * Vector3.forward));
-            return " COLLAR: TOO FAST. HOLD STILL";
         }
 
         private void MooredPage()
@@ -323,7 +327,11 @@ namespace SubGame
             switch (a)
             {
                 case SubmarineVessel.AnchorState.Dropping: page.Add(" ANCHOR DOWN. MAKING FAST_"); break;
-                case SubmarineVessel.AnchorState.Sealing: page.Add(" SEALING THE HATCH_"); break;
+                case SubmarineVessel.AnchorState.Sealing:
+                    // It waits for anyone standing in the doorway (the interlock won't shut a door on a diver).
+                    page.Add(" SEALING THE HATCH_");
+                    page.Add(" KEEP THE DOORWAY CLEAR", CrtStyle.Dim);
+                    break;
                 case SubmarineVessel.AnchorState.Lifting: page.Add(" ANCHOR COMING UP_"); break;
                 default:
                     float hold = seat != null ? seat.ReleaseProgress : 0f;

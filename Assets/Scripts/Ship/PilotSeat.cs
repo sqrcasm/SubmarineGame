@@ -33,8 +33,11 @@ namespace SubGame
         private float releaseHold;
         private bool releaseFired;
         private float nextClampNag;
-        private bool lowFuelAcknowledged;
-        private bool leaveAcknowledged;
+        // A warning that asks for a second hold stands for this long (pass 1: an old warning let a later hold launch short
+        // of fuel, or leave divers outside, without a word).
+        private const float AcknowledgeSeconds = 8f;
+        private float lowFuelWarnedAt = -100f;
+        private float leaveWarnedAt = -100f;
 
         /// <summary>0..1 progress of the held release-clamps control (drawn on the dash CRT).</summary>
         public float ReleaseProgress => releaseHoldTime > 0f ? Mathf.Clamp01(releaseHold / releaseHoldTime) : 0f;
@@ -234,10 +237,10 @@ namespace SubGame
                     {
                         Warn(reason);
                     }
-                    else if (vessel.LowFuelForTrip && !lowFuelAcknowledged)
+                    else if (vessel.LowFuelForTrip && Time.time - lowFuelWarnedAt > AcknowledgeSeconds)
                     {
                         // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
-                        lowFuelAcknowledged = true;
+                        lowFuelWarnedAt = Time.time;
                         Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch anyway.");
                     }
                     else
@@ -274,7 +277,7 @@ namespace SubGame
                 releaseHold = 0f;
                 releaseFired = false;
                 if (vessel.IsMoored && Time.time >= nextClampNag && (Mathf.Abs(command.Throttle) > 0.3f || Mathf.Abs(command.Yaw) > 0.3f
-                                                                     || Mathf.Abs(command.Vertical) > 0.3f))
+                                                                     || Mathf.Abs(command.Pitch) > 0.3f || Mathf.Abs(command.Vertical) > 0.3f))
                     Warn($"Moored. Hold {ReleaseGlyph(controls)} to lift the anchor.");
                 return;
             }
@@ -291,14 +294,14 @@ namespace SubGame
                 }
 
                 int outside = vessel.DiversOutside;
-                if (outside > 0 && !leaveAcknowledged)
+                if (outside > 0 && Time.time - leaveWarnedAt > AcknowledgeSeconds)
                 {
-                    leaveAcknowledged = true;
+                    leaveWarnedAt = Time.time;
                     Warn((outside == 1 ? "A diver is outside." : outside + " divers are outside.") + $" Hold {ReleaseGlyph(controls)} again to leave.");
                     return;
                 }
 
-                leaveAcknowledged = false;
+                leaveWarnedAt = -100f;
                 vessel.RequestLiftAnchor();
                 AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
             }
@@ -318,6 +321,13 @@ namespace SubGame
         private static string ReleaseGlyph(DiverInput controls)
         {
             return DeviceGlyphs.For(controls != null && controls.Actions != null ? controls.Actions.FindAction("Submarine/ReleaseClamps") : null);
+        }
+
+        /// <summary>The server refused a request the helm made (the boat had left the collar's window by the time it
+        /// landed): the reason goes on the dash like any helm warning.</summary>
+        public void ShowRefusal(string reason)
+        {
+            if (!string.IsNullOrEmpty(reason)) Warn(reason);
         }
 
         private void Warn(string message)

@@ -52,21 +52,26 @@ namespace SubGame.Core
         {
             amount = 0f;
             if (Mathf.Abs(offset.z) > w.along || offset.x > w.lateral.y || offset.x < w.lateral.x) return MooringFault.Position;
-            if (offset.y > w.height)
+            float excess = HeightExcess(w, offset);
+            if (excess > 0f)
             {
-                amount = offset.y - w.height;
+                amount = excess;
                 return MooringFault.TooHigh;
             }
 
-            if (offset.y < -w.height)
+            if (excess < 0f)
             {
-                amount = -offset.y - w.height;
+                amount = -excess;
                 return MooringFault.TooLow;
             }
 
             if (Mathf.Abs(headingError) > w.angle) return MooringFault.Heading;
             return speed > w.speed ? MooringFault.Speed : MooringFault.None;
         }
+
+        /// <summary>Metres above (+) or below (-) the window's height band; 0 inside it.</summary>
+        public static float HeightExcess(in MooringWindow w, Vector3 offset) =>
+            offset.y > w.height ? offset.y - w.height : offset.y < -w.height ? offset.y + w.height : 0f;
 
         public static string Describe(MooringFault fault, float amount)
         {
