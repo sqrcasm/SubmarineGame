@@ -302,7 +302,6 @@ GameObject:
   - component: {fileID: 1002545518346566593}
   - component: {fileID: 605967835115479494}
   - component: {fileID: 928377238541668588}
-  - component: {fileID: 5985151232025436494}
   - component: {fileID: 4978807578306986882}
   m_Layer: 5
   m_Name: ItemSlot
@@ -387,9 +386,14 @@ MonoBehaviour:
   quantity: 0
   itemSprite: {fileID: 0}
   isFull: 0
+  itemDescription: 
   quantityText: {fileID: 8029134913783316228}
   itemImage: {fileID: 3088669506643046207}
   selectedShader: {fileID: 6267451344666453543}
+  backgroundSprite: {fileID: 10907, guid: 0000000000000000f000000000000000, type: 0}
+  itemDescriptionImage: {fileID: 0}
+  itemDescriptionNameText: {fileID: 0}
+  itemDescriptionText: {fileID: 0}
   thisItemSelected: 0
 --- !u!223 &928377238541668588
 Canvas:
@@ -415,18 +419,6 @@ Canvas:
   m_SortingLayerID: 0
   m_SortingOrder: 0
   m_TargetDisplay: 0
---- !u!114 &5985151232025436494
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 7254129985443804558}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 1e747263c15facc40b1201b708a01082, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::TempDebug
 --- !u!114 &4978807578306986882
 MonoBehaviour:
   m_ObjectHideFlags: 0

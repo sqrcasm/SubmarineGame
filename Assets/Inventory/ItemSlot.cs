@@ -2,6 +2,8 @@ using UnityEngine;
 using TMPro;
 using UnityEngine.UI;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
+using Image = UnityEngine.UI.Image;
 
 public class ItemSlot : MonoBehaviour, IPointerClickHandler
 {
@@ -12,7 +14,6 @@ public class ItemSlot : MonoBehaviour, IPointerClickHandler
     public int quantity;
     public Sprite itemSprite;
     public bool isFull;
-
     public string itemDescription;
 
     [Header("UI References")]
@@ -20,18 +21,42 @@ public class ItemSlot : MonoBehaviour, IPointerClickHandler
     [SerializeField] private Image itemImage;
     [SerializeField] private GameObject selectedShader;
 
+    public Sprite backgroundSprite;
     public Image itemDescriptionImage;
     public TMP_Text itemDescriptionNameText;
     public TMP_Text itemDescriptionText;
 
     public bool thisItemSelected;
 
+    private RectTransform rectTransform;
+
+    private void Awake()
+    {
+        rectTransform = GetComponent<RectTransform>();
+    }
+
     private void Start()
     {
+        quantity = 0;
+        if (itemDescriptionImage != null)
+        {
+            itemDescriptionImage.sprite = backgroundSprite;
+        }
+
         if (selectedShader != null)
         {
             selectedShader.SetActive(false);
         }
+    }
+
+    /// <summary>
+    /// Checks if the mouse cursor is currently over this slot's RectTransform bounds.
+    /// </summary>
+    public bool IsMouseOverSlot()
+    {
+        if (Mouse.current == null) return false;
+        Vector2 mousePosition = Mouse.current.position.ReadValue();
+        return RectTransformUtility.RectangleContainsScreenPoint(rectTransform, mousePosition);
     }
 
     public void AddItem(string itemName, int quantity, Sprite itemSprite, string description)
@@ -73,26 +98,45 @@ public class ItemSlot : MonoBehaviour, IPointerClickHandler
         {
             InventoryManager.Instance.DeselectAllSlots();
         }
+        thisItemSelected = true;
 
         if (selectedShader != null)
         {
             selectedShader.SetActive(true);
         }
 
-        if (itemDescriptionNameText != null)
+        if (isFull)
         {
-            itemDescriptionNameText.text = itemName.ToString();
+            if (itemDescriptionImage != null)
+            {
+                itemDescriptionImage.enabled = true;
+                itemDescriptionImage.sprite = itemSprite;
+            }
+            if (itemDescriptionNameText != null)
+            {
+                itemDescriptionNameText.text = itemName;
+            }
+            if (itemDescriptionText != null)
+            {
+                itemDescriptionText.text = itemDescription;
+            }
         }
-        if(itemDescriptionText != null)
+        else
         {
-            itemDescriptionNameText.text = itemDescription.ToString();
+            if (itemDescriptionImage != null)
+            {
+                itemDescriptionImage.sprite = backgroundSprite;
+            }
         }
-        thisItemSelected = true;
     }
 
     public void OnRightClick()
     {
-        // Right click action (e.g., drop item, split stack, or use item)s
+        // Open the context menu on right-click if the slot has an item
+        if (isFull && InventoryManager.Instance != null)
+        {
+            InventoryManager.Instance.OpenContextMenu(this);
+        }
     }
 
     public void Deselect()
@@ -102,5 +146,28 @@ public class ItemSlot : MonoBehaviour, IPointerClickHandler
         {
             selectedShader.SetActive(false);
         }
+    }
+
+    public void ClearSlot()
+    {
+        itemName = "";
+        quantity = 0;
+        itemSprite = null;
+        itemDescription = "";
+        isFull = false;
+
+        if (quantityText != null)
+        {
+            quantityText.text = "";
+            quantityText.enabled = false;
+        }
+
+        if (itemImage != null)
+        {
+            itemImage.sprite = null;
+            itemImage.enabled = false;
+        }
+
+        Deselect();
     }
 }
