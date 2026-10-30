@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 public class SlotContextMenu : MonoBehaviour
@@ -40,6 +41,7 @@ public class SlotContextMenu : MonoBehaviour
         if (targetSlot != null && targetSlot.isFull)
         {
             InventoryManager.Instance.DropItemFromSlot(targetSlot);
+            Debug.Log("drop pressed");
         }
         Hide();
     }
@@ -51,5 +53,12 @@ public class SlotContextMenu : MonoBehaviour
             InventoryManager.Instance.SplitSlotStack(targetSlot);
         }
         Hide();
+    }
+
+    public bool IsMouseOverMenu()
+    {
+        RectTransform rectTransform = GetComponent<RectTransform>();
+        Vector2 mousePos = Mouse.current.position.ReadValue();
+        return RectTransformUtility.RectangleContainsScreenPoint(rectTransform, mousePos, null);
     }
 }

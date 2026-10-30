@@ -1,35 +1,39 @@
-using JetBrains.Annotations;
-using NUnit.Framework.Interfaces;
 using Unity.Netcode;
 using UnityEngine;
 
 public class BoxScript : NetworkBehaviour, IInteractable
 {
-    [SerializeField] ItemData boxItemData;
+    [SerializeField] private ItemData boxItemData;
+    [SerializeField] private int quantity = 1; // Default stack count for world-placed boxes
 
-    private bool stored = false; 
+    // Called by the server when dropping an item stack from inventory
+    public void Initialize(ItemData data, int qty)
+    {
+        boxItemData = data;
+        quantity = qty;
+    }
 
     private void PickUp(PlayerInventory targetInventory)
     {
-        if (targetInventory.AddItem(boxItemData))
+        // Pass the exact quantity of the stack back into the player's inventory
+        if (targetInventory.AddItem(boxItemData, quantity))
         {
-            // Despawn and destroy this box across all clients on the network
             if (TryGetComponent(out NetworkObject netObj) && netObj.IsSpawned)
             {
                 netObj.Despawn(true);
             }
         }
     }
-    public void Discard(Vector3 discardPostion)
-    {
 
-    }
+    public void Discard(Vector3 discardPosition) { }
+
     string IInteractable.GetInteractionPrompt()
     {
-        if (boxItemData != null) {
-            return $"Pick up {boxItemData.itemName}";
+        if (boxItemData != null)
+        {
+            return $"Pick up {quantity}x {boxItemData.itemName}";
         }
-        return "box scriptable object not defined";
+        return "Item not defined";
     }
 
     void IInteractable.Interact(ulong interactorClientId)
@@ -37,11 +41,11 @@ public class BoxScript : NetworkBehaviour, IInteractable
         if (!IsServer) return;
 
         PlayerInventory inventory = GetPlayerByClientId(interactorClientId);
-        
         if (inventory == null) return;
+
         PickUp(inventory);
-        
     }
+
     private PlayerInventory GetPlayerByClientId(ulong clientId)
     {
         if (NetworkManager.Singleton == null || NetworkManager.Singleton.SpawnManager == null) return null;
@@ -59,5 +63,3 @@ public class BoxScript : NetworkBehaviour, IInteractable
         return null;
     }
 }
-
-    

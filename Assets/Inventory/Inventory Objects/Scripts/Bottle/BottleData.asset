@@ -1,0 +1,19 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d8960cf68dfd5a9458109b195622b897, type: 3}
+  m_Name: BottleData
+  m_EditorClassIdentifier: Assembly-CSharp::ItemData
+  id: Bottle
+  itemName: Bottle
+  icon: {fileID: 21300000, guid: 5f20f8e46d98c65439128e56fce9665b, type: 3}
+  prefab: {fileID: 4103177858069204470, guid: 9e8305209832f0f4e89469dbd6b4682a, type: 3}
+  description: A bottle full of something

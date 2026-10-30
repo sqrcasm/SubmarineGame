@@ -62,11 +62,12 @@ public class InventoryManager : MonoBehaviour
         if (!IsOpen || Mouse.current == null) return;
 
         // 2. Handle Left & Right Clicks for Slots using manual screen bounds
-        if (Mouse.current.leftButton.wasPressedThisFrame)
+        if (Mouse.current.leftButton.wasPressedThisFrame&&!contextMenu.IsMouseOverMenu())
         {
             ItemSlot clickedSlot = GetHoveredSlot();
             if (clickedSlot != null)
             {
+                Debug.Log("Slot Clicked");
                 if (contextMenu != null) contextMenu.Hide();
                 clickedSlot.OnLeftClick();
             }
@@ -87,6 +88,16 @@ public class InventoryManager : MonoBehaviour
             else if (contextMenu != null && contextMenu.gameObject.activeSelf)
             {
                 contextMenu.Hide();
+            }
+        }
+
+        // Press 'F1' to instantly spawn 100 of a test item into your inventory
+        if (Keyboard.current != null && Keyboard.current.f1Key.wasPressedThisFrame)
+        {
+            ItemData testItem = ItemDatabase.Instance.GetItemById("Box");
+            if (testItem != null)
+            {
+                AddItem(testItem, 1000);
             }
         }
     }
@@ -158,7 +169,7 @@ public class InventoryManager : MonoBehaviour
         OnInventoryToggle?.Invoke(IsOpen);
     }
 
-    public bool AddItem(ItemData itemData, int amountToAdd = 1)
+    public bool AddItem(ItemData itemData, int amountToAdd)
     {
         if (itemData == null || amountToAdd <= 0) return false;
 
@@ -239,5 +250,51 @@ public class InventoryManager : MonoBehaviour
         }
 
         Debug.Log($"[InventoryManager] Dropped {quantity}x {itemName}");
+    }
+
+    public void HandleSlotDrop(ItemSlot sourceSlot, ItemSlot targetSlot)
+    {
+        if (sourceSlot == null || targetSlot == null || sourceSlot == targetSlot) return;
+
+        // Case 1: Target slot is empty -> Move entire stack from source to target
+        if (!targetSlot.isFull)
+        {
+            targetSlot.AddItem(sourceSlot.itemName, sourceSlot.quantity, sourceSlot.itemSprite, sourceSlot.itemDescription);
+            sourceSlot.ClearSlot();
+            return;
+        }
+
+        // Case 2: Same item type -> Combine / Stack items
+        if (sourceSlot.itemName == targetSlot.itemName)
+        {
+            int totalQuantity = targetSlot.quantity + sourceSlot.quantity;
+
+            if (totalQuantity <= ItemSlot.MAX_QUANTITY)
+            {
+                // Fits entirely into the target slot
+                targetSlot.AddItem(targetSlot.itemName, totalQuantity, targetSlot.itemSprite, targetSlot.itemDescription);
+                sourceSlot.ClearSlot();
+            }
+            else
+            {
+                // Overflow: Fill target to MAX_QUANTITY (99), leave the remainder in the source slot
+                int remainder = totalQuantity - ItemSlot.MAX_QUANTITY;
+                targetSlot.AddItem(targetSlot.itemName, ItemSlot.MAX_QUANTITY, targetSlot.itemSprite, targetSlot.itemDescription);
+                sourceSlot.AddItem(sourceSlot.itemName, remainder, sourceSlot.itemSprite, sourceSlot.itemDescription);
+            }
+        }
+        else
+        {
+            // Case 3: Different items -> Swap their contents
+            string tempName = targetSlot.itemName;
+            int tempQty = targetSlot.quantity;
+            Sprite tempSprite = targetSlot.itemSprite;
+            string tempDesc = targetSlot.itemDescription;
+            // Move source item data into target slot
+            targetSlot.AddItem(sourceSlot.itemName, sourceSlot.quantity, sourceSlot.itemSprite, sourceSlot.itemDescription);
+
+            // Move old target item data back into source slot
+            sourceSlot.AddItem(tempName, tempQty, tempSprite, tempDesc);
+        }
     }
 }
