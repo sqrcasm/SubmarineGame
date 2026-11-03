@@ -24,6 +24,7 @@ public class InventoryManager : MonoBehaviour
 
     public bool IsOpen { get; private set; }
     private GameInput gameInput;
+    private PlayerInventory localPlayerInventory; // Cached reference for multiplayer dropping
 
     private void Awake()
     {
@@ -51,6 +52,12 @@ public class InventoryManager : MonoBehaviour
         if (gameInput == null) gameInput = FindObjectOfType<GameInput>();
     }
 
+    public void SetLocalPlayerInventory(PlayerInventory playerInv)
+    {
+        localPlayerInventory = playerInv;
+        Debug.Log($"[InventoryManager] LocalPlayerInventory locked to: {playerInv.name}");
+    }
+
     private void Update()
     {
         // 1. Handle opening/closing the inventory menu
@@ -62,18 +69,16 @@ public class InventoryManager : MonoBehaviour
         if (!IsOpen || Mouse.current == null) return;
 
         // 2. Handle Left & Right Clicks for Slots using manual screen bounds
-        if (Mouse.current.leftButton.wasPressedThisFrame&&!contextMenu.IsMouseOverMenu())
+        if (Mouse.current.leftButton.wasPressedThisFrame && !contextMenu.IsMouseOverMenu())
         {
             ItemSlot clickedSlot = GetHoveredSlot();
             if (clickedSlot != null)
             {
-                Debug.Log("Slot Clicked");
                 if (contextMenu != null) contextMenu.Hide();
                 clickedSlot.OnLeftClick();
             }
             else if (contextMenu != null && contextMenu.gameObject.activeSelf)
             {
-                // Clicked outside menu & slots -> Dismiss context menu
                 contextMenu.Hide();
             }
         }
@@ -91,7 +96,7 @@ public class InventoryManager : MonoBehaviour
             }
         }
 
-        // Press 'F1' to instantly spawn 100 of a test item into your inventory
+        // Press 'F1' to instantly spawn 1000 test items into your inventory
         if (Keyboard.current != null && Keyboard.current.f1Key.wasPressedThisFrame)
         {
             ItemData testItem = ItemDatabase.Instance.GetItemById("Box");
@@ -102,9 +107,6 @@ public class InventoryManager : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// Loops through all slots and checks which one contains the mouse cursor position.
-    /// </summary>
     private ItemSlot GetHoveredSlot()
     {
         foreach (ItemSlot slot in itemSlots)
@@ -133,16 +135,13 @@ public class InventoryManager : MonoBehaviour
         int halfQuantity = slot.quantity / 2;
         int remainingQuantity = slot.quantity - halfQuantity;
 
-        // Reduce original stack
         slot.AddItem(slot.itemName, remainingQuantity, slot.itemSprite, slot.itemDescription);
 
-        // Find first empty slot to place the split half
         for (int i = 0; i < itemSlots.Length; i++)
         {
             if (!itemSlots[i].isFull)
             {
                 itemSlots[i].AddItem(slot.itemName, halfQuantity, slot.itemSprite, slot.itemDescription);
-                Debug.Log($"Split {halfQuantity}x {slot.itemName} into slot: {itemSlots[i].gameObject.name}");
                 return;
             }
         }
@@ -165,7 +164,6 @@ public class InventoryManager : MonoBehaviour
         Cursor.lockState = IsOpen ? CursorLockMode.None : CursorLockMode.Locked;
         Cursor.visible = IsOpen;
 
-        // Broadcast event to the local player script
         OnInventoryToggle?.Invoke(IsOpen);
     }
 
@@ -175,7 +173,7 @@ public class InventoryManager : MonoBehaviour
 
         int remaining = amountToAdd;
 
-        // STEP 1: Top off existing stacks of the same item
+        // STEP 1: Top off existing stacks
         for (int i = 0; i < itemSlots.Length; i++)
         {
             ItemSlot slot = itemSlots[i];
@@ -188,14 +186,11 @@ public class InventoryManager : MonoBehaviour
                 slot.AddItem(itemData.itemName, slot.quantity + amountToAddToThisSlot, itemData.icon, itemData.description);
                 remaining -= amountToAddToThisSlot;
 
-                if (remaining <= 0)
-                {
-                    return true;
-                }
+                if (remaining <= 0) return true;
             }
         }
 
-        // STEP 2: Overflow remaining items into empty slots
+        // STEP 2: Overflow into empty slots
         for (int i = 0; i < itemSlots.Length; i++)
         {
             ItemSlot slot = itemSlots[i];
@@ -207,10 +202,7 @@ public class InventoryManager : MonoBehaviour
                 slot.AddItem(itemData.itemName, amountToPlaceInNewSlot, itemData.icon, itemData.description);
                 remaining -= amountToPlaceInNewSlot;
 
-                if (remaining <= 0)
-                {
-                    return true;
-                }
+                if (remaining <= 0) return true;
             }
         }
 
@@ -232,6 +224,7 @@ public class InventoryManager : MonoBehaviour
             }
         }
     }
+
     public void DropItemFromSlot(ItemSlot slot)
     {
         if (slot == null || !slot.isFull) return;
@@ -239,24 +232,24 @@ public class InventoryManager : MonoBehaviour
         string itemName = slot.itemName;
         int quantity = slot.quantity;
 
-        // Clear the slot locally (or trigger server validation first)
         slot.ClearSlot();
 
-        // Find the local player's network inventory script and request a server drop
-        PlayerInventory playerInv = FindObjectOfType<PlayerInventory>(); // Or get via local player reference
-        if (playerInv != null)
+        // FIX: Use the cached local player reference instead of FindObjectOfType
+        if (localPlayerInventory != null)
         {
-            playerInv.RequestDropItemServerRpc(itemName, quantity);
+            localPlayerInventory.RequestDropItemServerRpc(itemName, quantity);
+            Debug.Log($"[InventoryManager] Requested server drop for {quantity}x {itemName}");
         }
-
-        Debug.Log($"[InventoryManager] Dropped {quantity}x {itemName}");
+        else
+        {
+            Debug.LogError("[InventoryManager] LocalPlayerInventory reference is missing! Cannot drop item.");
+        }
     }
 
     public void HandleSlotDrop(ItemSlot sourceSlot, ItemSlot targetSlot)
     {
         if (sourceSlot == null || targetSlot == null || sourceSlot == targetSlot) return;
 
-        // Case 1: Target slot is empty -> Move entire stack from source to target
         if (!targetSlot.isFull)
         {
             targetSlot.AddItem(sourceSlot.itemName, sourceSlot.quantity, sourceSlot.itemSprite, sourceSlot.itemDescription);
@@ -264,20 +257,17 @@ public class InventoryManager : MonoBehaviour
             return;
         }
 
-        // Case 2: Same item type -> Combine / Stack items
         if (sourceSlot.itemName == targetSlot.itemName)
         {
             int totalQuantity = targetSlot.quantity + sourceSlot.quantity;
 
             if (totalQuantity <= ItemSlot.MAX_QUANTITY)
             {
-                // Fits entirely into the target slot
                 targetSlot.AddItem(targetSlot.itemName, totalQuantity, targetSlot.itemSprite, targetSlot.itemDescription);
                 sourceSlot.ClearSlot();
             }
             else
             {
-                // Overflow: Fill target to MAX_QUANTITY (99), leave the remainder in the source slot
                 int remainder = totalQuantity - ItemSlot.MAX_QUANTITY;
                 targetSlot.AddItem(targetSlot.itemName, ItemSlot.MAX_QUANTITY, targetSlot.itemSprite, targetSlot.itemDescription);
                 sourceSlot.AddItem(sourceSlot.itemName, remainder, sourceSlot.itemSprite, sourceSlot.itemDescription);
@@ -285,15 +275,12 @@ public class InventoryManager : MonoBehaviour
         }
         else
         {
-            // Case 3: Different items -> Swap their contents
             string tempName = targetSlot.itemName;
             int tempQty = targetSlot.quantity;
             Sprite tempSprite = targetSlot.itemSprite;
             string tempDesc = targetSlot.itemDescription;
-            // Move source item data into target slot
-            targetSlot.AddItem(sourceSlot.itemName, sourceSlot.quantity, sourceSlot.itemSprite, sourceSlot.itemDescription);
 
-            // Move old target item data back into source slot
+            targetSlot.AddItem(sourceSlot.itemName, sourceSlot.quantity, sourceSlot.itemSprite, sourceSlot.itemDescription);
             sourceSlot.AddItem(tempName, tempQty, tempSprite, tempDesc);
         }
     }

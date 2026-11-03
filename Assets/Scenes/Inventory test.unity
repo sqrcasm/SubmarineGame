@@ -3951,6 +3951,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::ItemDatabase
   allItems:
   - {fileID: 11400000, guid: 001e1dcc32eb3c149b704591a55ccfc0, type: 2}
+  - {fileID: 11400000, guid: bc4d1cee0e4b6ac47b3be2af133c52aa, type: 2}
 --- !u!4 &1876297477
 Transform:
   m_ObjectHideFlags: 0

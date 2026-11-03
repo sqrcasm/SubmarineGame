@@ -3,7 +3,16 @@ using UnityEngine;
 
 public class PlayerInventory : NetworkBehaviour
 {
-    // Called by BoxScript ON THE SERVER when picking up an item
+    public override void OnNetworkSpawn()
+    {
+        base.OnNetworkSpawn();
+        if (IsOwner && InventoryManager.Instance != null)
+        {
+            InventoryManager.Instance.SetLocalPlayerInventory(this);
+        }
+    }
+
+    // Called by BottleScript / BoxScript ON THE SERVER when picking up an item
     public bool AddItem(ItemData itemData, int quantity = 1)
     {
         if (!IsServer) return false;
@@ -14,22 +23,41 @@ public class PlayerInventory : NetworkBehaviour
     }
 
     [ClientRpc]
-    private void AddItemClientRpc(string itemId, int quantity)
-    {
-        if (!IsOwner) return;
+private void AddItemClientRpc(string itemId, int quantity)
+{
+    Debug.Log($"[ClientRpc] Received AddItemClientRpc for Item ID: '{itemId}', Qty: {quantity}. IsOwner: {IsOwner}");
 
-        ItemData itemData = ItemDatabase.Instance.GetItemById(itemId);
-        if (itemData != null)
-        {
-            InventoryManager.Instance.AddItem(itemData, quantity);
-        }
+    if (!IsOwner) return;
+
+    if (ItemDatabase.Instance == null)
+    {
+        Debug.LogError("[ClientRpc] ItemDatabase.Instance is NULL on this client!");
+        return;
     }
 
+    ItemData itemData = ItemDatabase.Instance.GetItemById(itemId);
+    if (itemData == null)
+    {
+        Debug.LogError($"[ClientRpc] ItemDatabase could not find an ItemData asset with ID: '{itemId}'!");
+        return;
+    }
+
+    if (InventoryManager.Instance == null)
+    {
+        Debug.LogError("[ClientRpc] InventoryManager.Instance is NULL on this client!");
+        return;
+    }
+
+    bool added = InventoryManager.Instance.AddItem(itemData, quantity);
+    Debug.Log($"[ClientRpc] InventoryManager.AddItem result: {added}");
+}
     // ServerRpc executed on the server when dropping an item from UI
     [ServerRpc]
     public void RequestDropItemServerRpc(string itemId, int quantity)
     {
         ItemData itemData = ItemDatabase.Instance.GetItemById(itemId);
+        
+        // Ensure you match your ItemData variable name here: itemData.worldItemPrefab or itemData.prefab
         if (itemData == null || itemData.prefab == null) return;
 
         // Loop through the stack quantity and spawn individual world items
@@ -44,8 +72,12 @@ public class PlayerInventory : NetworkBehaviour
             // Instantiate the physical world prefab on the server
             GameObject droppedItem = Instantiate(itemData.prefab, dropPosition, Quaternion.identity);
 
-            // Initialize the box script with a quantity of 1 for this individual item
-            if (droppedItem.TryGetComponent(out BoxScript box))
+            // FIX: Initialize the BottleScript (instead of BoxScript) with a quantity of 1
+            if (droppedItem.TryGetComponent(out BottleScript bottle))
+            {
+                bottle.Initialize(itemData, 1);
+            }
+            else if (droppedItem.TryGetComponent(out BoxScript box))
             {
                 box.Initialize(itemData, 1);
             }
