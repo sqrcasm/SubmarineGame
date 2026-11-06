@@ -69,6 +69,14 @@ namespace SubGame.Playtest
                 PlayerPrefs.Save();
             }
 
+            // Milestone 3's shots, the same way (PlaytestBot.Air.cs).
+            m3Tag = PlayerPrefs.GetString("subgame.m3tag", string.Empty);
+            if (m3Tag.Length > 0)
+            {
+                PlayerPrefs.DeleteKey("subgame.m3tag");
+                PlayerPrefs.Save();
+            }
+
             // Milestone 2's hero shots, the same way (PlaytestBot.Chapel.cs).
             m2Tag = PlayerPrefs.GetString("subgame.m2tag", string.Empty);
             if (m2Tag.Length > 0)
@@ -136,6 +144,8 @@ namespace SubGame.Playtest
                 "chapel" => ChapelScenario(),
                 "chapeledge" => ChapelEdgeScenario(),
                 "chapelquit" => ChapelQuitScenario(),
+                "air" => AirScenario(),
+                "wrist" => WristScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -738,8 +748,9 @@ namespace SubGame.Playtest
             // and a full tank, so the first open step is boarding; the board must agree with the session.
             LaunchChecklist board = LaunchChecklist.Instance;
             bool course = GameSession.Instance != null && GameSession.Instance.SelectedMap != null;
-            int firstOpen = !course ? 0 : sub.LowFuelForTrip || !sub.HasPower ? 1 : 2;
-            Check(board != null && board.NextStep == firstOpen && board.IsDone(0) == course && !board.IsDone(2) && !board.IsDone(3),
+            // Milestone 3: step 3 is the air banks (a new crew's start charged), so boarding is step 4.
+            int firstOpen = !course ? 0 : sub.LowFuelForTrip || !sub.HasPower ? 1 : sub.LowAirForDive || !sub.HasAir ? 2 : 3;
+            Check(board != null && board.NextStep == firstOpen && board.IsDone(0) == course && !board.IsDone(3) && !board.IsDone(4),
                 $"at spawn the checklist board's next step is step {firstOpen + 1} (course plotted: {course}) " + ChecklistState());
             yield return ChecklistShot("helm_00b_checklist_board");
 
@@ -761,8 +772,8 @@ namespace SubGame.Playtest
 
             yield return WalkTo(new Vector3(-1.4f, 0f, 0.3f), 0.5f, 8f);
             Check(d.CurrentInterior != null, "walking through the open hatch boards the sub (interior proxy)");
-            Check(board != null && board.IsDone(2) && board.NextStep == (firstOpen < 2 ? firstOpen : 3),
-                "boarding lights step 3 (aboard) and moves NEXT on " + ChecklistState());
+            Check(board != null && board.IsDone(3) && board.NextStep == (firstOpen < 3 ? firstOpen : 4),
+                "boarding lights step 4 (aboard) and moves NEXT on " + ChecklistState());
             Log("after boarding: " + DiverState());
             yield return Shot("helm_03_aboard_airlock");
 
@@ -784,7 +795,7 @@ namespace SubGame.Playtest
             DiverInteractor it = d.GetComponent<DiverInteractor>();
             yield return TrySit("first sit from the walkway");
             Check(d.IsSeated, "E on the seat sits the diver at the helm (from the walkway)");
-            Check(board != null && board.IsDone(3), "taking the helm lights step 4 " + ChecklistState());
+            Check(board != null && board.IsDone(4), "taking the helm lights step 5 " + ChecklistState());
             Log("seated: " + DiverState());
             yield return Wait(0.6f);
             yield return Shot("helm_05_seated_docked");
@@ -871,8 +882,8 @@ namespace SubGame.Playtest
             Check(!sub.IsDocked && !sub.IsLaunching, "holding C at the helm releases the clamps and the cradle lowers the sub out");
             Check(impacts == impacts0, $"no impacts while leaving the cradle ({impacts - impacts0})");
             Check(sub.transform.position.y < -7.5f, $"the sub ends the launch clear of the moon pool (y {sub.transform.position.y:0.0})");
-            Check(board != null && board.NextStep == 5 && board.IsDone(0) && board.IsDone(1) && board.IsDone(4),
-                "once the clamps let go, steps 1-5 are done and DIVE CLEAR is next " + ChecklistState());
+            Check(board != null && board.NextStep == 6 && board.IsDone(0) && board.IsDone(1) && board.IsDone(LaunchChecklist.AirStep) && board.IsDone(5),
+                "once the clamps let go, steps 1-6 are done and DIVE CLEAR is next " + ChecklistState());
             yield return Shot("helm_07b_clear_of_pool");
             Log("after undock: " + SubState());
             yield return Wait(2.0f);

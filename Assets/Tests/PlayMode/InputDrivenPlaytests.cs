@@ -102,6 +102,12 @@ namespace SubGame.Tests
         [UnityTest, Timeout(900000)]
         public IEnumerator Chapel_QuitAndReload_UnderWayLockoutAndOutside_ThroughRealInput() => Run("chapelquit", 700f);
 
+        /// <summary>Milestone 3's air banks over two chapel dives: the charge at the pump and the checklist, the draws, the
+        /// recall horn at the reserve and a minute later, the bail-out bottle on the wrist gauge, the stale cabin, the boat
+        /// sailing at empty, the blackout, the station's tow and waking in the station, and drowning (about 16 minutes).</summary>
+        [UnityTest, Timeout(1800000)]
+        public IEnumerator Air_RecallBottleStaleCabinBlackoutAndTow_ThroughRealInput() => Run("air", 1500f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

@@ -14,7 +14,8 @@ namespace SubGame.Tests
     /// data in Assets/Data (fuel price and burn, repairs, scrap values, the contract, the upgrades) with the real rules
     /// (EconomyService, Contract, FuelModel, SubmarineStats). Since milestone 2 the chapel's hauls are the real ruin: its
     /// spawn table rolled over its loot points as the server rolls it (RuinLoot), carried home in trips timed from the
-    /// chapel bot's run (lead-boot pace, the airlock's cycle, the weight carried) within §6.1's time on site. The foundry
+    /// chapel bot's run (lead-boot pace, the airlock's cycle, the weight carried) within the air banks' time on site
+    /// (milestone 3: AirModel, for the divers each crew sends). The foundry
     /// has no ruin yet, so it is the same dive at its value band. Seeded: every run prints the same numbers, as
     /// "[AGENT] balance" lines. The asserts are §8's two targets plus §3's "the chapel alone carries the first two quotas".
     /// </summary>
@@ -40,8 +41,10 @@ namespace SubGame.Tests
         /// <summary>Divers out by crew size (GameplayLoop §5: solo dives alone, a pair sends one with a tender, three send
         /// two, four send three), each with the same time on site. Co-op hauls are measured in milestone 6.</summary>
         private static readonly int[] DiversOut = { 1, 1, 2, 3 };
-        /// <summary>§6.1's air targets: about 12 min on site at the chapel, 9 at the foundry, at the idle burn.</summary>
-        private const float ChapelSiteSeconds = 12f * 60f, FoundrySiteSeconds = 9f * 60f;
+        /// <summary>Milestone 3: the time on site is the air banks' (AirModel, D-123), from full banks until the recall horn,
+        /// for the divers the crew sends. Divers on the chapel's quay and in its rooms are about 101 m down (the terrace at
+        /// y -61); the foundry is the map's 260 m. (Milestone 2 stood in for air with 12 minutes for every crew.)</summary>
+        private const float ChapelDepth = 101f;
         /// <summary>Knocks per dive, in hull points (repairs are $4 a point).</summary>
         private const float ChapelDamage = 8f, FoundryDamage = 12f, BotchedDamage = 30f;
         /// <summary>Fuel bought for a trip: the round trip and the time on site, plus 5 % in reserve.</summary>
@@ -99,10 +102,23 @@ namespace SubGame.Tests
             public MapDefinition Chapel => chapel;
             public MapDefinition Foundry => foundry;
 
+            /// <summary>The divers this crew sends out (GameplayLoop §5).</summary>
+            public int Divers => DiversOut[Math.Clamp(size - 1, 0, DiversOut.Length - 1)];
+
+            private static float DepthOf(MapDefinition map) => map.Id == "map_chapel" ? ChapelDepth : map.MaxDepthMeters;
+
+            /// <summary>Seconds on site from full banks until the recall horn, for this crew's divers (milestone 3).</summary>
+            public float SiteSeconds(MapDefinition map, in SubmarineStats stats) =>
+                AirModel.MinutesOnSite(cfg, stats, stats.airCapacity, stats.airCapacity, map.DistanceMeters, DepthOf(map), Divers) * 60f;
+
+            /// <summary>What a dive leaves in the banks: the crew heads home at the horn, and the boat breathes the reserve
+            /// down on the way.</summary>
+            public float AirHome(MapDefinition map, in SubmarineStats stats) =>
+                Mathf.Max(0f, AirModel.Reserve(cfg, stats.airCapacity) - AirModel.BoatDraw(cfg, true) * AirModel.CruiseSeconds(stats, map.DistanceMeters) / 60f);
+
             public float TripFuel(MapDefinition map, in SubmarineStats stats)
             {
-                float site = map == foundry ? FoundrySiteSeconds : ChapelSiteSeconds;
-                return FuelModel.RoundTrip(cfg.SubmarineStats, stats, map.DistanceMeters) + FuelModel.BurnRate(cfg.SubmarineStats, stats, 0f, 0f) * site;
+                return FuelModel.RoundTrip(cfg.SubmarineStats, stats, map.DistanceMeters) + FuelModel.BurnRate(cfg.SubmarineStats, stats, 0f, 0f) * SiteSeconds(map, stats);
             }
 
             public float TripFuel(MapDefinition map) => TripFuel(map, Economy.CurrentStats);
@@ -165,16 +181,21 @@ namespace SubGame.Tests
                 Assert.IsTrue(CanReach(foundry), "the refit reaches the foundry");
             }
 
+            /// <summary>Cubic metres of air bought over the run (milestone 3), for the report.</summary>
+            public float AirSpent;
+
             /// <summary>Hauls brought home, in pieces and full-price value, for the report.</summary>
             public readonly List<(int pieces, int value, int rolled, int ruinValue, bool heavy)> Hauls = new List<(int, int, int, int, bool)>();
 
-            private void Haul(MapDefinition map)
+            /// <param name="seconds">Time on site in the chapel's terms: the foundry dive is the chapel dive at its value band,
+            /// so a short stay there is the same share of the chapel's time.</param>
+            private void Haul(MapDefinition map, float seconds)
             {
-                // The chapel as the server rolls it at the launch; the foundry the same dive at its value band.
+                // The chapel as the server rolls it at the launch; the foundry the same dive (the chapel's ruin and time on
+                // site) at its value band, as §8's "2-2.5x the chapel's haul" until the foundry has a ruin (milestone 8).
                 RuinLoot.Roll(chapel, ChapelPoints, rng, drops);
                 double band = map == foundry ? FoundryValueBand : 1.0;
-                int divers = DiversOut[Math.Clamp(size - 1, 0, DiversOut.Length - 1)];
-                List<LootDrop> taken = PlanTrips(cfg, drops, divers, ChapelSiteSeconds);
+                List<LootDrop> taken = PlanTrips(cfg, drops, Divers, seconds);
                 int value = 0;
                 foreach (LootDrop d in taken)
                 {
@@ -197,9 +218,27 @@ namespace SubGame.Tests
                     Economy.BuyFuel(missing);
                 }
 
+                // Milestone 3: the banks charged full at pump No. 2, as the checklist asks (fuel first: it is the trip).
+                float air = Economy.CurrentStats.airCapacity - State.subAir;
+                if (air > 0.5f)
+                {
+                    RaiseCash(Economy.QuoteAir(air));
+                    Economy.BuyAir(air);
+                    AirSpent += air;
+                }
+
                 Assert.IsTrue(Economy.BeginDive().Success, "launch");
-                // A dive the crew couldn't buy the fuel for is a botched dive too: dry at sea, towed home.
-                if (botched || State.subFuel < trip)
+                // The crew heads home at the recall horn: the banks come back at the reserve less the trip home.
+                State.subAir = Mathf.Min(State.subAir, AirHome(map, Economy.CurrentStats));
+                // Milestone 3: a crew short of fuel for the whole air time stays as long as the tank allows (idling on site),
+                // rather than not going. Short of the round trip and two minutes on site, it is a botched dive: dry at sea,
+                // towed home. (Buying fuel for every minute of air left a broke crew one short dive from botching the next:
+                // a $6 shortfall on a longer stay botched every later dive of the cycle.)
+                SubmarineStats now = Economy.CurrentStats;
+                float roundTrip = FuelModel.RoundTrip(cfg.SubmarineStats, now, map.DistanceMeters);
+                float idle = Mathf.Max(1e-4f, FuelModel.BurnRate(cfg.SubmarineStats, now, 0f, 0f));
+                float stay = Mathf.Min(SiteSeconds(map, now), (State.subFuel - roundTrip) / idle);
+                if (botched || stay < 120f)
                 {
                     Botches++;
                     State.subFuel = 0f;
@@ -208,9 +247,9 @@ namespace SubGame.Tests
                 }
                 else
                 {
-                    State.subFuel -= trip;
+                    State.subFuel = Mathf.Max(0f, State.subFuel - roundTrip - idle * stay);
                     State.subHull = Mathf.Max(1f, State.subHull - (map == foundry ? FoundryDamage : ChapelDamage));
-                    Haul(map);
+                    Haul(map, stay * SiteSeconds(chapel, now) / Mathf.Max(1f, SiteSeconds(map, now)));
                 }
 
                 Assert.IsTrue(Economy.EndDive().Success, "home");
@@ -233,7 +272,7 @@ namespace SubGame.Tests
             .SelectMany(t => Enumerable.Range(0, ChapelPointsPerTier[t]).Select(i => new LootPoint(t, t == 2 && i == 0))).ToList();
 
         /// <summary>
-        /// The divers' trips through a rolled ruin within the time on site (no air yet: §6.1's time stands in for it). The
+        /// The divers' trips through a rolled ruin within the time on site (the air banks', milestone 3). The
         /// diver with the earliest clock goes next, on the trip with the best value per second that still ends in time:
         /// a heavy piece alone, or up to a hand's worth of the most valuable light pieces no deeper than some tier.
         /// </summary>
@@ -384,14 +423,16 @@ namespace SubGame.Tests
             MapDefinition chapel = probe.Chapel;
             Debug.Log($"[AGENT] balance chapel ruin: {ChapelPoints.Count} points (tiers {string.Join("/", ChapelPointsPerTier)}), {chapel.LootCount.x}-{chapel.LootCount.y} pieces, " +
                       $"value band x{chapel.ValueBand.x:0.00}-{chapel.ValueBand.y:0.00}, guaranteed {string.Join(", ", chapel.GuaranteedLoot.Select(i => i.Id))}; " +
-                      $"trips: pace {BootPace} m/s, overhead {TripOverheadSeconds} s, hatch to tier {string.Join("/", HatchToTier)} m, {ChapelSiteSeconds / 60f:0} min on site");
-            Debug.Log("[AGENT] balance | Crew (divers out) | pieces home of rolled (mean) | haul at full price: mean, p10, p90 | share of the ruin | the eagle home |");
+                      $"trips: pace {BootPace} m/s, overhead {TripOverheadSeconds} s, hatch to tier {string.Join("/", HatchToTier)} m; time on site from the air banks (milestone 3)");
+            Debug.Log("[AGENT] balance | Crew (divers out) | min on site (air) | pieces home of rolled (mean) | haul at full price: mean, p10, p90 | share of the ruin | the eagle home |");
             for (int size = 1; size <= 4; size++)
             {
+                var crew = new Crew(config, size, diver, 0);
+                float minutes = crew.SiteSeconds(crew.Chapel, crew.Economy.CurrentStats) / 60f;
                 Batch b = Simulate(config, "", size, diver, Plan.ChapelOnly, NoBotches);
                 var h = b.ChapelHauls;
                 List<int> values = h.Select(x => x.value).OrderBy(x => x).ToList();
-                Debug.Log($"[AGENT] balance | {size} ({DiversOut[size - 1]}) | {h.Average(x => x.pieces):0.0} of {h.Average(x => x.rolled):0.0} | " +
+                Debug.Log($"[AGENT] balance | {size} ({DiversOut[size - 1]}) | {minutes:0.0} | {h.Average(x => x.pieces):0.0} of {h.Average(x => x.rolled):0.0} | " +
                           $"${values.Average():0}, ${values[values.Count / 10]}, ${values[values.Count * 9 / 10]} | {h.Sum(x => x.value) / (double)h.Sum(x => x.ruinValue):P0} | " +
                           $"{h.Count(x => x.heavy) / (double)h.Count:P0} |");
             }
@@ -404,9 +445,13 @@ namespace SubGame.Tests
                 $"Q{c} {Contract.Quota(config, c, diver, 1)}/{Contract.Quota(config, c, diver, 2)}/{Contract.Quota(config, c, diver, 3)}"));
             var probe = new Crew(config, 3, diver, 0);
             Debug.Log($"[AGENT] balance quotas (solo/two/three, Diver): {quotas}");
-            Debug.Log($"[AGENT] balance trip fuel with {ChapelSiteSeconds / 60f:0}/{FoundrySiteSeconds / 60f:0} min on site: chapel {probe.TripFuel(probe.Chapel):0} L " +
+            SubmarineStats s3 = probe.Economy.CurrentStats;
+            Debug.Log($"[AGENT] balance trip fuel with {probe.SiteSeconds(probe.Chapel, s3) / 60f:0.0}/{probe.SiteSeconds(probe.Foundry, s3) / 60f:0.0} min on site (air, three): chapel {probe.TripFuel(probe.Chapel):0} L " +
                       $"(${probe.Economy.QuoteFuel(probe.TripFuel(probe.Chapel))}), foundry {probe.TripFuel(probe.Foundry):0} L (${probe.Economy.QuoteFuel(probe.TripFuel(probe.Foundry))}); " +
                       $"tank {probe.Economy.CurrentStats.fuelCapacity:0} L; start ${probe.State.money} and {probe.State.subFuel:0} L");
+            float airUsed = s3.airCapacity - probe.AirHome(probe.Chapel, s3);
+            Debug.Log($"[AGENT] balance air: a chapel dive uses {airUsed:0} m3 of the {s3.airCapacity:0} (home at the reserve less the trip), " +
+                      $"recharged for ${probe.Economy.QuoteAir(airUsed)}; the foundry {s3.airCapacity - probe.AirHome(probe.Foundry, s3):0} m3");
             Debug.Log("[AGENT] balance | Crew (2,000 runs, all dives good unless stated) | Q1 met | Q2 met | Q3 met | Q4 met | Q5 met | Cycles passed | Q1 sold/quota (median) | Q3 sold/quota (median) | Foundry by C3 |");
             for (int size = 1; size <= 3; size++)
             {
@@ -418,6 +463,24 @@ namespace SubGame.Tests
 
             foreach (DifficultyDefinition d in config.Difficulties)
                 if (d != diver) Row(Simulate(config, $"three, foundry refit, {d.DisplayName}", 3, d, Plan.Foundry, NoBotches));
+        }
+
+        /// <summary>§6.1's air targets on the tuned data (milestone 3, D-123): full banks give the intended crew (two out)
+        /// about 12 minutes on site at the chapel and about 9 at the foundry, and a solo diver stays within about a minute
+        /// of the intended crew (the bank isn't a solo diver's alone, or the solo haul would be the crew's).</summary>
+        [Test]
+        public void Target_Air_GivesTheIntendedCrewItsTimeOnSite()
+        {
+            var three = new Crew(config, 3, diver, 0);
+            var solo = new Crew(config, 1, diver, 0);
+            SubmarineStats s = three.Economy.CurrentStats;
+            float chapel3 = three.SiteSeconds(three.Chapel, s) / 60f, foundry3 = three.SiteSeconds(three.Foundry, s) / 60f;
+            float chapel1 = solo.SiteSeconds(solo.Chapel, s) / 60f, foundry1 = solo.SiteSeconds(solo.Foundry, s) / 60f;
+            Debug.Log($"[AGENT] balance air: minutes on site, chapel/foundry: three {chapel3:0.0}/{foundry3:0.0}, solo {chapel1:0.0}/{foundry1:0.0}; " +
+                      $"bank {s.airCapacity:0} m3, boat {config.AirBoatDraw} m3/min, diver {config.AirDiverDraw} m3/min x (1 + depth / {config.AirDepthScale} m)");
+            Assert.That(chapel3, Is.InRange(11.5f, 12.5f), "about 12 minutes at the chapel");
+            Assert.That(foundry3, Is.InRange(8.5f, 9.5f), "about 9 at the foundry");
+            Assert.That(chapel1 - chapel3, Is.InRange(0f, 1.2f), "a solo diver within about a minute of the intended crew");
         }
 
         [Test]
@@ -446,6 +509,61 @@ namespace SubGame.Tests
             Assert.GreaterOrEqual(chapelOnly.MetRate(2), 0.90, "the chapel alone carries Q2");
             Assert.LessOrEqual(chapelOnly.MetRate(3), 0.10, "a chapel-only crew makes Q3");
             Assert.GreaterOrEqual(withFoundry.MetRate(3), 0.90, "the foundry refit doesn't carry Q3");
+        }
+
+        /// <summary>Not a check (milestone 3): the air model's shape, the solo and duo quota multipliers, and Air Flasks'
+        /// extra capacity against the targets, on in-memory copies of the config and the hull's stats (the assets are never
+        /// touched). The models: the first version (a 5 m3/min boat, divers 0.6 m3/min x (1 + depth / 155 m)) and the one
+        /// built (real pressure: a 6 m3/min boat, divers 29 L/min x (1 + depth / 10 m)), both solved on §6.1's 12 and 9 minutes.
+        /// Explicit.</summary>
+        [Test, Explicit("A tuning report, a few minutes: run it by name"), Timeout(900000)]
+        public void Report_AirModelAndCrewSweep()
+        {
+            var capacityField = typeof(SubmarineStatsDefinition).GetField("airCapacity", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            var statsField = typeof(GameConfig).GetField("submarineStats", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            Assert.IsNotNull(capacityField);
+            Assert.IsNotNull(statsField);
+            Debug.Log("[AGENT] balance air sweep | model | extra m3 | solo/two mult | crew | min on site chapel/foundry | haul | Q1 one botch, worst | Q2 chapel | Q3 chapel | Q3 foundry | Q4 foundry |");
+            var models = new (string name, float boat, float diver, float scale)[] { ("first version", 5f, 0.6f, 155f), ("as built", config.AirBoatDraw, config.AirDiverDraw, config.AirDepthScale) };
+            var rows = new (int model, float extra, float solo, float two, int size)[]
+            {
+                (0, 0f, 0.6f, 0.85f, 1), (0, 0f, 0.6f, 0.85f, 3),
+                (1, 0f, 0.6f, 0.85f, 1), (1, 0f, 0.65f, 0.85f, 1), (1, 0f, 0.7f, 0.85f, 1), (1, 0f, 0.6f, 0.6f, 2), (1, 0f, 0.6f, 0.85f, 2), (1, 0f, 0.6f, 0.85f, 3),
+                (1, 30f, 0.6f, 0.85f, 1), (1, 30f, 0.65f, 0.85f, 1), (1, 30f, 0.6f, 0.85f, 3), (1, 60f, 0.6f, 0.85f, 3),
+            };
+            foreach ((int m, float extra, float solo, float two, int size) in rows)
+            {
+                GameConfig copy = Object.Instantiate(config);
+                SubmarineStatsDefinition hull = Object.Instantiate(config.SubmarineStats);
+                try
+                {
+                    capacityField.SetValue(hull, config.SubmarineStats.AirCapacity + extra);
+                    statsField.SetValue(copy, hull);
+                    copy.EditorSetupAir(config.StartingAirFraction, config.AirPricePerCubicMetre, models[m].boat, models[m].diver, models[m].scale,
+                        config.AirReserveFraction, config.RecallRepeatSeconds);
+                    copy.EditorSetupContract(config.FirstQuota, config.QuotaGrowth, config.QuotaStep, config.DivesPerCycle, new[] { solo, two, 1f },
+                        config.BrokerRate, config.CompanyRate, config.OvertimeRate);
+                    double worstBotch = 1.0;
+                    for (int dive = 1; dive <= copy.DivesPerCycle; dive++)
+                    {
+                        int botched = dive;
+                        worstBotch = Math.Min(worstBotch, Simulate(copy, "", size, diver, Plan.ChapelOnly, (c, d) => c == 1 && d == botched).MetRate(1));
+                    }
+
+                    Batch chapelOnly = Simulate(copy, "", size, diver, Plan.ChapelOnly, NoBotches);
+                    Batch withFoundry = Simulate(copy, "", size, diver, Plan.Foundry, NoBotches);
+                    var probe = new Crew(copy, size, diver, 0);
+                    SubmarineStats s = probe.Economy.CurrentStats;
+                    Debug.Log($"[AGENT] balance air sweep | {models[m].name} | {extra:0} | {solo:0.00}/{two:0.00} | {size} | " +
+                              $"{probe.SiteSeconds(probe.Chapel, s) / 60f:0.0}/{probe.SiteSeconds(probe.Foundry, s) / 60f:0.0} | ${chapelOnly.ChapelHauls.Average(h => h.value):0} | " +
+                              $"{worstBotch:P0} | {chapelOnly.MetRate(2):P0} | {chapelOnly.MetRate(3):P0} | {withFoundry.MetRate(3):P0} | {withFoundry.MetRate(4):P0} |");
+                }
+                finally
+                {
+                    Object.DestroyImmediate(copy);
+                    Object.DestroyImmediate(hull);
+                }
+            }
         }
 
         /// <summary>Not a check: every crew size against the targets for candidate curves and crew multipliers, on an
