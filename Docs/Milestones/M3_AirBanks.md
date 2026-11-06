@@ -3,8 +3,8 @@
 Running log for milestone 3 of [`GameplayLoop.md`](../GameplayLoop.md) §14: the boat's air banks as the dive's clock,
 the recall horn at the reserve line, what happens at zero, and air on the pre-dive checklist. Written as the work
 happened, newest entries at the bottom of each section. Branch `feature/air-banks`, from `feature/chapel-dive@4f97b6a`.
-Decisions are D-123 onward in [`DecisionLog.md`](../Playtest/DecisionLog.md); fixes from the improvement passes will be
-FixLog rows 135 onward.
+Decisions are D-123 to D-136 in [`DecisionLog.md`](../Playtest/DecisionLog.md); the improvement passes' fixes are
+FixLog rows 135–154. **Done** 2026-11-06, after two improvement passes (§9).
 
 **Scope.** There was no separate brief for this milestone. The owner's request was "read the documents and start on the
 next milestone", so the scope comes from the documents:
@@ -126,9 +126,9 @@ The bank never goes below zero. When it gets there:
   - Full, the diver blacks out (D-127).
   - The boat can still sail. From the chapel the trip home is about 3 minutes, against 3.5 minutes of air-starved
     cabin before blackout. A pilot who leaves at zero gets home; one who first waits for a diver to lock in may not.
-- **Fresh air** (back at the station) clears the stale timer and drains the distress meter in 20 s. The bottle's air
-  eases the distress too, but the stale timer waits while a diver is on it (pass 1, R1-2: it used to clear, so a dip into
-  the flooded airlock bought a fresh 90 s of grace).
+- **Fresh air** (back at the station) clears the stale timer and drains the distress meter in 20 s. On the bottle both
+  wait: the stale timer (pass 1, R1-2: it used to clear, so a dip into the flooded airlock bought a fresh 90 s of grace)
+  and the harm (pass 2, R2-2: the bottle drained it six times faster than the cabin filled it).
 - **The bottle recharges from the banks** when the diver is back aboard and dry with air in the banks, or at the
   station.
 
@@ -149,8 +149,10 @@ The bank never goes below zero. When it gets there:
 ### 2.5 The recall horn and the readouts
 
 - **The horn.**
-  - The boat sounds three long blasts when the banks cross the reserve line.
-  - It sounds one more blast each minute while anyone is still in the water below the reserve.
+  - The boat sounds three long blasts when the banks cross the reserve line, or once she is out of the cradle if she
+    launched below it (pass 2, R2-7).
+  - It sounds one more blast each minute while anyone is still in the water below the reserve. The minute starts over
+    in the cradle.
   - A subtitle says what it means.
   - It is heard through the water around the ruin, as well as aboard.
 - **The air gauge** is a fifth dial on the dash: AIR BANKS, 0–200 bar, red below 50, in the inner slot beside the CRT
@@ -176,6 +178,24 @@ The bank never goes below zero. When it gets there:
   glances down to it, and gives the view back on release (D-132).
 - The needle reads the bottle: full (200 bar) until it is used, then down to empty over its 60 s.
 - The owner sees it with the first-person arms; everyone else sees it always.
+- *Pass 1:* the strap is fitted to the sleeve's measured cross-section (55.5 mm in model units, 15.6 mm toward the thumb
+  from the back of the hand).
+
+### 2.7 A session that closed at sea (the owner's D-134, and passes 1 and 2)
+
+The resume always brings the boat back to the cradle and counts the dive (D-73). Since the owner's call it no longer
+brings her home for free:
+- *Under way or at the ruin,* she sails home from the plotted ruin at the planned cruise: the trip's fuel (66 L from the
+  chapel) and the boat's air for its minutes (9.3 m³) are burned.
+- *She gets only as far as her fuel goes and her crew can breathe:* the banks, then what the crew still standing had left
+  of the stale cabin when the session closed, which the boat writes into the save every step at sea (pass 2). Short of
+  home either way, the tow brings her the rest for its fee ("Ran dry on the way home…", "The air gave out on the way
+  home…").
+- *In the cradle's grip* (the winch drawing her in) she is home already: nothing to sail or pay (pass 2).
+- *On the tow's line* (the whole crew down, or a dry tank or a breach at sea) she was towed, and the fee is charged once.
+- *The course stands* while she is out: the board won't re-plot it (pass 2).
+- *Not modelled:* the boat's position (the trip is always the ruin's), and a killed process, which resumes from the last
+  save. The save is written on every transaction and on a quit, and when the cradle takes her.
 
 ## 3. What was built, file by file
 
@@ -375,6 +395,11 @@ The bank never goes below zero. When it gets there:
 | Pass 1 | `chapelquit` bot | 5 failed, then **0 failed, 0 errors** | The third state launched on 6 L after two trips home, and ran dry on the way (correctly). The scenario now fills the tank before each launch. |
 | Pass 1 | `Report_AirModelAndCrewSweep` | Report | `run_085347_890`, 95 s: a pair at ×0.65 measures as solo does (7%, 99%). |
 | Pass 1 | PlayMode | 15/16 | `run_085542_083`, 2,991 s. The contract test's audit hold was sized to the old $600 solo quota (18 failed checks, all from being $19 short). Sized to the quota, `quota` passed alone (0 failed). |
+| Pass 2 | EditMode | **102/102 + 5 explicit** | `run_095633_384`, 63 s: the six new tests (the cradle's grip, the saved stale cabin, a broke crew's tow, the course at sea, the bottle and the harm, `SecondsLeft`). |
+| Pass 2 | `wrist` bot | **0 failed, 0 errors** | With the pass 2 shots: the gauge raised from in front, arm down face on, and along the forearm. |
+| Pass 2 | `airedge` bot | **0 failed, 0 errors** | The stale clock across the dip (26 s before, 37 after); launched at 40 bar, the three blasts once she was out and not again; the word at empty once. |
+| Pass 2 | `chapelquit` bot | **0 failed, 0 errors** | Five states now: the three trips home ("Sailed home: 66 L of fuel and 16 bar of air"), the cradle's grip ("Back in the cradle", 200 L and 83.2 m³ before and after), and 198 s into a stale cabin with 12 s of air left ("The air gave out on the way home: towed, fee $60", 8.5 L of the 66 burned). |
+| Pass 2 | PlayMode | **16/16** | `run_100618_490`, 2,991 s: every test, the contract test on its sized hold and the two air tests included. |
 
 The milestone's shots, in [`M3_Screenshots/first_version`](M3_Screenshots/first_version):
 - `01_recall_at_the_quay`: the recall subtitle at the reserve line, at the moored boat's open hatch (`air`);
@@ -385,6 +410,13 @@ The milestone's shots, in [`M3_Screenshots/first_version`](M3_Screenshots/first_
   the lamp test);
 - `06_dash_scope_under_way`, `06b_dash_card_sonar_off`: AIR on the scope's top row and in the card's header (`helm`);
 - `07_checklist_board`: the seven steps, the first three done (`helm`).
+
+The passes' shots:
+- [`M3_Screenshots/pass_1`](M3_Screenshots/pass_1): the recall, drowning and the stale cabin at 20 s again (`air`), the
+  stale cabin halfway through the harm (`03b`), and the wrist gauge with its refitted strap on the bottle at the quay
+  (`02`) and in the station (`02b`, `wrist`);
+- [`M3_Screenshots/pass_2`](M3_Screenshots/pass_2): the wrist gauge as everyone else sees it, raised from in front
+  (`02c`), arm down face on (`02d`) and along the forearm (`02e`), and the first-person shot again (`02b`, `wrist`).
 
 ## 7. Performance
 
@@ -414,6 +446,19 @@ What the capture shows:
 - **Allocations.** Profiled on Low in the dock view: 267 B/frame (milestone 2: 272). Unity's `EventSystem` and the
   dash page, as before; nothing from the new code.
 - **Budgets on Low (worst view):** 127 SetPass calls of 400 and 406k triangles of 300–500k, both the station's.
+
+**The final capture**, after both passes (PerfReport, "Milestone 3, final"), with the same build and views:
+
+| Tier | Station views: frame ms | GPU ms | SetPass | Triangles | Chapel views: frame ms |
+|---|---|---|---|---|---|
+| Low | 1.77–1.86 | 0.61–0.84 | 84–127 | 242–406k | 1.08–1.10 |
+| Medium | 1.96–2.10 | 0.81–1.32 | 97–144 | 555–837k | 1.23–1.25 |
+| High | 2.13–2.34 | 1.03–1.88 | 112–155 | 587–914k | 1.45–1.58 |
+
+- The passes drew nothing new: SetPass calls match the first version's in every view on Low (within one on Medium and
+  High), draws are within one, and triangles within 0.3k on Low and High (0.6k on Medium). The times are inside the
+  machine's spread.
+- Allocations on Low in the dock view: 267 B/frame, as in the first version; nothing from project code.
 
 ## 8. Balance
 
@@ -532,6 +577,47 @@ The critique is [`M3_Pass_1_Critique.md`](M3_Pass_1_Critique.md): one MAJOR, six
 - three EditMode tests and two rewritten;
 - D-134 to D-136;
 - FixLog 135–146.
+
+### Pass 2
+
+The critique is [`M3_Pass_2_Critique.md`](M3_Pass_2_Critique.md): no BLOCKER or MAJOR, five MINOR and two POLISH, so
+there is no third pass. It drew on:
+- my own look at pass 1's shots, and the wrist gauge as everyone else sees it;
+- a second independent reviewer, given the scope, the pass 1 critique and pass 1's diff (it found no BLOCKER or MAJOR);
+- two new quit states in `chapelquit` and a launch below the reserve in `airedge`;
+- third-person shots of the wrist gauge, raised, arm down and along the forearm.
+
+**Fixed:**
+- **A quit in the cradle's grip** (new in pass 1) was charged the trip home, and towed if the tank was short of it.
+  When the cradle takes her, the save marks her home (`homeWinch`), and a resume then has nothing to sail or pay.
+- **Pass 1's limit on a quit at zero air** almost never applied: the resume started the crew's stale clock fresh. The
+  boat now writes, every step at sea, how long the crew still standing could breathe once the banks are empty
+  (`crewAirLeft`), and the resume sails her only that far past the banks.
+- **The bottle drained the stale cabin's harm** six times faster than the cabin filled it. On the bottle the harm waits,
+  as the stale clock does.
+- **The course re-plotted at sea** by a crewmate at the board. It stands until she is home.
+- **Tests:** the stale clock across the airlock dip is checked; the strap fit checks the arms were measured; a check that
+  couldn't fail is a log line; `airedge` fills the tank before a launch that could have met both warnings.
+- **Polish:** a broke crew's tow says it was towed; a launch below the reserve sounds the recall once she is out, and
+  the horn's minute starts over in the cradle.
+
+**Verified:**
+- in `chapelquit`, a quit in the cradle's grip ("Back in the cradle", no trip, no fee) and three minutes into a stale cabin
+  ("The air gave out on the way home: towed, fee $60", 8.5 L of the trip's 66 burned);
+- in `airedge`, the launch below the reserve (three blasts once) and the stale clock across the dip (26 s before, 37 after);
+- the strap in others' view: the band reads round the forearm.
+
+**Recorded:**
+- the band's ends stand a few millimetres proud at the forearm's flanks, seen face on with the arm down (POLISH);
+- a remote pilot's release of the helm at a blackout needs the two-machine session (milestone 6).
+
+**New:**
+- `ExpeditionState.homeWinch` and `crewAirLeft` (in version 3, which hasn't shipped: a save without them reads "not home"
+  and "unknown");
+- `DiverBreath.SecondsLeft`;
+- `chapelquit`'s two new states; third-person wrist shots in the `wrist` bot;
+- six EditMode tests;
+- FixLog 147–154.
 
 ## 10. Open for later milestones
 

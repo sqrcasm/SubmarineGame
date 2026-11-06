@@ -420,3 +420,85 @@ running log, file by file, is `Milestones/M2_Chapel.md`, and each pass has a cri
   - A look pass: the helmet lamp's near field on brass, and the hull decals' blend.
   - The cliff band south-east of the site, for when more ruins share the shelf.
   - Two-machine co-op (milestone 6), where the server's checks on other peers get exercised.
+
+## 2026-11-06 — Milestone 3: air banks and recall (`feature/air-banks`)
+
+The third milestone of `GameplayLoop.md` §14: the boat's air banks as the dive's clock. Built, then put through two
+improvement passes; the second found no BLOCKER or MAJOR, so there was no third. There was no separate brief: the scope
+came from GameplayLoop §6.1, §10 and §14. The running log, file by file, is `Milestones/M3_AirBanks.md`, and each pass has
+a critique beside it.
+
+- **The model (D-123).**
+  - One bank of 120 m³ of free air, shown as 200 bar. It feeds two things:
+    - the boat's own air, a steady 6 m³/min whenever she is away from the cradle, whoever is aboard;
+    - each diver in the water, at real pressure: 0.029 m³/min × (1 + depth / 10 m), 0.32 m³/min at the chapel's 100 m.
+  - It isn't a draw per person, which would give a solo diver the bank alone and twice the intended crew's time.
+  - A crew of three (two divers out) gets 12.1 minutes at the chapel and 9.1 at the foundry. Solo it is 12.8 and 10.2.
+- **The recall.** At the reserve line (25%, 50 bar) the boat sounds three long blasts on a synthesized diaphone, or once
+  she is out of the cradle if she launched below it. Then it sounds one a minute while anyone is still in the water. A
+  subtitle goes to those aboard or outside, and the AIR BANKS dial's reserve jewel lights.
+- **Zero (D-124 to D-127).**
+  - Divers in the water go on their bail-out bottle: 60 s at any depth, read on a brass gauge strapped on the left cuff
+    (hold X). Then drowning blacks them out in 15 s.
+  - Aboard, the cabin goes stale: the vision narrows and the breathing labours. After 90 s a distress meter fills in
+    120 s and slows the diver. On the bottle both clocks wait; only fresh air clears them.
+  - A full meter is a blackout, and what the diver carried falls where they lie. With the whole crew at sea down, the
+    station's tow shuts the hatch, brings the boat home for its fee, and everyone wakes in the station.
+- **Where it's read.**
+  - The dash is re-laid (D-128): the AIR BANKS dial beside the CRT, the annunciators in a row over it, and the
+    reserve jewel.
+  - AIR is on every dash CRT page, with AIR against NEED on the launch page, and on the Assist mirror.
+  - The checklist has a seventh step (D-129). Launching short of air takes a second hold of C.
+  - Pump No. 2 charges the banks at $0.85 a m³ ($102 for a full charge), 50 bar at a time or to full.
+- **The owner's calls, decided** ("make whatever decision you recommend"):
+  - D-135: fuel $1.50/L (it was $2);
+  - D-136: solo and pair quotas ×0.65 (they were ×0.6 and ×0.85);
+  - D-134: a session that closed at sea sails home from the plotted ruin when it resumes (66 L and 9.3 m³ from the
+    chapel), as far as her fuel and her crew's air allow, and the tow brings her the rest. In the cradle's grip she is
+    home already. D-106's free trip home is gone.
+- **The save** is version 3: the banks, the air's rounding carry, and for a resume at sea whether the cradle had her and
+  how long the crew could still breathe. Older saves are migrated with the banks unknown, and they are filled when the
+  session resumes.
+- **Balance** (`BalanceSimulation`, on the decided data).
+  - The time on site comes from the banks, and the air is paid for before every dive (D-133).
+  - The intended crew: $908 a dive, Q1 with a dive botched 100%, Q3 at the chapel alone 0.3%.
+  - Solo and pairs (one diver out, $641): Q3 at the chapel alone 7% (target at most 10%), Q4 with the foundry 99%. A solo
+    crew that botches a dive every cycle makes Q2 at the chapel 42% of the time (8% at $2/L).
+  - Air Flasks isn't sold yet (D-131).
+- **The passes.**
+  - Pass 1 found one MAJOR and fixed it: the server never knew a remote diver had blacked out, so a body in the hatchway
+    held the hatch open and the boat couldn't leave the quay. It also fixed:
+    - the whole crew's tow leaving the hatch open (the airlock never drained in the cradle);
+    - the bottle resetting the stale cabin's clock;
+    - a quit at zero air rescuing the crew for free;
+    - the wrist strap buried in the sleeve, refitted to the sleeve's measured cross-section.
+    - Pass 1 also added the edge-case scenario `airedge`.
+  - Pass 2 fixed:
+    - a quit in the cradle's grip charged the trip home;
+    - the resume starting the crew's stale clock fresh;
+    - the bottle draining the cabin's harm;
+    - the course re-plotted at sea.
+    - Pass 2 also played the new resume paths on real input and shot the wrist gauge as others see it.
+- **Records.** FixLog 135–154, DecisionLog D-123–D-136, `Milestones/M3_Pass_1_Critique.md` and `M3_Pass_2_Critique.md`,
+  screenshots in `Milestones/M3_Screenshots/`. `GameplayLoop.md` §6.1, §8, §9, §10, §12, §14 and §15 are updated, as is
+  `StyleGuide.md`. PerfReport has the first version's capture and the final one ("Milestone 3").
+- **Verification.**
+  - Compile 0 errors.
+  - EditMode 102/102 (79 before the milestone), plus 5 explicit sweeps; the scene scan BLOCKER 0, MAJOR 0.
+  - PlayMode 16/16 (14 before). The air test drives two dives on real input: the recall, the bottle, the stale cabin,
+    the blackout, the tow and waking in the station. The edge-case test plays the pump, a launch at empty, the airlock
+    at empty, the recall with nobody out, two blackouts and a quit at empty.
+    - Two runs failed on the way and were fixed: the first version's wrist check (holding X waited for an idle fidget),
+      and pass 1's contract test (its audit hold was sized to the old $600 solo quota).
+  - On real input, `air`, `airedge`, `wrist`, `helm` and `chapelquit` (five states) pass with 0 failures and 0 errors,
+    and so do station, edge, ui, views, hero, doors, diver, chapel and chapeledge, all on the final code.
+  - Perf: the same views as milestone 2, with SetPass calls within two in every one. The new parts add about 2.2k
+    triangles, and project code allocates nothing new. The final capture matches the first version's.
+- **Open.**
+  - Milestone 5: the emergency blow's 15% of the banks, and Air Flasks' price.
+  - Milestone 6: hoses, the tender's air panel and spare bottles; and two-machine co-op, where the server's view of a
+    remote diver (its blackout, its seat, where it breathes) gets exercised.
+  - Milestone 7: bodies and suit fees after the blackout; what a quit at sea costs beyond the trip home (a killed
+    process resumes from the last save).
+  - Small: the cabin's release lever launches without the fuel or air warning; the first-person sleeve's dark tears; the
+    strap's ends at the forearm's flanks.

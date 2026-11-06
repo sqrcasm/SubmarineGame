@@ -134,20 +134,21 @@ Roles are soft, as in Lethal Company: anyone can do anything, but every station 
     - three (two out): 12.1 minutes at the chapel, 9.1 at the foundry;
     - one diver out (solo, or a pair with a tender): 12.8 and 10.2;
     - three out: 11.6 and 8.2.
-- **The reserve line (25%)** sounds the recall horn. Built: three long blasts when the banks cross it, and one more each
-  minute while anyone is still in the water below it. From the reserve the boat alone has 5 minutes of air, and the
-  trip home from the chapel takes 2–3.
+- **The reserve line (25%)** sounds the recall horn. Built: three long blasts when the banks cross it (or once she is out
+  of the cradle, if she launched below it), and one more each minute while anyone is still in the water below it. From
+  the reserve the boat alone has 5 minutes of air, and the trip home from the chapel takes 2–3.
 - **At zero:**
   - The hoses stop, so divers go to their bail-out bottles (60 s). Built: 60 s at any depth, then drowning blacks the
     diver out in 15 s. The bottle is standard kit (D-126) and recharges from the banks aboard or at the station.
   - The crew aboard gets a CO₂ headache: the vision narrows and the breathing gets loud. After 90 s they start
     taking damage. Built: the harm fills a distress meter in 120 s, and full is a blackout. Fresh air drains it in
-    20 s.
+    20 s; the bail-out bottle doesn't, and the stale clock waits while a diver is on it, so a dip into the flooded
+    airlock buys nothing back.
   - The boat can still sail. Leaving is always possible, just late. Built: from the chapel the trip home is about
     3 minutes, against 3.5 of air-starved cabin.
   - **A blackout before milestone 7 (D-127):** the diver collapses and drops what they carry. When the whole crew is
     down at sea the station's tow comes for the boat (§6.6), and everyone wakes in the station once she is in the
-    cradle.
+    cradle. The tow shuts the hatch if it finds it open at the quay.
 - **Refill:** the station charges by the percent, about $100 for a full fill **(tune)**. The Air Flasks upgrade adds
   capacity. Built: pump No. 2 charges $0.85 a cubic metre ($102 for the base bank), with the difficulty's fuel
   multiplier. The capacity is a sub stat (`AirCapacity`), so Air Flasks is an upgrade's data.
@@ -390,7 +391,7 @@ Prove the fun solo on the chapel before widening.
 |---|---|---|
 | 1 | **Quota cycle:** quota, dives left, Marta's cut, audit, overtime, firing, board display | EditMode tests cover every rule; the board shows the quota. **Done** 2026-10-09 ([log](Milestones/M1_QuotaCycle.md)). |
 | 2 | **The chapel, solo:** lockout at sea, seabed walking, a small hand-built chapel, scrap spawns, carry back, sell | A playtest-bot scenario completes a dive on real input. **Done** 2026-10-25 ([log](Milestones/M2_Chapel.md)). |
-| 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. **First version built** 2026-11-06 ([log](Milestones/M3_AirBanks.md)); improvement passes to come. |
+| 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. **Done** 2026-11-06 ([log](Milestones/M3_AirBanks.md)). |
 | 4 | **The Congregation** | It moves only outside lamp cones; flares hold it; a PlayMode test covers it. |
 | 5 | **Breaches, flooding, the Stir, limpets** | The Stir bands trigger; a breach floods and can be patched and pumped. |
 | 6 | **Hoses and phone, then co-op** | A real two-machine session completes a dive with a tender. |

@@ -383,16 +383,57 @@ The milestone adds no place to look at, so there is no new view. What it adds to
 - **Budgets on Low (worst view):** 127 SetPass calls (limit 400) and 406k triangles (limit 300–500k), both the
   station's. The estimates for the target machines are unchanged.
 
+### Milestone 3, final (after improvement pass 2), 2026-11-06
+
+Same build settings, machine and views, after both improvement passes. They add no geometry (the refitted wrist strap
+keeps its 962 triangles), one float and one bool to the save, a per-diver `SecondsLeft` (a few comparisons) in the
+server's breathing step, and two once-per-dive flags.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.77 / 2.41 | 1.32 | 0.56 | 0.78 | 102 | 1,149 (1,098 / 0 / 50) | 0 | 405,958 | 459 |
+| Low | Dock (sub + services) | 1.86 / 2.59 | 1.33 | 0.52 | 0.84 | 84 | 734 (688 / 0 / 46) | 0 | 282,184 | 469 |
+| Low | Sub interior (mid deck) | 1.80 / 2.48 | 1.26 | 0.52 | 0.84 | 84 | 629 (594 / 0 / 35) | 0 | 241,793 | 460 |
+| Low | Open water under station | 1.79 / 2.35 | 1.44 | 0.56 | 0.61 | 127 | 1,402 (1,350 / 0 / 51) | 0 | 403,789 | 459 |
+| Low | Chapel from the quay | 1.08 / 1.43 | 0.94 | 0.37 | 0.44 | 36 | 303 (276 / 0 / 27) | 0 | 68,601 | 365 |
+| Low | Chapel nave | 1.10 / 1.47 | 0.94 | 0.40 | 0.44 | 36 | 220 (193 / 0 / 27) | 0 | 68,746 | 369 |
+| Low | Chapel crypt | 1.08 / 1.43 | 0.93 | 0.38 | 0.44 | 36 | 101 (74 / 0 / 27) | 0 | 35,676 | 365 |
+| Medium | Hangar overview | 2.00 / 2.72 | 1.40 | 0.60 | 1.09 | 121 | 2,241 (2,165 / 0 / 76) | 0 | 836,620 | 487 |
+| Medium | Dock (sub + services) | 2.10 / 2.94 | 1.37 | 0.59 | 1.29 | 97 | 1,427 (1,361 / 0 / 66) | 0 | 613,754 | 500 |
+| Medium | Sub interior (mid deck) | 2.00 / 2.64 | 1.26 | 0.60 | 1.32 | 97 | 1,204 (1,160 / 0 / 44) | 0 | 555,029 | 486 |
+| Medium | Open water under station | 1.96 / 2.63 | 1.49 | 0.63 | 0.81 | 144 | 2,736 (2,659 / 0 / 77) | 0 | 799,540 | 481 |
+| Medium | Chapel from the quay | 1.23 / 1.63 | 0.99 | 0.43 | 0.56 | 37 | 553 (526 / 0 / 27) | 0 | 165,139 | 385 |
+| Medium | Chapel nave | 1.23 / 1.68 | 0.96 | 0.42 | 0.59 | 36 | 401 (373 / 0 / 27) | 0 | 187,606 | 385 |
+| Medium | Chapel crypt | 1.25 / 1.68 | 0.95 | 0.42 | 0.60 | 36 | 184 (157 / 0 / 27) | 0 | 95,518 | 387 |
+| High | Hangar overview | 2.25 / 2.91 | 1.45 | 0.76 | 1.56 | 137 | 2,266 (2,190 / 0 / 75) | 0 | 914,162 | 519 |
+| High | Dock (sub + services) | 2.34 / 2.90 | 1.37 | 0.74 | 1.79 | 112 | 1,433 (1,367 / 0 / 66) | 0 | 668,459 | 532 |
+| High | Sub interior (mid deck) | 2.34 / 2.81 | 1.31 | 0.76 | 1.88 | 113 | 1,212 (1,168 / 0 / 44) | 0 | 586,682 | 531 |
+| High | Open water under station | 2.13 / 2.91 | 1.57 | 0.73 | 1.03 | 155 | 2,744 (2,667 / 0 / 77) | 0 | 831,092 | 502 |
+| High | Chapel from the quay | 1.45 / 1.97 | 1.05 | 0.52 | 0.79 | 41 | 585 (558 / 0 / 27) | 0 | 190,058 | 414 |
+| High | Chapel nave | 1.52 / 2.02 | 1.05 | 0.53 | 0.95 | 39 | 416 (389 / 0 / 27) | 0 | 196,826 | 423 |
+| High | Chapel crypt | 1.58 / 2.08 | 1.04 | 0.55 | 1.10 | 40 | 203 (176 / 0 / 27) | 0 | 105,030 | 432 |
+
+- **Against the first version's capture.**
+  - SetPass calls are the same in every view on Low, and within one on Medium and High.
+  - Draws are within one in every view, and triangles within 0.3k on Low and High and 0.6k on Medium.
+  - Low's station views run 1.77–1.86 ms (1.79–1.89), its GPU 0.61–0.84 ms (0.57–0.76), and the chapel's views
+    1.08–1.10 ms (1.05–1.07). The milestone's passes changed nothing drawn, so this is the machine's spread.
+- **Allocations.** Profiled on Low in the dock view: 267 B/frame, the same as the first version, with the same
+  breakdown: Unity's `EventSystem` 224 B, the dash page about 14 B, and UI Toolkit's own. Nothing new comes from project
+  code.
+- **Budgets on Low (worst view):** 127 SetPass calls (limit 400) and 406k triangles (limit 300–500k), both the
+  station's. The estimates for the target machines are unchanged.
+
 ## Summary across passes (Low tier, worst view)
 
-| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final | M3 first version |
-|---|---|---|---|---|---|---|---|---|
-| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 | 1.98 | 1.89 |
-| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 | 0.85 | 0.76 |
-| SetPass | 85 | 84 | 83 | 118 | 126 | 127 | 127 | 127 |
-| Triangles | 217k | 235k | 166k | 404k | 416k | 404k | 404k | 406k |
-| Lit fragment variants | 2,496 | 480 | 256 | — | — | — | — | — |
-| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) | 0 | 0 |
+| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final | M3 first version | M3 final |
+|---|---|---|---|---|---|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 | 1.98 | 1.89 | 1.86 |
+| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 | 0.85 | 0.76 | 0.84 |
+| SetPass | 85 | 84 | 83 | 118 | 126 | 127 | 127 | 127 | 127 |
+| Triangles | 217k | 235k | 166k | 404k | 416k | 404k | 404k | 406k | 406k |
+| Lit fragment variants | 2,496 | 480 | 256 | — | — | — | — | — | — |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) | 0 | 0 | 0 |
 
 ## Manual steps
 
