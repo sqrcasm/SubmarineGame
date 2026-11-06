@@ -14,10 +14,11 @@ namespace SubGame.Playtest
     /// halfway through the lockout at the collar, and moored with the airlock flooded, the hatch open and the diver out on
     /// the quay with scrap in hand. The quit is the in-process one the PlayMode tests use between tests: the network shuts
     /// down (the session saves as it despawns, as on a quit to the desktop), the scene loads again and the bootstrap opens a
-    /// new solo session, which loads the save. Each reload must resume as coming home does (D-73, D-97, D-106): in the
-    /// cradle, the dive used, no fee with fuel in the tank, the hold kept, the hands empty (R1-8), the airlock as every
-    /// expedition starts and nothing at sea; and the next launch rolls the ruin again. With persistence off (the PlayMode
-    /// suite) a reload is a new expedition, so only the reset is checked.
+    /// new solo session, which loads the save. Each reload must resume as coming home does (D-73, D-97, D-134): in the
+    /// cradle, the dive used, the trip home from the ruin burned (its fuel and the boat's air; no fee while the tank covers
+    /// it), the hold kept, the hands empty (R1-8), the airlock as every expedition starts and nothing at sea; and the next
+    /// launch rolls the ruin again. With persistence off (the PlayMode suite) a reload is a new expedition, so only the
+    /// reset is checked.
     /// </summary>
     public partial class PlaytestBot
     {
@@ -132,6 +133,17 @@ namespace SubGame.Playtest
             RuinMarker marker = RuinMarker.ForSelectedMap();
             if (!Check(marker != null && marker.HasCollar, $"launch {label}: the chapel is plotted")) yield break;
             SubmarineVessel sub = SubmarineVessel.Main;
+            // Each reload burns the trip home now (D-134), so fill the tank first, or a later state runs dry on the way.
+            StationTerminal pump = Terminal(TerminalKind.FuelPump);
+            if (pump != null && sub.Fuel < sub.FuelCapacity - 1f)
+            {
+                yield return OpenTerminal(pump);
+                yield return Tap(Key.Digit4);
+                yield return Wait(1.2f);
+                yield return Tap(Key.Escape);
+                yield return Wait(0.4f);
+            }
+
             DiverController.Local.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
             yield return Wait(0.5f);
             yield return TrySit("quit sit " + label);
@@ -167,7 +179,13 @@ namespace SubGame.Playtest
         {
             quitReady = false;
             ExpeditionState before = GameSession.Instance.SnapshotState();
-            float fuel = SubmarineVessel.Main.Fuel;
+            float fuel = SubmarineVessel.Main.Fuel, air = SubmarineVessel.Main.Air;
+            // D-134: a session closed at sea sails home from the plotted ruin at the planned cruise.
+            GameConfig config = GameSession.ActiveConfig;
+            SubmarineStats stats = GameSession.Instance.Stats;
+            float distance = config.FindMap(before.selectedMapId)?.DistanceMeters ?? 0f;
+            float tripFuel = FuelModel.RoundTrip(config.SubmarineStats, stats, distance) * 0.5f;
+            float tripAir = AirModel.BoatDraw(config, true) * AirModel.CruiseSeconds(stats, distance) / 60f;
             Log($"  quitting {label}: {SubState()}\n    {DiverState()}\n    money {before.money}, dives left {before.divesLeft}, hold {before.cargoHold.Count}");
             int toasts0 = toasts.Count;
             string scene = SceneManager.GetActiveScene().name;
@@ -202,10 +220,15 @@ namespace SubGame.Playtest
             if (saved)
             {
                 Check(toasts.Skip(toasts0).Any(m => m.StartsWith("Last session ended at sea")), $"{label}, reloaded: the toast says the last session ended at sea");
+                Check(fuel - tripFuel > 5f, $"{label}: the tank covers the trip home ({fuel:0.0} L, the trip {tripFuel:0.0} L)");
                 Check(after.divesLeft == before.divesLeft - 1 && after.money == before.money,
-                    $"{label}, reloaded: the dive counts, and with fuel in the tank there is no fee (D-97, D-106)");
+                    $"{label}, reloaded: the dive counts, and with fuel for the trip home there is no fee (D-97, D-134)");
                 Check(after.cargoHold.Count == before.cargoHold.Count, $"{label}, reloaded: the hold is kept");
-                Check(Mathf.Abs(sub.Fuel - fuel) < 2f, $"{label}, reloaded: the tank holds what it held at sea ({fuel:0.0} L, now {sub.Fuel:0.0} L)");
+                Check(Mathf.Abs(sub.Fuel - (fuel - tripFuel)) < 2f,
+                    $"{label}, reloaded: the tank holds what it held at sea less the trip home ({fuel:0.0} - {tripFuel:0.0} L, now {sub.Fuel:0.0} L)");
+                Check(Mathf.Abs(sub.Air - Mathf.Max(0f, air - tripAir)) < 1f,
+                    $"{label}, reloaded: the banks hold what they held at sea less the boat's air for the trip ({air:0.0} - {tripAir:0.0} m3, now {sub.Air:0.0} m3)");
+                Check(toasts.Skip(toasts0).Any(m => m.Contains("Sailed home")), $"{label}, reloaded: the toast says what the trip home burned");
             }
 
             quitReady = true;

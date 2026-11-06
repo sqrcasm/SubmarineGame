@@ -108,6 +108,12 @@ namespace SubGame.Tests
         [UnityTest, Timeout(1800000)]
         public IEnumerator Air_RecallBottleStaleCabinBlackoutAndTow_ThroughRealInput() => Run("air", 1500f);
 
+        /// <summary>Milestone 3's edge cases (improvement pass 1): the pump at its edges, a launch at empty, the airlock at
+        /// empty mid-cycle, the recall with nobody in the water, a blackout on the quay with a piece in hand and the tow with the
+        /// hatch open, a blackout at the helm, and a quit at empty on the bottle (about 8 minutes).</summary>
+        [UnityTest, Timeout(1200000)]
+        public IEnumerator Air_EdgeCases_PumpLaunchAirlockRecallBlackoutsAndQuit_ThroughRealInput() => Run("airedge", 900f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

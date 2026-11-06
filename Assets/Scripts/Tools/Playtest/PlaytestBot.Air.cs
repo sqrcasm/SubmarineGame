@@ -101,23 +101,28 @@ namespace SubGame.Playtest
             int heard = toasts.Count;
             yield return HoldFor(0.9f, Key.C);
             yield return Wait(0.5f);
-            Check(sub.IsDocked && !sub.IsReleasePending && toasts.Skip(heard).Any(m => m.StartsWith("Air ") && m.Contains("needs")),
+            Check(sub.IsDocked && !sub.IsReleasePending && toasts.Skip(heard).Any(m => m.StartsWith("Air ") && m.Contains("need")),
                 "holding C with the banks short warns of the air first and leaves the clamps on (toasts: " + string.Join(" | ", toasts.Skip(heard)) + ")");
             yield return Tap(Key.E);
             yield return Wait(0.8f);
             int money0 = session.Money;
             float charge = capacity - session.State.subAir;
             int quote = session.Quotes.QuoteAir(charge);
+            string slip = null;
+            System.Action<GameSession.Slip> onSlip = s => slip = s.Label;
+            GameSession.SlipPrinted += onSlip;
             yield return OpenTerminal(pump);
             Log("pump, banks low:\n" + pump.PageText);
             yield return Tap(Key.Digit6);
             yield return Wait(1.5f);
             yield return Tap(Key.Escape);
             yield return Wait(0.4f);
+            GameSession.SlipPrinted -= onSlip;
             Check(sub.AirBar > 199.5f && session.Money == money0 - quote, $"key 6 at the pump charges the banks to 200 bar for {session.FormatMoney(quote)} ({money0} -> {session.Money})");
             Check(Mathf.Abs(quote - Mathf.RoundToInt(charge * config.AirPricePerCubicMetre)) <= 1, $"at {config.AirPricePerCubicMetre:0.00} a cubic metre ({charge:0} m3)");
             Check(checklist.IsDone(LaunchChecklist.AirStep), "charged, step 3 is done again " + ChecklistState());
-            Check(FindObjectsByType<MeshRenderer>(FindObjectsInactive.Exclude).Any(r => r.name == "Receipt"), "and the pump printed a receipt");
+            // This charge's own slip (pass 1, R1-6: the fuel's slip printed a few seconds earlier still hung there).
+            Check(slip != null && slip.StartsWith("COMPRESSED AIR"), $"and the pump printed its receipt ('{slip}')");
 
             // ---- 3. dive 1: launch, and the boat's own draw on the way out
             yield return LaunchFromCradle(sub, d);
@@ -167,8 +172,12 @@ namespace SubGame.Playtest
             Check(Mathf.Abs(instruments.AirNeedle - sub.Air01) < 0.05f, $"the air gauge's needle reads the banks ({instruments.AirNeedle:0.00} against {sub.Air01:0.00})");
             Check(dash.PageText.Contains("RESERVE"), "the dash's moored page says RESERVE");
             sub.DebugSetAir(config.AirReserveFraction - 0.002f);   // keep it above empty for the minute
+            int blasts0 = recallBlasts;
             while (Time.time - hornAt < config.RecallRepeatSeconds + 6f && recallSounds == recalls0 + 1) yield return null;
-            Check(recallSounds == recalls0 + 2, $"with the diver still out the horn sounds again a minute later ({Time.time - hornAt:0} s)");
+            float gap = Time.time - hornAt;
+            // A minute, one blast (pass 1, R1-6: the gap was only logged, so a horn that sounded again at once passed).
+            Check(recallSounds == recalls0 + 2 && Mathf.Abs(gap - config.RecallRepeatSeconds) < 5f && recallBlasts - blasts0 == 1,
+                $"with the diver still out the horn sounds again a minute later, once ({gap:0} s, {recallBlasts - blasts0} blast)");
 
             // ---- 6. empty: the bail-out bottle, read on the raised wrist gauge
             sub.DebugSetAir(0.004f);
@@ -234,7 +243,18 @@ namespace SubGame.Playtest
             yield return SailLine(sub.transform.position, sub.transform.position + sub.transform.forward * 30f + Vector3.up * 2f, 2f, 99f, 6f, 12f);
             Check(Vector3.Distance(p0, sub.transform.position) > 5f && session.State.subFuel < fuel0, $"and she sails ({Vector3.Distance(p0, sub.transform.position):0} m on the helm keys)");
             Log("dash in the stale cabin:\n" + dash.PageText);
-            Check(dash.PageText.Contains("AIR") && dash.LampLevel(4) > 0f, "the dash reads the banks empty, the reserve lamp blinking");
+            // EMPTY, and the lamp blinking (3 Hz through the filament's 0.3 s cooling: it swings 0.44 to 1) within a second and
+            // a half (pass 1, R1-6: every page has "AIR" on it now, and the lamp is lit steady at the reserve too).
+            float lampHigh = 0f, lampLow = 1f;
+            for (t = 0f; t < 1.5f; t += Time.deltaTime)
+            {
+                lampHigh = Mathf.Max(lampHigh, dash.LampLevel(4));
+                lampLow = Mathf.Min(lampLow, dash.LampLevel(4));
+                yield return null;
+            }
+
+            Check(dash.PageText.Contains("EMPTY") && lampHigh > 0.8f && lampHigh - lampLow > 0.3f,
+                $"the dash reads the banks empty, the reserve lamp blinking (between {lampLow:0.00} and {lampHigh:0.00})");
 
             // ---- 9. the headache turns to harm, the blackout, the station's tow, waking in the station
             int dives0 = session.State.divesLeft, money1 = session.Money;
@@ -247,8 +267,18 @@ namespace SubGame.Playtest
 
             Check(d.Breath.distress > 0.02f, $"after {config.StaleGraceSeconds:0} s the stale cabin does harm (distress {d.Breath.distress:0.00} at {d.Breath.stale:0} s)");
             t = 0f;
+            bool harmShot = false;
             while (t < config.StaleHarmSeconds + 20f && !d.IsDead)
             {
+                // Halfway through the harm, the milestone's shot of what a stale cabin looks like (pass 1: the shot 20 s
+                // in showed hardly any narrowing).
+                if (!harmShot && d.Breath.distress >= 0.5f)
+                {
+                    harmShot = true;
+                    Log($"stale cabin halfway through the harm: narrowing {effects.Narrowing:0.00}, distress {d.Breath.distress:0.00}");
+                    yield return M3Shot("03b_stale_cabin_harm");
+                }
+
                 yield return null;
                 t += Time.deltaTime;
             }
@@ -512,6 +542,60 @@ namespace SubGame.Playtest
             float facing = Vector3.Angle(wrist.Gauge.forward, eye.transform.position - wrist.Gauge.position);
             Log($"  wrist gauge in view: viewport ({vp.x:0.00}, {vp.y:0.00}, {vp.z:0.00} m), its face {facing:0} deg off the eye");
             Check(vp.z > 0.1f && vp.x > 0f && vp.x < 1f && vp.y > 0f && vp.y < 1f, "the raised wrist gauge is in view");
+            StrapFitReport(wrist);
+        }
+
+        /// <summary>The strap's fit (pass 1): how far the diver's skin stands from the strap's axis around the band, in the
+        /// pose of the moment, from each skinned mesh baked. The strap is a band of the model's cuff radius round the
+        /// forearm's axis (the gauge's X), the case on top (+Z); where the skin stands proud of the band, the strap
+        /// disappears into the cloth. Logged per mesh, by 15° of the band (0 = under the case, + toward the little finger).</summary>
+        private void StrapFitReport(DiverWristGauge wrist, float strapRadius = 0.0555f, float halfWidth = 0.011f)
+        {
+            Transform g = wrist.Gauge;
+            if (g == null) return;
+            var mesh = new Mesh();
+            foreach (SkinnedMeshRenderer smr in wrist.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                if (smr.sharedMesh == null) continue;
+                smr.BakeMesh(mesh, true);
+                Matrix4x4 toWorld = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                var bins = new float[15];
+                for (int i = 0; i < bins.Length; i++) bins[i] = -1f;
+                int counted = 0;
+                foreach (Vector3 v in mesh.vertices)
+                {
+                    Vector3 p = g.InverseTransformPoint(toWorld.MultiplyPoint3x4(v));
+                    if (Mathf.Abs(p.x) > halfWidth * 1.5f) continue;
+                    float y = p.y, z = p.z + strapRadius, r = Mathf.Sqrt(y * y + z * z);
+                    if (r > strapRadius * 2f) continue;
+                    int bin = Mathf.RoundToInt((Mathf.Atan2(y, z) * Mathf.Rad2Deg + 105f) / 15f);
+                    if (bin < 0 || bin >= bins.Length) continue;
+                    bins[bin] = Mathf.Max(bins[bin], r);
+                    counted++;
+                }
+
+                if (counted == 0) continue;
+                Log($"  strap fit on {smr.name} ({counted} vertices in the band, {(smr.enabled ? "drawn" : "hidden")}), the skin's radius by angle against the strap's " +
+                    $"{strapRadius * 1000f:0.0} mm (model units): " + string.Join(" ", bins.Select((r, i) => $"{i * 15 - 105:+0;-0}:{(r < 0f ? "-" : (r * 1000f).ToString("0.0"))}")));
+                if (!smr.name.Contains("ArmsFP")) continue;
+                // The first-person arms are what the owner reads it on (the body's own mesh has the chest in the band's slab
+                // in this pose): no vertex of the sleeve under the band may stand proud of the strap.
+                float worst = bins.Max();
+                Check(worst < strapRadius, $"the strap clears the sleeve under its band: the sleeve reaches {worst * 1000f:0.0} mm, the strap {strapRadius * 1000f:0.0} mm (model units)");
+                // The cross-section itself, for fitting the strap: each vertex in the band's slab as (y, z) mm in the gauge's
+                // model frame (the pivot at the strap's inner top, the case above it on +Z, 12 o'clock on +Y).
+                var sb = new System.Text.StringBuilder();
+                foreach (Vector3 v in mesh.vertices)
+                {
+                    Vector3 p = g.InverseTransformPoint(toWorld.MultiplyPoint3x4(v));
+                    if (Mathf.Abs(p.x) > halfWidth * 1.5f || p.y * p.y + (p.z + strapRadius) * (p.z + strapRadius) > 4f * strapRadius * strapRadius) continue;
+                    sb.Append($"{p.y * 1000f:0.0},{p.z * 1000f:0.0};");
+                }
+
+                Log($"  strap section on {smr.name}: {sb}");
+            }
+
+            Destroy(mesh);
         }
 
         private IEnumerator M3Shot(string name)

@@ -146,6 +146,7 @@ namespace SubGame.Playtest
                 "chapelquit" => ChapelQuitScenario(),
                 "air" => AirScenario(),
                 "wrist" => WristScenario(),
+                "airedge" => AirEdgeScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -2547,9 +2548,11 @@ namespace SubGame.Playtest
             Check(board.PageText.Contains("AUDIT DAY") && board.PageText.Contains("CLOSE THE AUDIT"), "the board's idle screen calls the audit");
             Check(!sub.CanUndock(out string refusal) && refusal != null && refusal.Contains("Audit day"), $"the clamps refuse a launch ({refusal})");
 
-            // ---- the hold sold at the Company rate
+            // ---- the hold sold at the Company rate: $600, and whatever more a larger solo quota needs (milestone 3, D-136:
+            //      at ×0.65 the solo Q1 is 650, and the $600 hold left the crew $19 short of an audit it should meet)
             int[] hold = { 90, 110, 100, 95, 105, 100 };
             foreach (int v in hold) session.State.cargoHold.Add(new ScrapRecord("scrap_compass", v));
+            if (quota1 > 600) session.State.cargoHold.Add(new ScrapRecord("scrap_compass", quota1 - 600));
             int holdCompany = session.Quotes.QuoteScrap(session.State.cargoHold, config.CompanyRate);
             // Pass 3: a slip that dropped at its 30 s timeout used to be torn off again by the next print, which threw
             // before the new slip fed. Sell the hold just after Marta's slip has dropped by itself, in that window.

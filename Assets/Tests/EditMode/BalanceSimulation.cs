@@ -528,7 +528,7 @@ namespace SubGame.Tests
             var rows = new (int model, float extra, float solo, float two, int size)[]
             {
                 (0, 0f, 0.6f, 0.85f, 1), (0, 0f, 0.6f, 0.85f, 3),
-                (1, 0f, 0.6f, 0.85f, 1), (1, 0f, 0.65f, 0.85f, 1), (1, 0f, 0.7f, 0.85f, 1), (1, 0f, 0.6f, 0.6f, 2), (1, 0f, 0.6f, 0.85f, 2), (1, 0f, 0.6f, 0.85f, 3),
+                (1, 0f, 0.6f, 0.85f, 1), (1, 0f, 0.65f, 0.85f, 1), (1, 0f, 0.7f, 0.85f, 1), (1, 0f, 0.6f, 0.6f, 2), (1, 0f, 0.65f, 0.65f, 2), (1, 0f, 0.6f, 0.85f, 2), (1, 0f, 0.6f, 0.85f, 3),
                 (1, 30f, 0.6f, 0.85f, 1), (1, 30f, 0.65f, 0.85f, 1), (1, 30f, 0.6f, 0.85f, 3), (1, 60f, 0.6f, 0.85f, 3),
             };
             foreach ((int m, float extra, float solo, float two, int size) in rows)
