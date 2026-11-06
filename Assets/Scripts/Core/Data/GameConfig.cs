@@ -50,6 +50,34 @@ namespace SubGame.Core
         [Tooltip("Paid at the audit on the sales above the quota.")]
         [SerializeField, Range(0f, 1f)] private float overtimeRate = 0.2f;
 
+        [Header("Air banks (GameplayLoop §6.1, milestone 3, D-123)")]
+        [Tooltip("A new crew's banks start this full.")]
+        [SerializeField, Range(0f, 1f)] private float startingAirFraction = 1f;
+        [Tooltip("Pump No. 2 charges the banks at this price per cubic metre of free air (the difficulty's fuel multiplier applies).")]
+        [SerializeField, Min(0f)] private float airPricePerCubicMetre = 0.85f;
+        [Tooltip("The boat's own air (the cabin's renewal, 'the crew's breathing'), m3/min, whenever she is away from the cradle, whoever is aboard.")]
+        [SerializeField, Min(0f)] private float airBoatDraw = 6f;
+        [Tooltip("A diver in the water draws this, m3/min, at the surface (29 L/min: a diver at rest)...")]
+        [SerializeField, Min(0f)] private float airDiverDraw = 0.029f;
+        [Tooltip("...times 1 + depth / this (metres of water to an atmosphere): the absolute pressure, as real divers breathe.")]
+        [SerializeField, Min(1f)] private float airDepthScale = 10f;
+        [Tooltip("The recall horn sounds when the banks cross this share of their capacity.")]
+        [SerializeField, Range(0f, 1f)] private float airReserveFraction = 0.25f;
+        [Tooltip("Below the reserve, the horn sounds once more every this many seconds while anyone is still in the water.")]
+        [SerializeField, Min(5f)] private float recallRepeatSeconds = 60f;
+        [Tooltip("Seconds of breathing in a diver's bail-out bottle, at any depth.")]
+        [SerializeField, Min(1f)] private float bottleSeconds = 60f;
+        [Tooltip("An empty bottle recharges from the banks (or at the station) in this many seconds.")]
+        [SerializeField, Min(0.1f)] private float bottleRefillSeconds = 10f;
+        [Tooltip("At zero, a stale cabin is a headache for this many seconds...")]
+        [SerializeField, Min(0f)] private float staleGraceSeconds = 90f;
+        [Tooltip("...then it does harm: the distress meter fills in this many seconds, and full is a blackout.")]
+        [SerializeField, Min(1f)] private float staleHarmSeconds = 120f;
+        [Tooltip("A diver in the water with an empty bottle is drowning: the distress meter fills in this many seconds.")]
+        [SerializeField, Min(1f)] private float drownSeconds = 15f;
+        [Tooltip("Breathing well again, the distress meter drains in this many seconds.")]
+        [SerializeField, Min(1f)] private float distressRecoverSeconds = 20f;
+
         [Header("Registries")]
         [SerializeField] private SubmarineStatsDefinition submarineStats;
         [SerializeField] private List<ItemDefinition> items = new List<ItemDefinition>();
@@ -80,6 +108,19 @@ namespace SubGame.Core
         public float BrokerRate => brokerRate;
         public float CompanyRate => companyRate;
         public float OvertimeRate => overtimeRate;
+        public float StartingAirFraction => startingAirFraction;
+        public float AirPricePerCubicMetre => airPricePerCubicMetre;
+        public float AirBoatDraw => airBoatDraw;
+        public float AirDiverDraw => airDiverDraw;
+        public float AirDepthScale => airDepthScale;
+        public float AirReserveFraction => airReserveFraction;
+        public float RecallRepeatSeconds => recallRepeatSeconds;
+        public float BottleSeconds => bottleSeconds;
+        public float BottleRefillSeconds => bottleRefillSeconds;
+        public float StaleGraceSeconds => staleGraceSeconds;
+        public float StaleHarmSeconds => staleHarmSeconds;
+        public float DrownSeconds => drownSeconds;
+        public float DistressRecoverSeconds => distressRecoverSeconds;
         public SubmarineStatsDefinition SubmarineStats => submarineStats;
         public IReadOnlyList<ItemDefinition> Items => items;
         public IReadOnlyList<ItemDefinition> StoreStock => storeStock;
@@ -142,6 +183,28 @@ namespace SubGame.Core
         {
             carrySlowPerKg = slowPerKg;
             carryMinSpeed = minSpeed;
+        }
+
+        public void EditorSetupAir(float startFraction, float pricePerCubicMetre, float boatDraw, float diverDraw, float depthScale,
+            float reserveFraction, float recallRepeat)
+        {
+            startingAirFraction = startFraction;
+            airPricePerCubicMetre = pricePerCubicMetre;
+            airBoatDraw = boatDraw;
+            airDiverDraw = diverDraw;
+            airDepthScale = depthScale;
+            airReserveFraction = reserveFraction;
+            recallRepeatSeconds = recallRepeat;
+        }
+
+        public void EditorSetupBreath(float bottle, float bottleRefill, float staleGrace, float staleHarm, float drown, float recover)
+        {
+            bottleSeconds = bottle;
+            bottleRefillSeconds = bottleRefill;
+            staleGraceSeconds = staleGrace;
+            staleHarmSeconds = staleHarm;
+            drownSeconds = drown;
+            distressRecoverSeconds = recover;
         }
 
         public void EditorSetupContract(int quota, float growth, int step, int dives, float[] crewMultipliers, float broker,

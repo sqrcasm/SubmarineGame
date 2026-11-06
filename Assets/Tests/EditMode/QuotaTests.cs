@@ -584,7 +584,9 @@ namespace SubGame.Tests
             Assert.AreEqual(1, loaded.collectedSpawns.Count);
 
             saves.Save(loaded);
-            StringAssert.Contains("\"version\": 2", storage.Read(SaveSystem.DefaultSlot), "written back in the new format");
+            StringAssert.Contains("\"version\": " + ExpeditionState.CurrentVersion, storage.Read(SaveSystem.DefaultSlot), "written back in the new format");
+            // Milestone 3: a version 1 save goes through every migration, so its banks are charged full on resume too.
+            Assert.AreEqual(resumed.CurrentStats.airCapacity, loaded.subAir, 1e-4f, "the banks charged full");
         }
     }
 }

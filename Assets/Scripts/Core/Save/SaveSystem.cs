@@ -122,8 +122,18 @@ namespace SubGame.Core
             }
 
             if (state.version < 2) MigrateToContract(state);
+            if (state.version < 3) MigrateToAir(state);
             state.version = ExpeditionState.CurrentVersion;
             return LoadResult.Loaded;
+        }
+
+        /// <summary>Version 3 added the air banks (milestone 3). A save from before them has no charge recorded, so it is
+        /// marked unknown and <see cref="EconomyService.Resume"/> charges the banks full once the session knows their
+        /// capacity: the Company sent the boat out with charged banks before there were any to buy.</summary>
+        private static void MigrateToAir(ExpeditionState state)
+        {
+            state.subAir = ExpeditionState.AirUnknown;
+            state.airCostCarry = 0f;
         }
 
         /// <summary>

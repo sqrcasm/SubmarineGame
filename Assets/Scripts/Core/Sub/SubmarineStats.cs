@@ -18,6 +18,8 @@ namespace SubGame.Core
         public float fuelEfficiency;
         public float fuelCapacity;
         public float sonarRange;
+        /// <summary>Cubic metres of free air the banks hold, shown as 200 bar full (milestone 3).</summary>
+        public float airCapacity;
 
         public float Get(SubStat stat)
         {
@@ -32,6 +34,7 @@ namespace SubGame.Core
                 case SubStat.FuelEfficiency: return fuelEfficiency;
                 case SubStat.FuelCapacity: return fuelCapacity;
                 case SubStat.SonarRange: return sonarRange;
+                case SubStat.AirCapacity: return airCapacity;
                 default: return 0f;
             }
         }
@@ -49,6 +52,7 @@ namespace SubGame.Core
                 case SubStat.FuelEfficiency: fuelEfficiency = value; break;
                 case SubStat.FuelCapacity: fuelCapacity = value; break;
                 case SubStat.SonarRange: sonarRange = value; break;
+                case SubStat.AirCapacity: airCapacity = value; break;
             }
         }
 

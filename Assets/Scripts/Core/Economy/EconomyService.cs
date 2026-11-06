@@ -94,6 +94,40 @@ namespace SubGame.Core
             return new TransactionResult(TransactionStatus.Ok, -cost, bought, $"Pumped {bought:0} L for {config.FormatMoney(cost)}.");
         }
 
+        // ---------- Air (milestone 3) ----------
+
+        /// <summary>Pump No. 2's price per cubic metre of free air. The difficulty's fuel multiplier applies: both are what
+        /// the boat takes on at the pump.</summary>
+        public float AirPricePerCubicMetre => config.AirPricePerCubicMetre * FuelCostMultiplier;
+
+        /// <summary>What the pump will charge for this much air now (whole money, after the carried remainder).</summary>
+        public int QuoteAir(float cubicMetres) => Mathf.Max(0, Mathf.RoundToInt(Mathf.Max(0f, cubicMetres) * AirPricePerCubicMetre + state.airCostCarry));
+
+        /// <summary>
+        /// Charges the banks with up to <paramref name="cubicMetres"/>, limited by their capacity and by what the crew can
+        /// afford: a partial charge with too little money pumps what it can, as fuel does.
+        /// </summary>
+        public TransactionResult BuyAir(float cubicMetres)
+        {
+            float capacity = CurrentStats.airCapacity;
+            float space = Mathf.Max(0f, capacity - state.subAir);
+            float wanted = Mathf.Min(Mathf.Max(0f, cubicMetres), space);
+            if (wanted < 0.05f) return TransactionResult.Fail(TransactionStatus.NothingToDo, "The banks are already charged.");
+
+            float price = Mathf.Max(0.0001f, AirPricePerCubicMetre);
+            float bought = Mathf.Min(wanted, state.money / price);
+            if (bought < 0.5f) return TransactionResult.Fail(TransactionStatus.InsufficientFunds, "Not enough money for air.");
+
+            float exact = bought * price + state.airCostCarry;
+            int cost = Mathf.Clamp(Mathf.RoundToInt(exact), 0, state.money);
+            state.airCostCarry = Mathf.Clamp(exact - cost, -0.5f, 0.5f);
+            state.money -= cost;
+            state.subAir = Mathf.Min(capacity, state.subAir + bought);
+            state.difficultyFixed = true;
+            float bar = AirModel.Bar(state.subAir, capacity);
+            return new TransactionResult(TransactionStatus.Ok, -cost, bought, $"Banks charged to {bar:0} bar for {config.FormatMoney(cost)}.");
+        }
+
         // ---------- Scrap ----------
 
         /// <summary>What the salvage exchange pays today: Marta's rate (her broker's cut taken), or the Company's on
@@ -166,9 +200,10 @@ namespace SubGame.Core
             state.difficultyFixed = true;
             SubmarineStats after = CurrentStats;
 
-            // Extra tank capacity arrives empty; extra hull plating arrives undamaged.
+            // Extra tank capacity arrives empty; extra hull plating arrives undamaged; extra air flasks arrive empty.
             if (after.maxHull > before.maxHull) state.subHull += after.maxHull - before.maxHull;
             state.subFuel = Mathf.Min(state.subFuel, after.fuelCapacity);
+            state.subAir = Mathf.Min(state.subAir, after.airCapacity);
             return new TransactionResult(TransactionStatus.Ok, -cost, level + 1, $"{upgrade.DisplayName} upgraded to Mk {level + 1}.");
         }
 
@@ -248,6 +283,13 @@ namespace SubGame.Core
         public bool Resume(int crew)
         {
             bool changed = OpenContract(crew);
+            // A save from before the air banks (version 2) has no charge recorded: the banks are charged full (milestone 3).
+            if (state.subAir < 0f)
+            {
+                state.subAir = CurrentStats.airCapacity;
+                changed = true;
+            }
+
             if (state.expeditionStarted)
             {
                 bool breached = state.subHull <= BreachedHull, dry = state.subFuel <= FuelModel.DryTank;

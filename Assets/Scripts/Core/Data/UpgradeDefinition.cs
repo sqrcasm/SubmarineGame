@@ -14,7 +14,9 @@ namespace SubGame.Core
         MaxSpeed,
         FuelEfficiency,
         FuelCapacity,
-        SonarRange
+        SonarRange,
+        /// <summary>The air banks, in cubic metres of free air (milestone 3).</summary>
+        AirCapacity
     }
 
     public enum ModifierOp

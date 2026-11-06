@@ -14,6 +14,7 @@ namespace SubGame.Tests
         public UpgradeDefinition Hull;
         public UpgradeDefinition Tanks;
         public UpgradeDefinition Engine;
+        public UpgradeDefinition Flasks;
         public ItemDefinition Gear;
         public ItemDefinition Flare;
         public MapDefinition Trench;
@@ -53,6 +54,13 @@ namespace SubGame.Tests
                 }
             });
 
+            // Milestone 3: an upgrade on the air banks' capacity.
+            Flasks = Make<UpgradeDefinition>();
+            Flasks.EditorSetup("flasks", "Air Flasks", "", new[]
+            {
+                new UpgradeDefinition.Tier { cost = 100, modifiers = new[] { new StatModifier(SubStat.AirCapacity, ModifierOp.Add, 30f) } }
+            });
+
             Gear = Make<ItemDefinition>();
             Gear.EditorSetup("scrap_gear", "Brass Gear", "", ItemCategory.Scrap, new Vector2Int(40, 60), 0, 2f);
             Flare = Make<ItemDefinition>();
@@ -66,7 +74,7 @@ namespace SubGame.Tests
             Config = Make<GameConfig>();
             Config.EditorSetup(startingMoney, 0.5f, 1f, 2f, 4f, 4, Stats,
                 new List<ItemDefinition> { Gear, Flare }, new List<ItemDefinition> { Flare },
-                new List<UpgradeDefinition> { Hull, Tanks, Engine }, new List<MapDefinition> { Trench, Locked },
+                new List<UpgradeDefinition> { Hull, Tanks, Engine, Flasks }, new List<MapDefinition> { Trench, Locked },
                 new List<DifficultyDefinition> { Normal, Hard }, Normal, Trench);
             // The contract as the milestone 1 brief states it: Q1 1,000, x1.5 to the nearest 50, three dives, solo x0.6,
             // two x0.85, three or more x1, Marta 65 %, the Company 100 %, overtime 20 %. (The tuned data in Assets/Data

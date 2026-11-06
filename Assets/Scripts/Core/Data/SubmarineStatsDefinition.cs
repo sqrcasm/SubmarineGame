@@ -33,6 +33,10 @@ namespace SubGame.Core
         [SerializeField] private float lightIntensity = 1f;
         [SerializeField] private float sonarRange = 120f;
 
+        [Header("Air banks (milestone 3)")]
+        [Tooltip("Cubic metres of free air the banks hold, shown as 200 bar full. The draws are in GameConfig (D-123).")]
+        [SerializeField] private float airCapacity = 120f;
+
         public float MaxHull => maxHull;
         public float DamageResistance => damageResistance;
         public float SafeImpactSpeed => safeImpactSpeed;
@@ -49,6 +53,7 @@ namespace SubGame.Core
         public float LightRange => lightRange;
         public float LightIntensity => lightIntensity;
         public float SonarRange => sonarRange;
+        public float AirCapacity => airCapacity;
 
         /// <summary>Base value of an upgradeable stat. FuelEfficiency's base is 0 (a percentage reduction of burn).</summary>
         public float GetBase(SubStat stat)
@@ -64,6 +69,7 @@ namespace SubGame.Core
                 case SubStat.FuelEfficiency: return 0f;
                 case SubStat.FuelCapacity: return fuelCapacity;
                 case SubStat.SonarRange: return sonarRange;
+                case SubStat.AirCapacity: return airCapacity;
                 default: return 0f;
             }
         }

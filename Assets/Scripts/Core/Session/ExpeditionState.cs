@@ -39,8 +39,13 @@ namespace SubGame.Core
     [Serializable]
     public class ExpeditionState
     {
-        /// <summary>2: the contract (quota cycle) fields. A version-1 save is migrated by <see cref="SaveSystem"/>.</summary>
-        public const int CurrentVersion = 2;
+        /// <summary>2: the contract (quota cycle) fields. 3: the air banks (milestone 3). Older saves are migrated by
+        /// <see cref="SaveSystem"/>.</summary>
+        public const int CurrentVersion = 3;
+
+        /// <summary><see cref="subAir"/> when the banks' charge isn't known yet (a save from before the banks): the
+        /// economy charges them full when it resumes the ledger, as the Company would have.</summary>
+        public const float AirUnknown = -1f;
 
         public int version = CurrentVersion;
         public int money;
@@ -80,6 +85,10 @@ namespace SubGame.Core
         /// <summary>Fuel paid for but not yet charged, in money units (-0.5..0.5): the pump rounds each sale to whole
         /// money and carries the rest, so four 25 L fills cost what one 100 L fill does (CR-24).</summary>
         public float fuelCostCarry;
+        /// <summary>Cubic metres of free air in the boat's banks (milestone 3, D-123). The server draws it at sea.</summary>
+        public float subAir = AirUnknown;
+        /// <summary>The pump's rounding carry for air, as <see cref="fuelCostCarry"/> is for fuel.</summary>
+        public float airCostCarry;
         public List<UpgradeLevel> upgrades = new List<UpgradeLevel>();
         public List<ItemStack> shipStores = new List<ItemStack>();
         public List<ScrapRecord> cargoHold = new List<ScrapRecord>();
@@ -99,6 +108,7 @@ namespace SubGame.Core
             var stats = SubmarineStats.Compute(config.SubmarineStats, state, config);
             state.subFuel = stats.fuelCapacity * config.StartingFuelFraction;
             state.subHull = stats.maxHull * config.StartingHullFraction;
+            state.subAir = stats.airCapacity * config.StartingAirFraction;
             Contract.StartCycle(config, state, 1, crew);
             return state;
         }
