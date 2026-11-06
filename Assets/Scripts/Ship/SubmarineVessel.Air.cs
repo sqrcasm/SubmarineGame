@@ -29,6 +29,7 @@ namespace SubGame
         private float airSendTimer;
         private float recallTimer;
         private float dockedSince = -1f;
+        private bool emptySaid;
 
         /// <summary>Raised on every peer when the recall horn sounds (blasts); the playtest bot listens.</summary>
         public event Action<int> RecallSounded;
@@ -169,8 +170,19 @@ namespace SubGame
                     break;
                 case AirAlarm.Empty:
                     Debug.Log("[Air] the banks are empty");
+                    emptySaid = true;
                     BanksEmptyRpc();
                     break;
+            }
+
+            // Launched at empty (the helm's second hold): the banks never cross the line at sea, so the word is said once she
+            // is out of the cradle (pass 1, R1-10: the cabin went stale without a word).
+            if (!away) emptySaid = false;
+            else if (!banks && !emptySaid && !launching.Value)
+            {
+                emptySaid = true;
+                Debug.Log("[Air] at sea with the banks empty");
+                BanksEmptyRpc();
             }
 
             // Below the reserve, the horn again each minute while anyone is still in the water.
@@ -192,6 +204,15 @@ namespace SubGame
                 Debug.Log("[Air] the whole crew is down: the station sends the tow");
                 ServerTow();
             }
+        }
+
+        /// <summary>The boat is leaving the cradle: anyone still down from the last dive wakes in the station first (pass 1,
+        /// R1-11: waking waits 3 s in the cradle, and a relaunch inside that took them through the next dive still down).</summary>
+        private void ServerWakeTheDown()
+        {
+            if (!IsServer) return;
+            foreach (DiverController d in DiverController.All)
+                if (d != null && d.IsSpawned && d.ServerBreath.BlackedOut) d.ServerRevive(ReviveMessage());
         }
 
         /// <summary>Where a diver breathes (D-125). The flags are the owner's, replicated: weighted means lead boots, in the

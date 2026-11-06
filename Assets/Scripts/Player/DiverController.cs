@@ -148,7 +148,10 @@ namespace SubGame
         /// <summary>The walk's speeds times this share in lead boots (the animator plays the clips at the same rate).</summary>
         public float SeabedPace => seabedPace;
         public bool IsGrounded => grounded;
-        public bool IsDead => dead;
+        /// <summary>Blacked out (milestone 3, D-127). The owner knows it first-hand; every other peer reads the replicated
+        /// flags, and the server its own copy of the breath too, so the server's checks see a remote crewmate's blackout
+        /// (pass 1: only the owner's machine ever knew, so on the host a remote diver lying in the hatchway held the hatch open).</summary>
+        public bool IsDead => dead || (!IsOwner && IsSpawned && (netFlags.Value & FlagDead) != 0) || (IsServer && serverBreathReady && serverBreath.BlackedOut);
         public bool IsSprinting => sprinting;
         public SubmarineInterior CurrentInterior => interior;
         public Transform CameraTransform => playerCamera != null ? playerCamera.transform : transform;
@@ -460,6 +463,17 @@ namespace SubGame
             if (packed != netBreath.Value) netBreath.Value = packed;
         }
 
+        /// <summary>Playtest setup (the airedge bot), server only: runs this diver's breathing forward as if
+        /// <paramref name="seconds"/> had passed breathing from <paramref name="source"/>, on the game's own rules. It stops
+        /// short of a blackout, which is left to the boat's own step (it drops what the diver carries and calls the tow).</summary>
+        public void DebugAdvanceBreath(BreathSource source, bool banksHaveAir, float seconds)
+        {
+            if (!IsServer) return;
+            GameConfig config = GameSession.ActiveConfig;
+            for (float t = 0f; t < seconds && serverBreath.distress < 0.97f; t += 0.02f)
+                ServerStepBreath(config, source, banksHaveAir, Mathf.Min(0.02f, seconds - t));
+        }
+
         /// <summary>The distress meter is full (D-127): the diver collapses where they are and what they carried falls with
         /// them. The owner owns the body, so it is told to go down.</summary>
         public void ServerBlackout()
@@ -467,7 +481,11 @@ namespace SubGame
             if (!IsServer) return;
             serverDownAt = Time.time;
             if (Inventory != null) Inventory.ServerDropAll();
-            BlackoutRpc();
+            // The helm is let go on the server at once (pass 1, R1-1): a remote pilot's own stand-up request comes later, or
+            // not at all if their game has dropped.
+            SubmarineVessel boat = GetComponentInParent<SubmarineVessel>();
+            if (boat != null && boat.Seat != null) boat.Seat.ServerVacateFor(OwnerClientId);
+            BlackoutRpc((byte)serverBreath.mode);
         }
 
         /// <summary>The boat is back in the cradle: the diver wakes in the station (D-127). Milestone 7 makes a body cost.</summary>
@@ -483,15 +501,20 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Owner)]
-        private void BlackoutRpc()
+        private void BlackoutRpc(byte mode, RpcParams rpcParams = default)
         {
+            // Only the server decides a blackout or a waking (pass 1, R1-5: any peer could send either).
+            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId) return;
             Kill();
-            Toast.Show(Breath.mode == BreathMode.Stale || CurrentInterior != null ? "The cabin's air gave out. You black out." : "Your bottle's dry. You black out.", 5f);
+            // Worded by how the air ran out, which the server sends (pass 1, R1-8: drowning in the flooded airlock, inside the
+            // boat, was told the cabin's air gave out).
+            Toast.Show((BreathMode)mode == BreathMode.Stale ? "The cabin's air gave out. You black out." : "Your bottle's dry. You black out.", 5f);
         }
 
         [Rpc(SendTo.Owner)]
-        private void ReviveRpc(string message)
+        private void ReviveRpc(string message, RpcParams rpcParams = default)
         {
+            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId) return;
             if (seat != null) seat.RequestStandUp();
             if (interior != null) ExitInterior();
             Vector3 pos = spawnPosition;

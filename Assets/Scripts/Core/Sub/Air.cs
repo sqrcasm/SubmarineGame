@@ -160,8 +160,9 @@ namespace SubGame.Core
                     Breathe(config, dt);
                     break;
                 default:
-                    // In the water with the banks empty: the bail-out bottle, then nothing.
-                    stale = 0f;
+                    // In the water with the banks empty: the bail-out bottle, then nothing. The stale cabin's clock waits for the
+                    // diver to come back aboard: only fresh air clears it (pass 1, R1-2: a dip into the flooded airlock was a
+                    // fresh 90 s of grace, as often as the bottle allowed).
                     if (bottle > 0f)
                     {
                         mode = BreathMode.Bottle;

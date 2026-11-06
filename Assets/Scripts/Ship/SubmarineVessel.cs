@@ -306,6 +306,10 @@ namespace SubGame
             GameSession session = GameSession.Instance;
             int fee = session != null ? session.ServerChargeTow() : 0;
             ServerClearMooring();   // a tow line on a moored boat cuts its anchor free
+            // ...and shuts her outer hatch: the boat never moves with the sea door open (D-110), and the station's pumps drain
+            // a flooded airlock only behind a shut hatch. Only the whole crew's tow (D-127) takes a boat from a quay with it open,
+            // and nobody standing is left to be in the doorway (milestone 3, pass 1: she came home flooded, the inner door locked).
+            if (outerHatch != null) outerHatch.ServerSetOpen(false);
             motor.SetKinematic(true);
             transform.SetPositionAndRotation(port.DockedPosition + Vector3.down * 10f, port.DockedRotation);
             motor.Body.position = transform.position;
@@ -566,6 +570,7 @@ namespace SubGame
 
         private void BeginLaunch(bool instant)
         {
+            ServerWakeTheDown();
             releasePending = false;
             docked.Value = false;
             docking.Value = false;

@@ -182,18 +182,24 @@ namespace SubGame.Tests
         }
 
         [Test]
-        public void Breath_InTheWaterWithAir_DoesNotRechargeTheBottle_AndAStaleHeadacheEndsOnTheBottle()
+        public void Breath_InTheWaterWithAir_DoesNotRechargeTheBottle_AndTheBottleDoesNotResetTheStaleCabin()
         {
             DiverBreath b = DiverBreath.Fresh(config);
             Run(ref b, config, BreathSource.Water, false, 20f);
             Run(ref b, config, BreathSource.Water, true, 30f);
             Assert.AreEqual(40f, b.bottle, 0.05f, "the bottle charges from the banks only aboard or at the station");
 
-            Run(ref b, config, BreathSource.Cabin, false, 60f);
-            Assert.AreEqual(60f, b.stale, 0.05f);
-            Run(ref b, config, BreathSource.Water, false, 1f);
+            Run(ref b, config, BreathSource.Cabin, false, 85f);
+            Assert.AreEqual(85f, b.stale, 0.05f);
+            Run(ref b, config, BreathSource.Water, false, 2f);
             Assert.AreEqual(BreathMode.Bottle, b.mode, "locked out at zero: on the bottle");
-            Assert.AreEqual(0f, b.stale, "bottle air is good air");
+            Assert.AreEqual(85f, b.stale, 0.05f, "the stale cabin's clock waits while the diver is on the bottle");
+            // Pass 1, R1-2: it used to clear, so a dip into the flooded airlock bought a fresh 90 s of grace each time.
+            Run(ref b, config, BreathSource.Cabin, false, 10f);
+            Assert.AreEqual(95f, b.stale, 0.05f, "and runs on from where it was back aboard");
+            Assert.Greater(b.distress, 0f, "into the harm");
+            Run(ref b, config, BreathSource.Station, false, 1f);
+            Assert.AreEqual(0f, b.stale, "fresh air clears it");
         }
 
         [Test]

@@ -274,10 +274,13 @@ namespace SubGame
             UiBuild.Show(assistAir, showAir);
             if (showAir)
             {
+                // Keyed on the reading and its alarm state together: the reading rounds to 0 while there is still air, so keyed
+                // on the reading alone it stayed amber at empty (pass 1, R1-7).
                 int a = Mathf.RoundToInt(sub.AirBar);
-                if (a != lastAir)
+                int key = a * 4 + (sub.HasAir ? 0 : 2) + (sub.AirAtReserve ? 1 : 0);
+                if (key != lastAir)
                 {
-                    lastAir = a;
+                    lastAir = key;
                     assistAir.text = bar.Get(a);
                     assistAir.EnableInClassList("assist__value--caution", sub.AirAtReserve && sub.HasAir);
                     assistAir.EnableInClassList("assist__value--danger", !sub.HasAir);

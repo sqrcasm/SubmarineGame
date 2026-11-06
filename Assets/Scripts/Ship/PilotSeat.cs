@@ -147,6 +147,13 @@ namespace SubGame
             if (vessel != null) vessel.ServerSetPilotInput(default);
         }
 
+        /// <summary>The server lets go of the helm for a diver who blacked out (milestone 3, pass 1, R1-1): their own machine
+        /// also stands them up, but the helm shouldn't wait on a remote client's request to free the seat.</summary>
+        public void ServerVacateFor(ulong clientId)
+        {
+            if (IsServer && occupant.Value == clientId) ServerVacate();
+        }
+
         // ------------------------------------------------------------------ piloting (occupant's machine)
 
         private void Update()
@@ -224,13 +231,14 @@ namespace SubGame
                 {
                     // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
                     lowFuelWarnedAt = Time.time;
-                    Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch anyway.");
+                    Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch.");
                 }
                 else if (vessel.LowAirForDive && Time.time - lowAirWarnedAt > AcknowledgeSeconds)
                 {
                     // Milestone 3: the same for banks that can't give the divers a few minutes on site and the reserve home.
                     lowAirWarnedAt = Time.time;
-                    Warn($"Air {vessel.AirBar:0} bar, the dive needs {vessel.DiveAirNeedBar:0}. Hold {ReleaseGlyph(controls)} again to launch anyway.");
+                    // Short enough for the dash's two rows of 26 with three-digit readings (pass 1, R1-9: "...HOLD C AGAIN TO").
+                    Warn($"Air {vessel.AirBar:0} bar, need {vessel.DiveAirNeedBar:0}. Hold {ReleaseGlyph(controls)} again to launch.");
                 }
                 else
                 {
