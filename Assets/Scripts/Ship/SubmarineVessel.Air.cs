@@ -29,7 +29,7 @@ namespace SubGame
         private float airSendTimer;
         private float recallTimer;
         private float dockedSince = -1f;
-        private bool emptySaid;
+        private bool emptySaid, reserveSaid;
 
         /// <summary>Raised on every peer when the recall horn sounds (blasts); the playtest bot listens.</summary>
         public event Action<int> RecallSounded;
@@ -127,6 +127,7 @@ namespace SubGame
             // boat home, so they don't count against the tow below.
             int standingAtSea = 0, down = 0;
             bool anyInWater = false;
+            float crewLeft = -1f;
             foreach (DiverController d in DiverController.All)
             {
                 if (d == null || !d.IsSpawned) continue;
@@ -156,15 +157,19 @@ namespace SubGame
                 else if (source != BreathSource.Station)
                 {
                     standingAtSea++;
+                    crewLeft = Mathf.Max(crewLeft, d.ServerBreath.SecondsLeft(config, source == BreathSource.Water));
                 }
             }
 
+            // What the crew at sea could still breathe, for a resume if the session closes now (pass 2, R2-4).
+            state.crewAirLeft = away ? crewLeft : -1f;
             state.subAir = AirModel.Draw(before, draw, dt);
             float reserve = AirModel.Reserve(config, stats.airCapacity);
             switch (AirModel.Crossed(before, state.subAir, reserve))
             {
                 case AirAlarm.Reserve:
                     recallTimer = config.RecallRepeatSeconds;
+                    reserveSaid = true;
                     Debug.Log($"[Air] the banks crossed the reserve line ({AirModel.Bar(state.subAir, stats.airCapacity):0} bar): recall");
                     RecallRpc(3);
                     break;
@@ -175,14 +180,29 @@ namespace SubGame
                     break;
             }
 
-            // Launched at empty (the helm's second hold): the banks never cross the line at sea, so the word is said once she
-            // is out of the cradle (pass 1, R1-10: the cabin went stale without a word).
-            if (!away) emptySaid = false;
-            else if (!banks && !emptySaid && !launching.Value)
+            // Launched short (the helm's second hold), the banks never cross a line at sea, so the word is said once she is out
+            // of the cradle: at empty the banks-empty word (pass 1, R1-10), below the reserve the recall's three blasts (pass 2,
+            // R2-7). In the cradle the horn's minute starts over, so the first repeat comes a minute after the recall.
+            if (!away)
             {
-                emptySaid = true;
-                Debug.Log("[Air] at sea with the banks empty");
-                BanksEmptyRpc();
+                emptySaid = reserveSaid = false;
+                recallTimer = config.RecallRepeatSeconds;
+            }
+            else if (!launching.Value)
+            {
+                if (!banks && !emptySaid)
+                {
+                    emptySaid = reserveSaid = true;
+                    Debug.Log("[Air] at sea with the banks empty");
+                    BanksEmptyRpc();
+                }
+                else if (banks && state.subAir <= reserve && !reserveSaid)
+                {
+                    reserveSaid = true;
+                    recallTimer = config.RecallRepeatSeconds;
+                    Debug.Log($"[Air] at sea below the reserve line ({AirModel.Bar(state.subAir, stats.airCapacity):0} bar): recall");
+                    RecallRpc(3);
+                }
             }
 
             // Below the reserve, the horn again each minute while anyone is still in the water.

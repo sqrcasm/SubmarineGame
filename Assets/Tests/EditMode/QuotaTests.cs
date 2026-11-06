@@ -280,6 +280,68 @@ namespace SubGame.Tests
         }
 
         [Test]
+        public void Resume_InTheCradlesGrip_IsHome_WithNoTripAndNoFee()
+        {
+            // Pass 2, R2-1: a session closed while the dock's winch drew her in was charged the trip from the ruin, and a tank
+            // too short for it was towed.
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.subFuel = 30f;
+            float air0 = state.subAir;
+            economy.CradleHasHer();
+            var resumed = new EconomyService(data.Config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.AreEqual(400, state.money, "no fee");
+            Assert.AreEqual(30f, state.subFuel, 1e-4f, "no trip burned");
+            Assert.AreEqual(air0, state.subAir, 1e-4f);
+            Assert.IsFalse(resumed.ResumeTowed);
+            Assert.AreEqual(2, state.divesLeft, "the dive counts");
+            Assert.IsFalse(state.homeWinch, "cleared with the dive");
+        }
+
+        [Test]
+        public void Resume_DeepInAStaleCabin_IsTowedWhenTheTripOutlastsTheCrew()
+        {
+            // Pass 2, R2-4: the crew's breath isn't saved, so a resume started their stale clock fresh and a crew three minutes
+            // into it came home free. What they had left is saved at sea now.
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.subAir = 0f;
+            state.crewAirLeft = 30f;
+            Assert.Greater(AirModel.CruiseSeconds(economy.CurrentStats, data.Trench.DistanceMeters), 30f);
+            var resumed = new EconomyService(data.Config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.IsTrue(resumed.ResumeAirGaveOut && resumed.ResumeTowed, "the crew blacks out on the way, and the tow brings her");
+            Assert.AreEqual(300, state.money);
+            Assert.AreEqual(-1f, state.crewAirLeft, "cleared with the dive");
+        }
+
+        [Test]
+        public void Resume_ABrokeCrewsTow_IsStillATow()
+        {
+            // Pass 2, R2-6: the toast read the tow off the money taken, so a crew with nothing left read "Sailed home".
+            state.money = 0;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.subFuel = 0f;
+            var resumed = new EconomyService(data.Config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.IsTrue(resumed.ResumeTowed);
+            Assert.AreEqual(0, state.money);
+        }
+
+        [Test]
+        public void SelectMap_WhileADiveIsUnderWay_IsRefused()
+        {
+            // Pass 2, R2-3: a crewmate at the board could re-plot the course while the boat was out, changing her guidance and
+            // what a resume charged.
+            Assert.IsTrue(economy.BeginDive().Success);
+            TransactionResult refused = economy.SelectMap(data.Trench);
+            Assert.AreEqual(TransactionStatus.Locked, refused.Status, refused.Message);
+            Assert.IsTrue(economy.EndDive().Success);
+            Assert.IsTrue(economy.SelectMap(data.Trench).Success, "home again, the course may change");
+        }
+
+        [Test]
         public void Resume_AfterTheTowWasPaid_DoesNotSailHomeAsWell()
         {
             // The whole crew blacked out (D-127) with fuel in the tank: the tow was called and paid, and the session closed

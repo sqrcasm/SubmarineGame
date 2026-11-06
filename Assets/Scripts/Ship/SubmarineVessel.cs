@@ -648,6 +648,9 @@ namespace SubGame
             // Winch speed ~1.6 m/s however deep the capture happened (a fixed 4 s yanked it up at 6 m/s).
             dockTime = Mathf.Clamp(Vector3.Distance(dockFromPos, port.DockedPosition) / 1.6f + 1.5f, dockingDuration, 12f);
             motor.SetKinematic(true);
+            // The save knows she is home from here (milestone 3, pass 2, R2-1).
+            GameSession session = GameSession.Instance;
+            if (session != null) session.ServerCradleHasHer();
         }
 
         private void FixedUpdate()

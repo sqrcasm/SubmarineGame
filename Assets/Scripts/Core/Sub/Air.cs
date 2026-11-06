@@ -134,6 +134,20 @@ namespace SubGame.Core
 
         public bool BlackedOut => distress >= 1f;
 
+        /// <summary>
+        /// Seconds this diver could still breathe with the banks empty (pass 2, R2-4: a resume at sea needs it, and the
+        /// breath itself isn't saved). In the water, the bottle first; then the stale cabin's grace left and its harm left,
+        /// assuming a diver on the bottle gets back aboard. Drowning, what the meter has left of its 15 s.
+        /// </summary>
+        public float SecondsLeft(GameConfig config, bool inWater)
+        {
+            if (config == null) return 0f;
+            if (BlackedOut) return 0f;
+            if (mode == BreathMode.Drowning || (inWater && bottle <= 0f)) return (1f - distress) * config.DrownSeconds;
+            float cabin = Math.Max(0f, config.StaleGraceSeconds - stale) + (1f - distress) * config.StaleHarmSeconds;
+            return (inWater ? Math.Max(0f, bottle) : 0f) + cabin;
+        }
+
         /// <summary>One tick. <paramref name="banksHaveAir"/> is whether the boat's banks hold any air.</summary>
         public void Step(GameConfig config, BreathSource source, bool banksHaveAir, float dt)
         {
@@ -160,15 +174,15 @@ namespace SubGame.Core
                     Breathe(config, dt);
                     break;
                 default:
-                    // In the water with the banks empty: the bail-out bottle, then nothing. The stale cabin's clock waits for the
-                    // diver to come back aboard: only fresh air clears it (pass 1, R1-2: a dip into the flooded airlock was a
-                    // fresh 90 s of grace, as often as the bottle allowed).
+                    // In the water with the banks empty: the bail-out bottle, then nothing. The stale cabin's clock and its harm
+                    // wait for the diver to come back aboard: only fresh air clears them (pass 1, R1-2: a dip into the flooded
+                    // airlock was a fresh 90 s of grace; pass 2, R2-2: the bottle then drained the harm six times faster than
+                    // the cabin filled it, so a dip still bought minutes).
                     if (bottle > 0f)
                     {
                         mode = BreathMode.Bottle;
                         float used = Math.Min(bottle, dt);
                         bottle -= used;
-                        Recover(config, used);
                         float rest = dt - used;
                         if (rest > 0f) Drown(config, rest);
                     }

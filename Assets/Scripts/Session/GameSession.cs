@@ -172,7 +172,8 @@ namespace SubGame
                 bool atSea = state.expeditionStarted;
                 int money0 = state.money, hold0 = state.cargoHold.Count;
                 if (economy.Resume(CrewSize) && atSea)
-                    ReportResumedAtSea(money0 - state.money, hold0 - state.cargoHold.Count, economy.ResumeFuelHome, economy.ResumeAirHome, economy.ResumeAirGaveOut);
+                    ReportResumedAtSea(money0 - state.money, hold0 - state.cargoHold.Count, economy.ResumeFuelHome, economy.ResumeAirHome,
+                        economy.ResumeTowed, economy.ResumeAirGaveOut);
                 NetworkManager.OnClientConnectedCallback += OnClientConnected;
                 NetworkManager.OnClientDisconnectCallback += OnClientDisconnected;
                 ServerSpawnWorld();
@@ -187,15 +188,17 @@ namespace SubGame
 
         /// <summary>The last session closed at sea: say what coming home cost, as the tow at sea does (pass 3: a reload took
         /// the fee and the flooded hold without a word), and what the trip home burned (D-134).</summary>
-        private void ReportResumedAtSea(int towFee, int lost, float fuelHome, float airHome, bool airGaveOut)
+        private void ReportResumedAtSea(int towFee, int lost, float fuelHome, float airHome, bool towed, bool airGaveOut)
         {
             float capacity = economy.CurrentStats.airCapacity;
-            Debug.Log($"[Quota] the last session closed at sea: that dive is used ({state.divesLeft} left, audit day {state.auditDay}), tow fee {towFee}, " +
+            Debug.Log($"[Quota] the last session closed at sea: that dive is used ({state.divesLeft} left, audit day {state.auditDay}), towed {towed}, tow fee {towFee}, " +
                       $"hold lost {lost}, the trip home {fuelHome:0.0} L and {airHome:0.0} m3{(airGaveOut ? ", the air gave out on the way" : "")}");
             string trip = fuelHome > 0f ? $"{fuelHome:0} L of fuel" + (airHome > 0f ? $" and {AirModel.Bar(airHome, capacity):0} bar of air" : "") : null;
-            string message = "Last session ended at sea. " + (towFee > 0
-                ? (airGaveOut ? $"The air gave out on the way home: towed, fee {FormatMoney(towFee)}."
-                    : trip != null ? $"Ran dry on the way home on {trip}: towed, fee {FormatMoney(towFee)}." : $"Towed home: fee {FormatMoney(towFee)}.")
+            // Worded from the tow itself, not from the money taken: a broke crew's tow costs nothing (pass 2, R2-6).
+            string fee = towFee > 0 ? $", fee {FormatMoney(towFee)}" : string.Empty;
+            string message = "Last session ended at sea. " + (towed
+                ? (airGaveOut ? $"The air gave out on the way home: towed{fee}."
+                    : trip != null ? $"Ran dry on the way home on {trip}: towed{fee}." : $"Towed home{fee}.")
                 : (trip != null ? $"Sailed home: {trip}." : "Back in the cradle."));
             if (lost > 0) message += lost == 1 ? " The flooded hold lost 1 piece." : $" The flooded hold lost {lost} pieces.";
             message += state.auditDay ? " Audit day: close the audit at the board." : " The dive counts.";
@@ -864,6 +867,15 @@ namespace SubGame
             if (!dive.Success) Debug.LogWarning("[Quota] forced launch not counted: " + dive.Message);
             ServerCommit();
             ServerRollRuin(SelectedMap);
+        }
+
+        /// <summary>The cradle has taken her and its winch is drawing her in (milestone 3, pass 2, R2-1): written to the save
+        /// at once, so a session that closes in the next few seconds resumes as home instead of sailing the trip again.</summary>
+        public void ServerCradleHasHer()
+        {
+            if (!IsServer || economy == null) return;
+            economy.CradleHasHer();
+            Save();
         }
 
         /// <summary>Back in the cradle, docked or towed home: the dive is used (the last one makes it audit day). The

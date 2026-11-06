@@ -324,8 +324,12 @@ namespace SubGame
                 if (map == null) continue;
                 bool selected = map.Id == s.selectedMapId;
                 MapDefinition captured = map;
+                // While she is out the course is hers (milestone 3, pass 2, R2-3): the server refuses a new one, and the board
+                // says so rather than offering it.
                 page.AddOption(key++, DestinationLabel(map, selected), null, () => session.RequestSelectMap(captured),
-                    map.Unlocked && !selected, map.Unlocked ? map.Description : "Uncharted. The hydrophones pick up singing.");
+                    map.Unlocked && !selected && !s.expeditionStarted,
+                    !map.Unlocked ? "Uncharted. The hydrophones pick up singing."
+                        : s.expeditionStarted ? "The boat is out. Her course stands until she's home." : map.Description);
             }
 
             // The difficulty is part of the contract (Pass 1, C-2): set until the audit once it is fixed for the cycle

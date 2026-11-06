@@ -258,6 +258,9 @@ namespace SubGame.Core
         {
             if (map == null) return TransactionResult.Fail(TransactionStatus.Invalid, "Unknown destination.");
             if (!map.Unlocked) return TransactionResult.Fail(TransactionStatus.Locked, $"{map.DisplayName} has not been charted yet.");
+            // The course is the boat's while she is out (milestone 3, pass 2, R2-3): a crewmate at the board re-plotting it
+            // changed her guidance at sea and what a resume would charge for the trip home.
+            if (state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.Locked, "The boat is out. Her course stands until she's home.");
             state.selectedMapId = map.Id;
             return new TransactionResult(TransactionStatus.Ok, 0, 0f, $"Course plotted for {map.DisplayName}.");
         }
@@ -283,7 +286,7 @@ namespace SubGame.Core
         public bool Resume(int crew)
         {
             ResumeFuelHome = ResumeAirHome = 0f;
-            ResumeAirGaveOut = false;
+            ResumeAirGaveOut = ResumeTowed = false;
             bool changed = OpenContract(crew);
             // A save from before the air banks (version 2) has no charge recorded: the banks are charged full (milestone 3).
             if (state.subAir < 0f)
@@ -296,13 +299,35 @@ namespace SubGame.Core
             {
                 bool breached = state.subHull <= BreachedHull, dry = state.subFuel <= FuelModel.DryTank;
                 if (breached) Breach();
-                if (breached || dry || state.towPaid) ChargeTow();
-                else SailHome();
+                // The line on (the tow paid) is a tow home, charged once (pass 3). In the cradle's grip she is home already
+                // (pass 2, R2-1): no trip to sail, nothing more to pay.
+                bool home = state.homeWinch && !breached;
+                if (state.towPaid || (!home && (breached || dry)))
+                {
+                    ChargeTow();
+                    ResumeTowed = true;
+                }
+                else if (!home)
+                {
+                    SailHome();
+                }
+
                 changed |= EndDive().Success;
             }
 
             changed |= SetCrew(crew);
             return changed;
+        }
+
+        /// <summary>The last <see cref="Resume"/> brought her home on the tow (pass 2, R2-6: the toast read the tow off the
+        /// money taken, so a broke crew's tow said it had sailed home).</summary>
+        public bool ResumeTowed { get; private set; }
+
+        /// <summary>The cradle has her: the dock's winch is drawing her in (pass 2, R2-1). A session closed now resumes as
+        /// home. Cleared when the dive ends.</summary>
+        public void CradleHasHer()
+        {
+            if (state.expeditionStarted) state.homeWinch = true;
         }
 
         /// <summary>Litres of fuel the last <see cref="Resume"/> burned bringing the boat home (D-134); 0 when she wasn't
@@ -319,10 +344,11 @@ namespace SubGame.Core
         /// <summary>
         /// A session closed at sea (D-134, the owner's call; D-106 had left it free): the boat sails home from the plotted
         /// ruin at the planned cruise, burning that trip's fuel and the boat's air for its minutes, as the crew would have
-        /// sailing it. She gets as far as her fuel goes, and as far as her crew can breathe: the banks, then the stale
-        /// cabin's grace and harm (a quit at zero air was a free rescue, pass 1, R1-4). Short of home either way, the tow
-        /// brings her the rest for its fee. The boat's position and the crew's breathing aren't saved, so the trip is
-        /// always the ruin's and the stale clock starts fresh.
+        /// sailing it. She gets as far as her fuel goes, and as far as her crew can breathe: the banks, then what the crew
+        /// standing at sea had left of the stale cabin when the session closed (a quit at zero air was a free rescue, pass 1,
+        /// R1-4; pass 2, R2-4: saved at sea, since a fresh stale clock let a crew deep in it come home free). Short of home
+        /// either way, the tow brings her the rest for its fee. The boat's position isn't saved, so the trip is always the
+        /// ruin's.
         /// </summary>
         private void SailHome()
         {
@@ -336,7 +362,8 @@ namespace SubGame.Core
             // The shares of the trip her fuel and her crew's air cover.
             float byFuel = state.subFuel - trip > FuelModel.DryTank ? 1f : Mathf.Clamp01(state.subFuel / trip);
             float draw = AirModel.BoatDraw(config, true) / 60f;
-            float breathable = (draw > 0f ? state.subAir / draw : float.PositiveInfinity) + config.StaleGraceSeconds + config.StaleHarmSeconds;
+            float crew = state.crewAirLeft >= 0f ? state.crewAirLeft : config.StaleGraceSeconds + config.StaleHarmSeconds;
+            float breathable = (draw > 0f ? state.subAir / draw : float.PositiveInfinity) + crew;
             float byAir = breathable >= seconds ? 1f : Mathf.Clamp01(breathable / seconds);
             float sailed = Mathf.Min(byFuel, byAir);
             ResumeFuelHome = Mathf.Min(state.subFuel, trip * sailed);
@@ -345,7 +372,11 @@ namespace SubGame.Core
             ResumeAirHome = Mathf.Min(state.subAir, air);
             state.subAir = Mathf.Max(0f, state.subAir - air);
             ResumeAirGaveOut = byAir < 1f && byAir < byFuel;
-            if (sailed < 1f) ChargeTow();
+            if (sailed < 1f)
+            {
+                ChargeTow();
+                ResumeTowed = true;
+            }
         }
 
         /// <summary>At or below this the hull has given way. The submarine's breach check and <see cref="Resume"/> share it
@@ -386,6 +417,8 @@ namespace SubGame.Core
             state.difficultyFixed = true;
             state.expeditionStarted = true;
             state.towPaid = false;
+            state.homeWinch = false;
+            state.crewAirLeft = -1f;
             return new TransactionResult(TransactionStatus.Ok, 0, 0f, "Dive under way.");
         }
 
@@ -396,6 +429,8 @@ namespace SubGame.Core
             if (!state.expeditionStarted) return TransactionResult.Fail(TransactionStatus.NothingToDo, "No dive under way.");
             state.expeditionStarted = false;
             state.towPaid = false;
+            state.homeWinch = false;
+            state.crewAirLeft = -1f;
             UseDive();
             return new TransactionResult(TransactionStatus.Ok, 0, 1f,
                 state.auditDay ? "Last dive in. Audit day." : $"Dive logged. {state.divesLeft} before the audit.");

@@ -57,6 +57,15 @@ namespace SubGame.Core
         /// <summary>This dive's tow is paid: the line went on and the winch is bringing the sub home. A session closed
         /// before the winch docks it is not charged a second time when it is loaded (milestone 1, pass 3).</summary>
         public bool towPaid;
+        /// <summary>The cradle has her: the winch is drawing the boat into the dock, the dive about to end. A session closed
+        /// then resumes as home, with no trip to sail (milestone 3, pass 2, R2-1: it was charged the trip from the ruin, and
+        /// a tank too short for that trip was towed).</summary>
+        public bool homeWinch;
+        /// <summary>Seconds the crew still standing at sea could breathe once the banks are empty, the longest of them
+        /// (DiverBreath.SecondsLeft), written every step at sea; -1 when nobody is out or it isn't known. A resume at sea
+        /// sails her home only as far as that and the banks allow (milestone 3, pass 2, R2-4: every resume started the
+        /// crew's stale cabin fresh, so a crew three minutes into it came home free).</summary>
+        public float crewAirLeft = -1f;
 
         // The contract (GameplayLoop §3). Kept by EconomyService; read by the expedition board and the salvage exchange.
         /// <summary>The quota cycle, from 1. 0 means no contract is open yet (a new ledger, or a save from before the quota).</summary>

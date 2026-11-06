@@ -203,6 +203,40 @@ namespace SubGame.Tests
         }
 
         [Test]
+        public void Breath_TheBottleDoesNotDrainTheStaleCabinsHarm()
+        {
+            // Pass 2, R2-2: the bottle drained the distress in 20 s while the cabin fills it in 120 s, so 20 s on the bottle in
+            // the flooded airlock bought back two minutes of harm.
+            DiverBreath b = DiverBreath.Fresh(config);
+            Run(ref b, config, BreathSource.Cabin, false, config.StaleGraceSeconds + 60f);
+            Assert.AreEqual(0.5f, b.distress, 0.01f);
+            Run(ref b, config, BreathSource.Water, false, 20f);
+            Assert.AreEqual(BreathMode.Bottle, b.mode);
+            Assert.AreEqual(0.5f, b.distress, 0.01f, "the harm waits on the bottle, as the stale clock does");
+            Run(ref b, config, BreathSource.Station, false, 20f);
+            Assert.AreEqual(0f, b.distress, 1e-4f, "fresh air drains it");
+        }
+
+        [Test]
+        public void Breath_SecondsLeft_IsWhatTheDiverCouldStillBreatheAtEmpty()
+        {
+            // Pass 2, R2-4: saved at sea for a resume, since the breath itself isn't.
+            float cabin = config.StaleGraceSeconds + config.StaleHarmSeconds;
+            DiverBreath fresh = DiverBreath.Fresh(config);
+            Assert.AreEqual(cabin, fresh.SecondsLeft(config, false), 0.01f, "aboard: the stale cabin's grace and harm");
+            Assert.AreEqual(config.BottleSeconds + cabin, fresh.SecondsLeft(config, true), 0.01f, "in the water: the bottle first");
+            DiverBreath b = fresh;
+            Run(ref b, config, BreathSource.Cabin, false, config.StaleGraceSeconds + 30f);
+            Assert.AreEqual(config.StaleHarmSeconds - 30f, b.SecondsLeft(config, false), 0.1f, "30 s into the harm");
+            DiverBreath drowning = DiverBreath.Fresh(config);
+            Run(ref drowning, config, BreathSource.Water, false, config.BottleSeconds + 5f);
+            Assert.AreEqual(BreathMode.Drowning, drowning.mode);
+            Assert.AreEqual(config.DrownSeconds - 5f, drowning.SecondsLeft(config, true), 0.1f, "drowning: what the meter has left");
+            drowning.distress = 1f;
+            Assert.AreEqual(0f, drowning.SecondsLeft(config, true), "blacked out");
+        }
+
+        [Test]
         public void Breath_PacksIn32Bits()
         {
             var b = new DiverBreath { mode = BreathMode.Bottle, bottle = 33.3f, stale = 91.7f, distress = 0.42f };
