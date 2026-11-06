@@ -335,16 +335,64 @@ stone figures), two replicated booleans on the boat, and straight alpha on the m
 - **Budgets on Low (worst view):** 127 SetPass calls (limit 400) and 404k triangles (limit 300–500k), both the
   station's. The chapel's worst is 37 and 69k. The estimates for the target machines are unchanged.
 
+### Milestone 3: the air banks (first version), 2026-11-06
+
+Branch `feature/air-banks`, development build, same machine, settings and views; the editor was open during the run.
+The milestone adds no place to look at, so there is no new view. What it adds to the frame is small:
+- the dash's AIR BANKS dial, needle and reserve jewel (the sub's model is 1,542 triangles larger, three draws);
+- two more jewels on the checklist board (641 triangles);
+- the wrist gauge (962 triangles, drawn only while the arms are);
+- per frame, the air's server step, two volume weights and two breathing loops' volumes.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.80 / 2.40 | 1.37 | 0.56 | 0.69 | 102 | 1,149 (1,098 / 0 / 51) | 0 | 406,000 | 463 |
+| Low | Dock (sub + services) | 1.89 / 2.59 | 1.38 | 0.52 | 0.75 | 84 | 734 (688 / 0 / 45) | 0 | 282,068 | 472 |
+| Low | Sub interior (mid deck) | 1.79 / 2.46 | 1.26 | 0.49 | 0.76 | 84 | 629 (594 / 0 / 35) | 0 | 242,021 | 458 |
+| Low | Open water under station | 1.80 / 2.34 | 1.46 | 0.56 | 0.57 | 127 | 1,401 (1,349 / 0 / 51) | 0 | 403,599 | 461 |
+| Low | Chapel from the quay | 1.05 / 1.34 | 0.95 | 0.35 | 0.40 | 36 | 303 (276 / 0 / 27) | 0 | 68,592 | 362 |
+| Low | Chapel nave | 1.07 / 1.38 | 0.94 | 0.38 | 0.41 | 36 | 220 (193 / 0 / 27) | 0 | 68,735 | 364 |
+| Low | Chapel crypt | 1.05 / 1.36 | 0.93 | 0.37 | 0.41 | 36 | 102 (75 / 0 / 27) | 0 | 35,674 | 362 |
+| Medium | Hangar overview | 2.03 / 2.75 | 1.44 | 0.61 | 1.10 | 121 | 2,240 (2,164 / 0 / 75) | 0 | 836,075 | 491 |
+| Medium | Dock (sub + services) | 2.07 / 2.86 | 1.35 | 0.57 | 1.26 | 97 | 1,427 (1,361 / 0 / 66) | 0 | 613,623 | 496 |
+| Medium | Sub interior (mid deck) | 2.02 / 2.71 | 1.29 | 0.60 | 1.29 | 97 | 1,204 (1,160 / 0 / 44) | 0 | 554,996 | 489 |
+| Medium | Open water under station | 1.96 / 2.57 | 1.55 | 0.64 | 0.72 | 144 | 2,735 (2,658 / 0 / 76) | 0 | 799,163 | 481 |
+| Medium | Chapel from the quay | 1.20 / 1.60 | 1.00 | 0.42 | 0.54 | 38 | 554 (526 / 0 / 27) | 0 | 165,185 | 381 |
+| Medium | Chapel nave | 1.21 / 1.60 | 0.98 | 0.42 | 0.58 | 36 | 401 (373 / 0 / 27) | 0 | 187,624 | 383 |
+| Medium | Chapel crypt | 1.20 / 1.62 | 0.96 | 0.42 | 0.59 | 36 | 185 (158 / 0 / 27) | 0 | 95,534 | 382 |
+| High | Hangar overview | 2.28 / 2.94 | 1.48 | 0.73 | 1.56 | 137 | 2,266 (2,190 / 0 / 75) | 0 | 914,132 | 523 |
+| High | Dock (sub + services) | 2.35 / 2.89 | 1.37 | 0.73 | 1.73 | 112 | 1,433 (1,367 / 0 / 65) | 0 | 668,451 | 532 |
+| High | Sub interior (mid deck) | 2.37 / 2.90 | 1.36 | 0.75 | 1.81 | 113 | 1,212 (1,168 / 0 / 44) | 0 | 586,619 | 535 |
+| High | Open water under station | 2.18 / 2.96 | 1.63 | 0.73 | 1.04 | 155 | 2,744 (2,667 / 0 / 77) | 0 | 831,077 | 510 |
+| High | Chapel from the quay | 1.43 / 1.93 | 1.07 | 0.51 | 0.75 | 42 | 586 (559 / 0 / 27) | 0 | 190,124 | 411 |
+| High | Chapel nave | 1.55 / 2.09 | 1.08 | 0.53 | 0.98 | 40 | 417 (390 / 0 / 27) | 0 | 196,884 | 427 |
+| High | Chapel crypt | 1.58 / 2.11 | 1.05 | 0.53 | 1.10 | 40 | 202 (175 / 0 / 27) | 0 | 104,971 | 432 |
+
+- **Against milestone 2's final capture.** SetPass calls are within two in every view.
+  - On Low, draws are up 4–8 in the station's views, 13 in open water and 1–2 in the chapel's.
+  - On Low, triangles are up 1.9–2.4k in the hangar, dock and interior views, about the dial and the board.
+  - In open water they are up 5.9k, about twice that, and its 13 extra draws are about twice the other views' too. It
+    looks as if that view draws the new parts twice; that wasn't traced further.
+  - Medium and High add about twice Low's draws and triangles in each view. Their totals are about twice Low's as well
+    (836k triangles in the hangar against 406k).
+  - The frame times are 0.07–0.16 ms lower in every view, the chapel's included, which the milestone didn't touch:
+    this machine's spread.
+- **Allocations.** Profiled on Low in the dock view: 267 B/frame (milestone 2: 272). Unity's `EventSystem` takes
+  224 B and the dash page 14 B, plus UI Toolkit's own. Nothing new comes from project code: the air's server step,
+  the effects, the breathing loops and the wrist gauge allocate nothing per frame.
+- **Budgets on Low (worst view):** 127 SetPass calls (limit 400) and 406k triangles (limit 300–500k), both the
+  station's. The estimates for the target machines are unchanged.
+
 ## Summary across passes (Low tier, worst view)
 
-| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final |
-|---|---|---|---|---|---|---|---|
-| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 | 1.98 |
-| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 | 0.85 |
-| SetPass | 85 | 84 | 83 | 118 | 126 | 127 | 127 |
-| Triangles | 217k | 235k | 166k | 404k | 416k | 404k | 404k |
-| Lit fragment variants | 2,496 | 480 | 256 | — | — | — | — |
-| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) | 0 |
+| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final | M3 first version |
+|---|---|---|---|---|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 | 1.98 | 1.89 |
+| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 | 0.85 | 0.76 |
+| SetPass | 85 | 84 | 83 | 118 | 126 | 127 | 127 | 127 |
+| Triangles | 217k | 235k | 166k | 404k | 416k | 404k | 404k | 406k |
+| Lit fragment variants | 2,496 | 480 | 256 | — | — | — | — | — |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) | 0 | 0 |
 
 ## Manual steps
 

@@ -113,20 +113,44 @@ Roles are soft, as in Lethal Company: anyone can do anything, but every station 
 
 ### 6.1 Air banks: the clock
 
+*Built in milestone 3 ([log](Milestones/M3_AirBanks.md)); the numbers below are the as-built model (D-123, D-124).*
+
 - **One gauge, three drains:**
-  - The crew aboard breathing.
-  - Each diver on a hose. Divers breathe more the deeper they are, as real divers do, so deep ruins give less time.
-  - Emergency ballast blow: about 15% of the banks per blow **(tune)**.
+  - The boat's own air: a steady draw whenever she is out of the cradle, whoever is aboard (the cabin's renewal, "the
+    crew's breathing"). Built: 6 m³/min.
+  - Each diver in the water. Divers breathe more the deeper they are, as real divers do, so deep ruins give less time.
+    Built: 29 L/min at the surface (a diver at rest) × the absolute pressure, 1 + depth / 10 m: real physics. There are
+    no hoses before milestone 6, so every diver in the water breathes from the banks.
+  - Emergency ballast blow: about 15% of the banks per blow **(tune)**. Not built: the game has no emergency blow yet
+    (milestone 5, with breaches).
+- **Why not a draw per person aboard (D-123):** a solo diver would have the bank to themselves and always get at least
+  twice the intended crew's time on site, so the same haul at a 0.6 quota. The steady boat draw keeps the clock about
+  the same for every crew size, while each diver out and every metre down still cost time. (The first version
+  stretched the pressure, 1 + depth / 155 m, and gave a solo diver 1.9 minutes more than three; real pressure gives
+  0.7.)
 - **Targets (tune):** full banks give a 3-player crew (2 out) about **12 min** on site at the chapel and about
   **9 min** at the foundry. Transit uses only the crew's breathing.
-- **The reserve line (25%)** sounds the recall horn.
+  - Built: the base bank is 120 m³ of free air, shown as 200 bar. On the planned cruise:
+    - three (two out): 12.1 minutes at the chapel, 9.1 at the foundry;
+    - one diver out (solo, or a pair with a tender): 12.8 and 10.2;
+    - three out: 11.6 and 8.2.
+- **The reserve line (25%)** sounds the recall horn. Built: three long blasts when the banks cross it, and one more each
+  minute while anyone is still in the water below it. From the reserve the boat alone has 5 minutes of air, and the
+  trip home from the chapel takes 2–3.
 - **At zero:**
-  - The hoses stop, so divers go to their bail-out bottles (60 s).
+  - The hoses stop, so divers go to their bail-out bottles (60 s). Built: 60 s at any depth, then drowning blacks the
+    diver out in 15 s. The bottle is standard kit (D-126) and recharges from the banks aboard or at the station.
   - The crew aboard gets a CO₂ headache: the vision narrows and the breathing gets loud. After 90 s they start
-    taking damage.
-  - The boat can still sail. Leaving is always possible, just late.
+    taking damage. Built: the harm fills a distress meter in 120 s, and full is a blackout. Fresh air drains it in
+    20 s.
+  - The boat can still sail. Leaving is always possible, just late. Built: from the chapel the trip home is about
+    3 minutes, against 3.5 of air-starved cabin.
+  - **A blackout before milestone 7 (D-127):** the diver collapses and drops what they carry. When the whole crew is
+    down at sea the station's tow comes for the boat (§6.6), and everyone wakes in the station once she is in the
+    cradle.
 - **Refill:** the station charges by the percent, about $100 for a full fill **(tune)**. The Air Flasks upgrade adds
-  capacity.
+  capacity. Built: pump No. 2 charges $0.85 a cubic metre ($102 for the base bank), with the difficulty's fuel
+  multiplier. The capacity is a sub stat (`AirCapacity`), so Air Flasks is an upgrade's data.
 
 ### 6.2 The Stir: noise drives escalation
 
@@ -228,7 +252,8 @@ over the phone.
 
 All figures are **(tune)**. They are sized from the current data (`DataAssetBuilder`, `FuelModel`).
 
-- **Upkeep per chapel dive:** about $265 fuel, plus air (up to $100), plus repairs at $4 per hull point.
+- **Upkeep per chapel dive:** about $265 fuel, plus air (up to $100), plus repairs at $4 per hull point. Measured
+  (milestone 3): about $293 of fuel and $84 of air (the banks come home at the reserve less the trip).
 - **Target haul:** a good chapel dive grosses about $800–1,000 at full price, so it nets roughly $400–600. Common
   scrap averages about $60 a piece today, so that's 12–15 pieces plus the odd idol. Foundry hauls should run about
   2–2.5× the chapel's, to pay for the fuel.
@@ -270,7 +295,7 @@ All figures are **(tune)**. They are sized from the current data (`DataAssetBuil
 | Fuel Economizer | Built | Range and cost. |
 | Arc-Lamp Headlights | Built | Sees further, and now stirs more ("see it before it sees you"). |
 | Hydrophone Array | Built | Sonar range, plus an earlier and steadier Stir needle. |
-| Air Flasks | New | Air bank capacity: longer on site. |
+| Air Flasks | Stat built, not sold (D-131) | Air bank capacity: longer on site. Milestone 3's simulation: +30 m³ lets a small crew make Q3 at the chapel alone almost every time, so it waits to be priced against the foundry. |
 | Long Hose | New | Diver reach: 40 → 70 → 100 m. |
 | Bilge Pumps | New | Drains faster; auto-pump at tier II (helps solo crews). |
 | Lead-Lined Locker | New | Holds live artifacts without raising the Stir. |
@@ -303,13 +328,13 @@ New readouts follow the UI rules: every value has one physical home, and warning
 | Value | Home |
 |---|---|
 | Quota, dives left, rates, conditions | Expedition board; a Company teleprinter strip; receipts |
-| Air banks | Gauge on the dash, repeated on the tender's air panel by the airlock |
-| The Stir | Hydrophone ambient-noise needle on the dash |
+| Air banks | Gauge on the dash, repeated on the tender's air panel by the airlock. Built (milestone 3): the AIR BANKS dial beside the dash CRT, and the bank in bar on the CRT's pages; the tender's panel waits for the tender (milestone 6) |
+| The Stir | Hydrophone ambient-noise needle on the dash (its slot is kept: D-128) |
 | Hose out, per diver | Payout counter on each hose reel at the airlock |
-| A diver's bail-out bottle | The wrist gauge (raised with a hold key); breathing audio |
+| A diver's bail-out bottle | The wrist gauge (raised with a hold key); breathing audio. Built (milestone 3): the gauge on the left cuff, raised with X (pad: d-pad up); the bottle's own breathing loop |
 | Flooding | Compartment lamps, water on the floor, the alarm bell |
 | Limpets | Clicking on the hull audio; contacts on the sonar scope |
-| Recall | The horn, and the reserve lamp on the air gauge |
+| Recall | The horn, and the reserve lamp on the air gauge. Built (milestone 3): both, and a subtitle with the horn |
 
 The opt-in Assist mirror shows all of these as plain text.
 
@@ -335,7 +360,7 @@ The opt-in Assist mirror shows all of these as plain text.
 | Total loss | Tow beacon (`PilotSeat`), `GameSession.ServerChargeTow` | Also fires when the whole crew is down; the hold is forfeit. |
 | Damage | `HullDamageModel`, automatic patch kit | Breaches per compartment, flooding, hand patching, pumps. |
 | Tools | Flares, lamp cells, rations (defined, not stocked, CR-22) | Stock them; add the new tools. |
-| Pre-dive | `LaunchChecklist`, expedition board | Add air and quota lines. |
+| Pre-dive | `LaunchChecklist`, expedition board | Add air and quota lines. Built: the quota (milestone 1) and air, step 3 of seven (milestone 3, D-129). |
 | Talking spaces | `AirPocketVolume` | Air pockets in ruins carry voice. |
 | Station story | Rates, Crews, Chalkboard and Missing notices | Marta's rates and wanted item; fired crews listed. |
 
@@ -360,7 +385,7 @@ Prove the fun solo on the chapel before widening.
 |---|---|---|
 | 1 | **Quota cycle:** quota, dives left, Marta's cut, audit, overtime, firing, board display | EditMode tests cover every rule; the board shows the quota. **Done** 2026-10-09 ([log](Milestones/M1_QuotaCycle.md)). |
 | 2 | **The chapel, solo:** lockout at sea, seabed walking, a small hand-built chapel, scrap spawns, carry back, sell | A playtest-bot scenario completes a dive on real input. **Done** 2026-10-25 ([log](Milestones/M2_Chapel.md)). |
-| 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. |
+| 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. **First version built** 2026-11-06 ([log](Milestones/M3_AirBanks.md)); improvement passes to come. |
 | 4 | **The Congregation** | It moves only outside lamp cones; flares hold it; a PlayMode test covers it. |
 | 5 | **Breaches, flooding, the Stir, limpets** | The Stir bands trigger; a breach floods and can be patched and pumped. |
 | 6 | **Hoses and phone, then co-op** | A real two-machine session completes a dive with a tender. |
@@ -378,5 +403,5 @@ Later: conditions, the wanted list, kit-assembled ruin layouts, the cathedral an
 | How do sell rates work? | **Marta's flat cut, plus audit day at 100%.** Easy to read and fits the fiction. | Lethal Company's rate, rising day by day. |
 | Hand-built or generated ruins? | **Hand-built first**, generated from kits once the loop is proven. | Generated from the start: more replay value, much slower to make fun. |
 | Fuel price | **$1.50/L**, from milestone 2's real hauls (§8): fuel is 37% of a one-diver chapel haul, against 49% at $2, and a solo crew botching a dive each cycle makes Q2 86% of the time instead of 29%. $1.25 buys almost nothing more. Still $2 until the owner decides. | Keep $2: fuel stays a real cost, and small crews struggle. |
-| Crew-size quota multipliers | **Two ×0.6**, the same as solo, from milestone 2's real hauls (§8): a pair sends one diver and hauls what a solo crew does, so at ×0.85 it never reaches Q4 even with the foundry (0%), at ×0.7 44%, at ×0.6 99%. Revisit when the tender role (milestone 6) lets a pair haul more. Still ×0.85 until the owner decides (D-92). | Keep solo ×0.6, two ×0.85, three ×1. |
+| Crew-size quota multipliers | **Solo and two ×0.65**, from milestone 3's hauls with air ([log](Milestones/M3_AirBanks.md) §8). One diver out gets 0.7 minutes more on site than the intended crew, so a chapel-only solo crew at ×0.6 makes Q3 38% of the time (target: at most 10%); at ×0.65, 7%, with Q4 still 99% with the foundry. A pair sends one diver and hauls what a solo crew does, so it takes the same multiplier: at ×0.85 it reaches Q4 with the foundry 1% of the time, at ×0.6 it would make Q3 at the chapel alone 38%. (Milestone 2 recommended two ×0.6, before air.) Revisit when the tender role (milestone 6) lets a pair haul more. Still solo ×0.6 and two ×0.85 until the owner decides (D-92). | Keep solo ×0.6, two ×0.85, three ×1. |
 | Quitting at sea | **Burn the fuel for the trip home from the plotted ruin** when a session resumes at sea, and tow for the fee if the tank can't cover it. Measured at the chapel (milestone 2, pass 2): a quit at the ruin saves about 95 L and three minutes, $143 at $1.50/L, 41% on top of a solo dive's profit (72% at $2). The plotted ruin is already in the save, so nothing new is written at sea. Free until the owner decides (D-106 put it in milestone 7). | Keep it free until milestone 7 (D-106): simpler, but quitting beats sailing home. |

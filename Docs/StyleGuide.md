@@ -139,7 +139,8 @@ Defined in [`WaterTechDecision.md`](Playtest/WaterTechDecision.md). In short:
   nothing. Some are dead and some flicker; the trench line gives out.
 - **Beams:** floodlights and lamps get scattering shafts dimmed by the water between beam and eye (`SG_LightShaft`).
 - **Lamp code** (annunciators, checklist, cradle guide): amber triangle = caution (1 Hz blink when it wants action),
-  green dot = OK, red square = danger (3 Hz). Filament response: warm in about 100 ms, cool in about 300 ms.
+  green dot = OK, red square = danger (3 Hz). Filament response: warm in about 100 ms, cool in about 300 ms. The air
+  gauge's reserve lamp (milestone 3) is a red jewel over its dial: steady below the reserve line, 3 Hz at empty.
 
 ## 8. UI
 
@@ -155,6 +156,11 @@ wide); the helmet adds breathing and gear. Silence is used on purpose; beds duck
 The boat's navigation cues are instruments too (`SubNavigation`). The ruin's transponder is thin, high and wavering:
 dread. The station's homing bell is warm bronze: home. The proximity tick is dry and quickens like a Geiger counter.
 Each plays from where it comes from.
+The air (milestone 3) is heard before it is read. The recall horn is a diaphone's long low blast with the grunt at
+its end, rich enough to carry through the water round a ruin: three blasts at the reserve line, one a minute after.
+In the helmet the free-flow hiss runs under every breath on the banks; at empty it sputters and stops, the bottle's
+valve cracks and each breath on it hisses through the demand valve, and a stale cabin or a drowning diver breathes
+ragged and loud. The quiet helmet is the warning.
 
 ## 10. Pipeline conventions
 
