@@ -6,7 +6,8 @@ helmet breathing loops (AU-004).
 
 Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe" Art/AudioSource/make_audio.py [nav]
 ("nav" writes only the navigation cues: the transponder ping, the homing bell and the proximity tick; "chapel" only the
-milestone 2 dive: the anchor, the collar, the airlock valve, flood and pump, and boots on silt and stone).
+milestone 2 dive: the anchor, the collar, the airlock valve, flood and pump, and boots on silt and stone; "air" only
+milestone 3's air banks: the recall horn, the helmets' air cut off, the bottle's valve and the bottle and laboured breathing).
 Outputs: Assets/Audio/Sfx/<SfxId>_NN.wav (one-shots, file prefix = SfxId enum name) and Assets/Audio/Loops/*.wav.
 """
 import os
@@ -662,8 +663,138 @@ def make_chapel():
     make_loop("Loop_AirlockPump", 6.0, pump_loop, peak=0.7)
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# milestone 3: the air banks (the recall horn, the helmets' air running out, the bail-out bottle)
+# ----------------------------------------------------------------------------------------------------------------------
+
+def recall_horn(i):
+    """The boat's recall horn: a diaphone's long low blast with the grunt at the end as the air drops, heard through the
+    hull and the water around the ruin. Rich in harmonics so it carries; the sea takes the top off."""
+    s = 2.4
+    t = t_axis(s)
+    f0 = 132.0 * (1.0 - 0.025 * i)
+    grunt = np.clip((t - (s - 0.45)) / 0.45, 0, 1)
+    freq = f0 * (1.0 + 0.004 * np.sin(2 * np.pi * 5.3 * t)) * (1.0 - 0.32 * grunt ** 1.6)
+    phase = 2 * np.pi * np.cumsum(freq) / SR
+    tone = sum(np.sin(k * phase) / k ** 0.9 for k in range(1, 18))
+    env = env_ad(s, 0.18, s - 0.32, 0.32)
+    breath = bandpass(noise(s), 900, 1.5) * env * 0.08           # the air rushing through the reed
+    x = mix(tone * env * 0.35, breath)
+    return underwater(reverb(lowpass(x, 2400), 3.2, 1600, 0.45, 0.02), 1700)
+
+
+def air_cut_off(i):
+    """The helmet's free-flow supply giving out: the hiss sputters twice and stops, and the non-return valve knocks shut."""
+    s = 1.6
+    flow = bandpass(noise(s), 3200, 2.0) * 0.5
+    gate = np.ones(int(s * SR))
+    for start, length in ((0.32, 0.07), (0.5, 0.11)):
+        a, b = int((start + 0.03 * i) * SR), int((start + 0.03 * i + length) * SR)
+        gate[a:b] *= 0.15
+    gate *= np.clip(1.0 - (t_axis(s) - 0.75) / 0.25, 0, 1)
+    knock = at(mix(click_hard() * 0.6, metal_hit(0.8, 0.8, 0.08) * 0.4), 1.0)
+    return reverb(mix(flow * gate, knock), 0.3, 5000, 0.15)
+
+
+def bottle_valve(i):
+    """The bail-out bottle opened: a quarter turn of a stiff brass valve and the first sharp breath of compressed air."""
+    hiss_burst = bandpass(noise(0.5), 4200, 1.6) * env_ad(0.5, 0.01, 0.12, 0.35) * 0.7
+    turn = mix(click_hard() * 0.5, at(metal_hit(0.6, 1.1, 0.05) * 0.35, 0.05))
+    return reverb(mix(turn, at(hiss_burst, 0.12 + 0.02 * i)), 0.25, 6000, 0.12)
+
+
+def bottle_breathing(seconds, per_minute, seed):
+    """Breathing from the bail-out bottle: no free flow now, so the helmet is quiet between breaths; each inhale opens the
+    demand valve with a sharp hiss, each exhale burbles out of the exhaust. Faster and tighter than on the banks."""
+    local = np.random.default_rng(seed)
+    n = int(seconds * SR)
+    cycle = 60.0 / per_minute
+    out = np.zeros(n + int(2 * cycle * SR))
+
+    def add(start, x):
+        end = min(len(out), start + len(x))
+        if end > start:
+            out[start:end] += x[: end - start]
+
+    tpos = 0.0
+    while tpos < seconds:
+        tin, tout = cycle * 0.34, cycle * 0.46
+        m = int(tin * SR)
+        crack = bandpass(local.standard_normal(int(0.06 * SR)), 5200, 1.2) * env_exp(0.06, 0.015, 0.001) * 0.6
+        inh = bandpass(local.standard_normal(m), 2700, 1.8) * np.sin(np.pi * np.linspace(0, 1, m)) ** 1.2
+        exh_n = int(tout * SR)
+        env = np.sin(np.pi * np.linspace(0, 1, exh_n) ** 0.7) ** 1.2
+        exh = bandpass(local.standard_normal(exh_n), 800, 2.4) * env
+        s0 = int(tpos * SR)
+        add(s0, crack)
+        add(s0, inh * 0.5)
+        s1 = s0 + m + int(0.05 * cycle * SR)
+        add(s1, exh * 0.4)
+        add(s1 + int(exh_n * 0.4), lowpass(bubbles(0.5, 11, 200, 700), 1300) * 0.28)
+        tpos += cycle
+    x = out[:n]
+    d = int(0.0023 * SR)
+    y = x.copy()
+    y[d:] += 0.35 * x[:-d]
+    return lowpass(y, 7000)
+
+
+def labored_breathing(seconds, per_minute, seed):
+    """Breathing in a stale cabin (CO2): deep, ragged and uneven, a catch every few breaths, no air moving in the helmet."""
+    local = np.random.default_rng(seed)
+    n = int(seconds * SR)
+    cycle = 60.0 / per_minute
+    out = np.zeros(n + int(2 * cycle * SR))
+
+    def add(start, x):
+        end = min(len(out), start + len(x))
+        if end > start:
+            out[start:end] += x[: end - start]
+
+    tpos, k = 0.0, 0
+    while tpos < seconds:
+        c = cycle * (1 + local.uniform(-0.15, 0.15))
+        tin, tout = c * 0.42, c * 0.46
+        m = int(tin * SR)
+        inh = bandpass(local.standard_normal(m), 1500, 2.4) * np.sin(np.pi * np.linspace(0, 1, m)) ** 0.9
+        inh *= 1 + 0.25 * np.sin(2 * np.pi * 9.0 * np.arange(m) / SR)      # a rasp in the throat
+        exh_n = int(tout * SR)
+        env = np.sin(np.pi * np.linspace(0, 1, exh_n) ** 0.6) ** 1.1
+        voice = lowpass(sine(glide(124, 92, tout), tout)[:exh_n], 520) * 0.09
+        exh = (bandpass(local.standard_normal(exh_n), 700, 2.6) * 0.8 + voice) * env
+        s0 = int(tpos * SR)
+        add(s0, inh * 0.75)
+        s1 = s0 + m + int(0.03 * c * SR)
+        add(s1, exh * 0.6)
+        if k % 3 == 1:
+            add(s0 + int(0.5 * m), bandpass(local.standard_normal(int(0.1 * SR)), 2200, 1.4) * env_exp(0.1, 0.025) * 0.5)
+        tpos += c
+        k += 1
+    x = out[:n]
+    d = int(0.0023 * SR)
+    y = x.copy()
+    y[d:] += 0.35 * x[:-d]
+    return lowpass(y, 5200)
+
+
+def make_air():
+    """Run last, on its own seed, so adding these left every earlier clip byte-identical (and "air" alone matches)."""
+    global rng
+    rng = np.random.default_rng(3107)
+    sfx("RecallHorn", 2, recall_horn, 0.85)
+    sfx("AirCutOff", 2, air_cut_off, 0.8)
+    sfx("BottleValve", 2, bottle_valve, 0.8)
+    # Whole cycles, as the other breathing loops (BreathingAudio reads the phase from the playing loop).
+    make_loop("Loop_BreathBottle", 60.0 / 20 * 5, lambda s: bottle_breathing(s, 20, 4), xfade=0.25, peak=0.7)
+    make_loop("Loop_BreathLabored", 60.0 / 30 * 8, lambda s: labored_breathing(s, 30, 5), xfade=0.2, peak=0.7)
+
+
 if __name__ == "__main__":
     import sys
+    if "air" in sys.argv[1:]:
+        make_air()
+        print("air sfx written")
+        sys.exit(0)
     if "nav" in sys.argv[1:]:
         make_nav()
         print("nav sfx written")
@@ -686,4 +817,5 @@ if __name__ == "__main__":
     make_loop("Loop_BreathFear", 60.0 / 32 * 8, lambda s: breathing(s, 32, 0.9, 1.0, 3), xfade=0.2, peak=0.7)
     make_nav()
     make_chapel()
+    make_air()
     print("sfx:", len(os.listdir(SFX)), "files; loops:", sorted(os.listdir(LOOPS)))

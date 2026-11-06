@@ -1,4 +1,14 @@
 {
+ "AirCutOff_00": {
+  "peak_db": -1.94,
+  "seconds": 1.374,
+  "short_term_db": -18.4
+ },
+ "AirCutOff_01": {
+  "peak_db": -1.94,
+  "seconds": 1.35,
+  "short_term_db": -20.22
+ },
  "AirlockEqualize_00": {
   "peak_db": -1.41,
   "seconds": 5.535,
@@ -33,6 +43,16 @@
   "peak_db": -1.41,
   "seconds": 9.0,
   "short_term_db": -9.35
+ },
+ "BottleValve_00": {
+  "peak_db": -1.94,
+  "seconds": 0.639,
+  "short_term_db": -19.86
+ },
+ "BottleValve_01": {
+  "peak_db": -1.94,
+  "seconds": 0.67,
+  "short_term_db": -20.58
  },
  "Bubbles_00": {
   "peak_db": -1.01,
@@ -434,6 +454,11 @@
   "seconds": 6.0,
   "short_term_db": -12.62
  },
+ "Loop_BreathBottle": {
+  "peak_db": -3.1,
+  "seconds": 15.0,
+  "short_term_db": -15.64
+ },
  "Loop_BreathCalm": {
   "peak_db": -3.1,
   "seconds": 17.143,
@@ -448,6 +473,11 @@
   "peak_db": -3.1,
   "seconds": 15.0,
   "short_term_db": -18.41
+ },
+ "Loop_BreathLabored": {
+  "peak_db": -3.1,
+  "seconds": 16.0,
+  "short_term_db": -16.74
  },
  "Loop_Engine": {
   "peak_db": -1.94,
@@ -538,6 +568,16 @@
   "peak_db": -1.01,
   "seconds": 0.263,
   "short_term_db": -18.92
+ },
+ "RecallHorn_00": {
+  "peak_db": -1.41,
+  "seconds": 4.889,
+  "short_term_db": -11.37
+ },
+ "RecallHorn_01": {
+  "peak_db": -1.41,
+  "seconds": 4.714,
+  "short_term_db": -9.05
  },
  "Register_00": {
   "peak_db": -1.01,

@@ -98,6 +98,11 @@ namespace SubGame.EditorTools
             { SfxId.AirlockEqualize, S(-17f, 1.5f, 16f, "Sfx", 1f, 0.04f, 0.5f) },
             { SfxId.FootstepSilt, S(-23f, 1f, 12f, "Sfx", 1f, 0.1f, 0.05f) },
             { SfxId.FootstepStone, S(-22f, 1f, 14f, "Sfx", 1f, 0.1f, 0.05f) },
+            // The air banks (milestone 3). The recall horn is the loudest ship sound and carries round the ruin, through the
+            // water as well as the hull. The air cut off and the bottle's valve are in the diver's own helmet: 2D.
+            { SfxId.RecallHorn, S(-11f, 10f, 320f, "Sfx", 1f, 0.01f, 1.5f) },
+            { SfxId.AirCutOff, S(-18f, 1f, 1f, "Sfx", 0f, 0.03f, 1f) },
+            { SfxId.BottleValve, S(-19f, 1f, 1f, "Sfx", 0f, 0.04f, 0.5f) },
         };
 
         private const string LoudnessPath = "Art/AudioSource/loudness.json";
@@ -203,6 +208,7 @@ namespace SubGame.EditorTools
         {
             AudioClip Load(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{LoopFolder}/{name}.wav");
             breathing.Configure(Load("Loop_BreathCalm"), Load("Loop_BreathExert"), Load("Loop_BreathFear"), null);
+            breathing.ConfigureAir(Load("Loop_BreathBottle"), Load("Loop_BreathLabored"));
         }
 
         /// <summary>Assigns the synthesized loops and mixer groups to the sub prefab's loop sources.</summary>
