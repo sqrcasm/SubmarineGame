@@ -21,7 +21,8 @@ namespace SubGame.Playtest
     /// <item>A blackout on the quay with a piece in hand: the wrist key does nothing carrying or blacked out; the piece
     /// falls at the feet; the tow shuts the hatch it finds open on the flooded airlock and takes the boat home, where the
     /// airlock drains; the diver wakes in the station and the sea is cleared.</item>
-    /// <item>A blackout at the helm under way: the seat is let go, and the tow comes.</item>
+    /// <item>A launch below the reserve sounds the recall's three blasts once she is out; then empty, and a blackout at the
+    /// helm under way: the seat is let go, and the tow comes.</item>
     /// <item>Quit and reload at empty with the diver on the bottle in the flooded airlock (D-134): in the cradle, the trip
     /// home burned, the banks still empty, the diver breathing free with a full bottle, the checklist's air step open and
     /// the launch warning up.</item>
@@ -137,6 +138,8 @@ namespace SubGame.Playtest
             float kept = d.Breath.bottle;
             Log($"  drained at empty: {d.Breath.mode}, bottle {kept:0.0} s, stale {d.Breath.stale:0.0} s");
             Check(airlock.Phase == AirlockPhase.Dry && d.Breath.mode == BreathMode.Stale, $"drained, back in the stale cabin ({d.Breath.mode})");
+            // Pass 1, R1-2 on real input (pass 2, R2-5: it was only logged): the dip didn't give the cabin's clock back.
+            Check(d.Breath.stale >= staleBefore, $"the stale cabin's clock waited on the bottle, not reset ({staleBefore:0} s before the dip, {d.Breath.stale:0} s after)");
             Check(kept > 0f && kept < config.BottleSeconds - 3f, $"the bottle keeps what is left ({kept:0.0} s of {config.BottleSeconds:0})");
             yield return Wait(4f);
             Check(Mathf.Abs(d.Breath.bottle - kept) < 0.3f, $"and doesn't refill from empty banks ({d.Breath.bottle:0.0} s after 4 s aboard)");
@@ -215,10 +218,26 @@ namespace SubGame.Playtest
             Check(!d.IsDead && d.CurrentInterior == null && d.Breath.mode == BreathMode.Free, $"the diver wakes in the station ({t:0} s)");
             Check(ChapelLoot().Length == 0, "and the sea is cleared, the dropped piece with it");
 
-            // ---- 6. a blackout at the helm under way: the seat is let go, and the tow comes
+            // ---- 6. a launch below the reserve sounds the recall once she is out (pass 2, R2-7); then empty, and a blackout at
+            //         the helm under way: the seat is let go, and the tow comes
+            yield return OpenTerminal(pump);
+            yield return Tap(Key.Digit4);   // a full tank, so the only warning is the air's (pass 2, R2-5: it could launch on fumes)
+            yield return Wait(1.2f);
+            yield return Tap(Key.Escape);
+            yield return Wait(0.4f);
+            sub.DebugSetAir(config.AirReserveFraction * 0.8f);
+            recalls0 = recallSounds;
+            int blasts0 = recallBlasts;
             yield return LaunchFromCradle(sub, d);
-            if (!Check(!sub.IsDocked && !sub.IsLaunching && d.IsSeated, "launched at empty again, at the helm")) yield break;
+            if (!Check(!sub.IsDocked && !sub.IsLaunching && d.IsSeated, $"launched below the reserve ({sub.AirBar:0} bar), at the helm")) yield break;
+            for (t = 0f; t < 5f && recallSounds == recalls0; t += Time.deltaTime) yield return null;
+            Check(recallSounds == recalls0 + 1 && recallBlasts - blasts0 == 3, $"out of the cradle below the reserve, the recall's three blasts sound once ({recallBlasts - blasts0} blasts)");
             yield return SailTo(new Vector3(0f, -12f, 40f), 10f, 4f, through: true);
+            Check(recallSounds == recalls0 + 1, "and not again with nobody in the water");
+            empty0 = banksEmptied;
+            sub.DebugSetAir(0f);
+            yield return Wait(1.0f);
+            Check(banksEmptied == empty0 + 1, "the banks run dry: the word once");
             dives0 = session.State.divesLeft;
             money1 = session.Money;
             Hold(Key.W);
@@ -269,9 +288,10 @@ namespace SubGame.Playtest
             d = DiverController.Local;
             checklist = LaunchChecklist.Instance;
             yield return Wait(1.0f);
+            // The resume must not refill the banks (0 isn't "unknown"); the diver's breath is a new session's, so it is only logged
+            // (pass 2, R2-5: a check on it couldn't fail).
             Check(sub.Air < 0.01f, $"reloaded: the banks are still empty ({sub.AirBar:0} bar)");
-            Check(d.Breath.mode == BreathMode.Free && d.Breath.bottle >= config.BottleSeconds - 0.1f && d.Breath.distress < 0.01f,
-                $"reloaded: breathing free in the station with a full bottle ({d.Breath.mode}, {d.Breath.bottle:0} s)");
+            Log($"  reloaded: {d.Breath.mode}, bottle {d.Breath.bottle:0} s, distress {d.Breath.distress:0.00}");
             Check(sub.LowAirForDive && checklist != null && !checklist.IsDone(LaunchChecklist.AirStep), "reloaded: the checklist's air step is open and the helm will warn");
         }
     }

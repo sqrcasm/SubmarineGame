@@ -384,8 +384,25 @@ namespace SubGame.Playtest
             Log($"  the dial's 12 o'clock on screen: ({up.x:0.00}, {up.y:0.00}, {up.z:0.00}) in the view's frame");
             Check(up.y > 0.3f, "the dial reads upright: 12 o'clock up the screen");
             yield return M3Shot("02b_wrist_gauge_in_the_station");
+            // Raised, as a crewmate sees it from in front (pass 2: the strap had only been judged in first person).
+            if (!string.IsNullOrEmpty(m3Tag))
+                yield return ThirdPersonShot("wrist_3p_raised", d.transform, new Vector3(0.15f, 1.35f, 0.75f), new Vector3(0.05f, 1.15f, 0.1f), M3Path("02c_wrist_gauge_raised_others_view"));
             Release(Key.X);
-            yield return Wait(0.6f);
+            yield return Wait(1.2f);
+            if (string.IsNullOrEmpty(m3Tag)) yield break;
+            // The arm at the side, as everyone else sees it most of the time: face on to the dial, and along the forearm to
+            // see the strap round the sleeve.
+            yield return ThirdPersonShot("wrist_3p_down", wrist.Gauge, new Vector3(0f, 0.04f, 0.42f), Vector3.zero, M3Path("02d_wrist_gauge_arm_down_others_view"));
+            yield return ThirdPersonShot("wrist_3p_strap", wrist.Gauge, new Vector3(0.30f, 0.06f, 0.16f), new Vector3(0f, 0f, -0.04f), M3Path("02e_wrist_gauge_strap_others_view"));
+        }
+
+        /// <summary>A milestone 3 shot's path (subgame.m3tag set), or null.</summary>
+        private string M3Path(string name)
+        {
+            if (string.IsNullOrEmpty(m3Tag)) return null;
+            string dir = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "Docs", "Milestones", "M3_Screenshots", m3Tag);
+            Directory.CreateDirectory(dir);
+            return Path.Combine(dir, name + ".jpg");
         }
 
         // ------------------------------------------------------------------ air helpers
@@ -554,6 +571,7 @@ namespace SubGame.Playtest
             Transform g = wrist.Gauge;
             if (g == null) return;
             var mesh = new Mesh();
+            bool armsMeasured = false;
             foreach (SkinnedMeshRenderer smr in wrist.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 if (smr.sharedMesh == null) continue;
@@ -578,6 +596,7 @@ namespace SubGame.Playtest
                 Log($"  strap fit on {smr.name} ({counted} vertices in the band, {(smr.enabled ? "drawn" : "hidden")}), the skin's radius by angle against the strap's " +
                     $"{strapRadius * 1000f:0.0} mm (model units): " + string.Join(" ", bins.Select((r, i) => $"{i * 15 - 105:+0;-0}:{(r < 0f ? "-" : (r * 1000f).ToString("0.0"))}")));
                 if (!smr.name.Contains("ArmsFP")) continue;
+                armsMeasured = true;
                 // The first-person arms are what the owner reads it on (the body's own mesh has the chest in the band's slab
                 // in this pose): no vertex of the sleeve under the band may stand proud of the strap.
                 float worst = bins.Max();
@@ -595,6 +614,8 @@ namespace SubGame.Playtest
                 Log($"  strap section on {smr.name}: {sb}");
             }
 
+            // Pass 2, R2-5: with no arms vertex under the band the check above was skipped without a word.
+            Check(armsMeasured, "the first-person arms were measured under the strap");
             Destroy(mesh);
         }
 

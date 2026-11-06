@@ -582,7 +582,9 @@ namespace SubGame.Playtest
             return null;
         }
 
-        private IEnumerator ThirdPersonShot(string name, Transform anchor, Vector3 localCam, Vector3 localLook)
+        /// <summary>A shot of the local diver from outside, the camera placed in <paramref name="anchor"/>'s frame; into the
+        /// review shots by <paramref name="name"/>, or to <paramref name="path"/> when one is given (a milestone's own).</summary>
+        private IEnumerator ThirdPersonShot(string name, Transform anchor, Vector3 localCam, Vector3 localLook, string path = null)
         {
             DiverController d = DiverController.Local;
             if (d == null || d.Animation == null || d.PlayerCamera == null) yield break;
@@ -604,7 +606,8 @@ namespace SubGame.Playtest
                 yield return null;
             }
 
-            yield return Shot(name);
+            if (path != null) yield return ShotTo(path);
+            else yield return Shot(name);
             Destroy(camGo);
             d.Animation.DebugThirdPerson(false);
         }

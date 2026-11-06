@@ -105,7 +105,50 @@ namespace SubGame.Playtest
             if (!Check(d.Inventory.Count == 1 && airlock.OuterHatch.TargetOpen && airlock.Phase == AirlockPhase.Flooded,
                     "moored, the hatch open on the flooded airlock, the diver outside with a piece in hand")) yield break;
             yield return QuitAndReload("a diver outside with scrap in hand", saved);
+            if (!quitReady || !saved) yield break;
+
+            // Milestone 3, pass 2: two more states, past the cycle's three dives. Giving the contract its dives back is test
+            // setup, as the other scenarios' teleports are.
+            session = GameSession.Instance;
+            session.State.divesLeft = session.Config.DivesPerCycle;
+            session.State.auditDay = false;
+            Log("  setup: the contract's dives given back for two more states");
+
+            // ---- 4. in the cradle's grip: the winch drawing her in when the session closes (R2-1: she was charged the trip home)
+            yield return QuitLaunch("4");
+            if (!quitReady) yield break;
+            sub = SubmarineVessel.Main;
+            Rigidbody rb = sub.GetComponent<Rigidbody>();
+            RuinMarker far = RuinMarker.ForSelectedMap();
+            PlaceSub(rb, far.MooredPosition + far.MooredRotation * new Vector3(6f, 2f, -8f), far.MooredRotation);   // far out: arms the recovery
+            yield return Wait(1.0f);
+            DockingPort port = DockingPort.FindNearest(sub.transform.position, float.MaxValue);
+            PlaceSub(rb, port.DockedPosition + new Vector3(0.8f, -8f, 1.2f), port.DockedRotation);
+            for (t = 0f; t < 8f && !sub.IsDocking; t += Time.deltaTime) yield return null;
+            if (!Check(sub.IsDocking && !sub.IsDocked, "under the cradle, the winch draws her in")) yield break;
+            yield return QuitAndReload("in the cradle's grip", saved, QuitOutcome.Home);
+            if (!quitReady) yield break;
+
+            // ---- 5. deep in the stale cabin at empty, under way at the chapel (R2-4: a fresh stale clock let her sail home free)
+            GameSession.Instance.State.subAir = 0f;
+            SubmarineVessel.Main.DebugSetAir(0f);
+            yield return QuitLaunch("5");
+            if (!quitReady) yield break;
+            sub = SubmarineVessel.Main;
+            rb = sub.GetComponent<Rigidbody>();
+            far = RuinMarker.ForSelectedMap();
+            PlaceSub(rb, far.MooredPosition + far.MooredRotation * new Vector3(6f, 2f, -8f), far.MooredRotation);
+            yield return Wait(1.0f);
+            d = DiverController.Local;
+            d.DebugAdvanceBreath(BreathSource.Cabin, false, 190f);
+            yield return Wait(1.0f);
+            Log($"  deep in the stale cabin: {d.Breath.mode}, stale {d.Breath.stale:0} s, distress {d.Breath.distress:0.00}, " +
+                $"the save's crew air left {GameSession.Instance.State.crewAirLeft:0} s");
+            if (!Check(d.Breath.mode == BreathMode.Stale && GameSession.Instance.State.crewAirLeft < 40f, "at the chapel, three minutes into a stale cabin")) yield break;
+            yield return QuitAndReload("deep in the stale cabin", saved, QuitOutcome.AirGaveOut);
         }
+
+        private enum QuitOutcome { SailsHome, Home, AirGaveOut }
 
         /// <summary>Plots the chapel at the board if it isn't, sits at the helm and launches (the second hold when the first is
         /// a warning). Sets <see cref="quitReady"/>.</summary>
@@ -175,7 +218,7 @@ namespace SubGame.Playtest
         /// Quits and opens the game again (in-process: the network shut down, the scene loaded again, a new solo session from
         /// the save), then checks the resumed state. Sets <see cref="quitReady"/>.
         /// </summary>
-        private IEnumerator QuitAndReload(string label, bool saved)
+        private IEnumerator QuitAndReload(string label, bool saved, QuitOutcome outcome = QuitOutcome.SailsHome)
         {
             quitReady = false;
             ExpeditionState before = GameSession.Instance.SnapshotState();
@@ -220,15 +263,32 @@ namespace SubGame.Playtest
             if (saved)
             {
                 Check(toasts.Skip(toasts0).Any(m => m.StartsWith("Last session ended at sea")), $"{label}, reloaded: the toast says the last session ended at sea");
-                Check(fuel - tripFuel > 5f, $"{label}: the tank covers the trip home ({fuel:0.0} L, the trip {tripFuel:0.0} L)");
-                Check(after.divesLeft == before.divesLeft - 1 && after.money == before.money,
-                    $"{label}, reloaded: the dive counts, and with fuel for the trip home there is no fee (D-97, D-134)");
+                Check(after.divesLeft == before.divesLeft - 1, $"{label}, reloaded: the dive counts");
                 Check(after.cargoHold.Count == before.cargoHold.Count, $"{label}, reloaded: the hold is kept");
-                Check(Mathf.Abs(sub.Fuel - (fuel - tripFuel)) < 2f,
-                    $"{label}, reloaded: the tank holds what it held at sea less the trip home ({fuel:0.0} - {tripFuel:0.0} L, now {sub.Fuel:0.0} L)");
-                Check(Mathf.Abs(sub.Air - Mathf.Max(0f, air - tripAir)) < 1f,
-                    $"{label}, reloaded: the banks hold what they held at sea less the boat's air for the trip ({air:0.0} - {tripAir:0.0} m3, now {sub.Air:0.0} m3)");
-                Check(toasts.Skip(toasts0).Any(m => m.Contains("Sailed home")), $"{label}, reloaded: the toast says what the trip home burned");
+                switch (outcome)
+                {
+                    case QuitOutcome.SailsHome:
+                        Check(fuel - tripFuel > 5f, $"{label}: the tank covers the trip home ({fuel:0.0} L, the trip {tripFuel:0.0} L)");
+                        Check(after.money == before.money, $"{label}, reloaded: with fuel for the trip home there is no fee (D-97, D-134)");
+                        Check(Mathf.Abs(sub.Fuel - (fuel - tripFuel)) < 2f,
+                            $"{label}, reloaded: the tank holds what it held at sea less the trip home ({fuel:0.0} - {tripFuel:0.0} L, now {sub.Fuel:0.0} L)");
+                        Check(Mathf.Abs(sub.Air - Mathf.Max(0f, air - tripAir)) < 1f,
+                            $"{label}, reloaded: the banks hold what they held at sea less the boat's air for the trip ({air:0.0} - {tripAir:0.0} m3, now {sub.Air:0.0} m3)");
+                        Check(toasts.Skip(toasts0).Any(m => m.Contains("Sailed home")), $"{label}, reloaded: the toast says what the trip home burned");
+                        break;
+                    case QuitOutcome.Home:
+                        // Pass 2, R2-1: the cradle had her, so there is no trip to sail and nothing to pay.
+                        Check(after.money == before.money && Mathf.Abs(sub.Fuel - fuel) < 1f && Mathf.Abs(sub.Air - air) < 0.5f,
+                            $"{label}, reloaded: no trip burned and no fee ({fuel:0.0} L, now {sub.Fuel:0.0} L; {air:0.0} m3, now {sub.Air:0.0} m3)");
+                        Check(toasts.Skip(toasts0).Any(m => m.Contains("Back in the cradle")), $"{label}, reloaded: the toast says she is back in the cradle");
+                        break;
+                    case QuitOutcome.AirGaveOut:
+                        // Pass 2, R2-4: the crew's stale cabin was saved; the trip home outlasts it, so the tow brought her.
+                        Check(after.money < before.money, $"{label}, reloaded: the air gave out on the way and the tow was charged ({before.money} -> {after.money})");
+                        Check(sub.Fuel < fuel && fuel - sub.Fuel < tripFuel * 0.9f, $"{label}, reloaded: fuel burned only for the part she sailed ({fuel - sub.Fuel:0.0} of {tripFuel:0.0} L)");
+                        Check(toasts.Skip(toasts0).Any(m => m.Contains("The air gave out on the way home")), $"{label}, reloaded: the toast says the air gave out");
+                        break;
+                }
             }
 
             quitReady = true;

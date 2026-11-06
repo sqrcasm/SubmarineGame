@@ -86,7 +86,8 @@ namespace SubGame
         {
             if (gauge == null || diver == null) return;
             // The owner's own wrist shows with the first-person arms only: otherwise it would hang in the view without a hand.
-            bool visible = !diver.IsOwner || (diverAnimator != null && diverAnimator.ArmsVisible);
+            // (When the owner's view is set to third person for review, it shows as everyone else sees it.)
+            bool visible = !diver.IsOwner || (diverAnimator != null && (diverAnimator.ArmsVisible || !diverAnimator.OwnerView));
             if (visible != lastVisible)
             {
                 lastVisible = visible;
