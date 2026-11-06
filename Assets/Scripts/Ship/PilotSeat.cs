@@ -37,6 +37,7 @@ namespace SubGame
         // of fuel, or leave divers outside, without a word).
         private const float AcknowledgeSeconds = 8f;
         private float lowFuelWarnedAt = -100f;
+        private float lowAirWarnedAt = -100f;
         private float leaveWarnedAt = -100f;
 
         /// <summary>0..1 progress of the held release-clamps control (drawn on the dash CRT).</summary>
@@ -224,6 +225,12 @@ namespace SubGame
                     // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
                     lowFuelWarnedAt = Time.time;
                     Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch anyway.");
+                }
+                else if (vessel.LowAirForDive && Time.time - lowAirWarnedAt > AcknowledgeSeconds)
+                {
+                    // Milestone 3: the same for banks that can't give the divers a few minutes on site and the reserve home.
+                    lowAirWarnedAt = Time.time;
+                    Warn($"Air {vessel.AirBar:0} bar, the dive needs {vessel.DiveAirNeedBar:0}. Hold {ReleaseGlyph(controls)} again to launch anyway.");
                 }
                 else
                 {

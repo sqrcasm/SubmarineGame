@@ -11,7 +11,7 @@ namespace SubGame
     /// damage; every peer gets the replicated condition plus locally-derived speed for instruments, audio and the HUD.
     /// </summary>
     [RequireComponent(typeof(SubmarineMotor))]
-    public class SubmarineVessel : NetworkBehaviour, ISubmarineProbe
+    public partial class SubmarineVessel : NetworkBehaviour, ISubmarineProbe
     {
         /// <summary>The anchor (milestone 2). Dropping: the collar's winch is drawing the boat onto the quay. Moored: made
         /// fast and held still, the outer hatch may open. Sealing: the anchor is wanted up and the outer hatch is closing
@@ -176,6 +176,7 @@ namespace SubGame
                     hull.Value = stats.maxHull;
                 }
 
+                ServerInitAir();
                 dock = DockingPort.FindNearest(transform.position, 6f);
                 docked.Value = dock != null;
                 if (dock != null) transform.SetPositionAndRotation(dock.DockedPosition, dock.DockedRotation);
@@ -648,6 +649,8 @@ namespace SubGame
         {
             if (!IsSpawned || !IsServer) return;
             float dt = Time.fixedDeltaTime;
+            // The air banks run whatever the boat is doing (milestone 3, SubmarineVessel.Air.cs).
+            ServerBreathe(dt);
 
             if (releasePending)
             {
@@ -846,6 +849,7 @@ namespace SubGame
                 }
 
                 if (!Mathf.Approximately(s.State.subHull, hull.Value)) hull.Value = s.State.subHull;
+                ServerSendAir(dt);
             }
 
             // While clamped (or moored) the throttle lever and gauges still follow the pilot, so input visibly registers

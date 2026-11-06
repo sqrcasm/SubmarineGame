@@ -70,5 +70,10 @@ namespace SubGame
         AirlockEqualize = 103,
         FootstepSilt = 104,
         FootstepStone = 105,
+
+        // the air banks (milestone 3): the recall horn, the helmets' air cut off at empty, the bail-out bottle's valve
+        RecallHorn = 106,
+        AirCutOff = 107,
+        BottleValve = 108,
     }
 }

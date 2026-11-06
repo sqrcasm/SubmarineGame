@@ -488,6 +488,9 @@ namespace SubGame
         /// <summary>Pumps up to <paramref name="liters"/> at <paramref name="seenPricePerLiter"/>, the price on the
         /// pump.</summary>
         public void RequestBuyFuel(float liters, float seenPricePerLiter) => BuyFuelRpc(liters, seenPricePerLiter);
+        /// <summary>Charges the banks with up to <paramref name="cubicMetres"/> at <paramref name="seenPricePerCubicMetre"/>, the
+        /// price on the pump (milestone 3).</summary>
+        public void RequestBuyAir(float cubicMetres, float seenPricePerCubicMetre) => BuyAirRpc(cubicMetres, seenPricePerCubicMetre);
         public void RequestRepair() => RepairRpc();
         /// <summary>Buys the tier after <paramref name="seenLevel"/> for <paramref name="seenCost"/>: a second press before
         /// the first one's snapshot arrives is refused instead of buying the tier after that (pass 2).</summary>
@@ -529,6 +532,23 @@ namespace SubGame
             if (RefuseRepriced(sender, !Mathf.Approximately(seenPricePerLiter, economy.FuelPricePerLiter))) return;
             TransactionResult result = economy.BuyFuel(liters);
             CompletePaid(result, sender, SfxId.FuelPump, TerminalKind.FuelPump, "DIESEL BLEND " + Liters(result.Amount) + " L");
+        }
+
+        [Rpc(SendTo.Server)]
+        private void BuyAirRpc(float cubicMetres, float seenPricePerCubicMetre, RpcParams rpcParams = default)
+        {
+            ulong sender = rpcParams.Receive.SenderClientId;
+            if (RefuseAway(sender, TerminalKind.FuelPump)) return;
+            if (!SubDocked())
+            {
+                Reply(sender, Fail(TransactionStatus.Locked, "Dock the submarine to charge the banks."), SfxId.None);
+                return;
+            }
+
+            if (RefuseRepriced(sender, !Mathf.Approximately(seenPricePerCubicMetre, economy.AirPricePerCubicMetre))) return;
+            TransactionResult result = economy.BuyAir(cubicMetres);
+            float bar = result.Success ? AirModel.Bar(result.Amount, Mathf.Max(1f, economy.CurrentStats.airCapacity)) : 0f;
+            CompletePaid(result, sender, SfxId.FuelPump, TerminalKind.FuelPump, "COMPRESSED AIR " + Mathf.RoundToInt(bar).ToString("000") + " BAR");
         }
 
         [Rpc(SendTo.Server)]
@@ -652,16 +672,24 @@ namespace SubGame
             carriedScratch.Clear();
             diver.Inventory.ServerTakeAll(carriedScratch);
             if (carriedScratch.Count == 0) return;
-            for (int i = 0; i < carriedScratch.Count; i++)
+            ServerStow(carriedScratch);
+            Reply(sender, new TransactionResult(TransactionStatus.Ok, 0, carriedScratch.Count,
+                carriedScratch.Count == 1 ? "Stowed 1 item in the hold." : "Stowed " + carriedScratch.Count + " items in the hold."), SfxId.Drop);
+        }
+
+        /// <summary>Puts carried pieces in the boat's hold and commits: stowing, and what a diver who blacks out aboard was
+        /// holding (milestone 3).</summary>
+        public void ServerStow(List<CarriedItem> pieces)
+        {
+            if (!IsServer || state == null || pieces == null || pieces.Count == 0) return;
+            for (int i = 0; i < pieces.Count; i++)
             {
-                CarriedItem c = carriedScratch[i];
+                CarriedItem c = pieces[i];
                 string id = c.ItemIndex >= 0 && c.ItemIndex < config.Items.Count ? config.Items[c.ItemIndex].Id : "scrap";
                 state.cargoHold.Add(new ScrapRecord(id, c.Value));
             }
 
             ServerCommit();
-            Reply(sender, new TransactionResult(TransactionStatus.Ok, 0, carriedScratch.Count,
-                carriedScratch.Count == 1 ? "Stowed 1 item in the hold." : "Stowed " + carriedScratch.Count + " items in the hold."), SfxId.Drop);
         }
 
         [Rpc(SendTo.Server)]
@@ -811,15 +839,20 @@ namespace SubGame
         {
             if (!IsServer || state == null) return 0;
             int fee = economy.ChargeTow();
+            if (fee > 0) LastTowFee = fee;
             ServerCommit();
             return fee;
         }
+
+        /// <summary>The last tow's fee this session (server): a crew that blacked out is told it when they wake (milestone 3).</summary>
+        public int LastTowFee { get; private set; }
 
         /// <summary>The clamps let go: the dive is under way and the cycle's quota is fixed. (Audit day never gets here:
         /// <see cref="SubmarineVessel.CanUndock"/> refuses the launch; only a forced debug launch can.)</summary>
         public void ServerBeginExpedition()
         {
             if (!IsServer) return;
+            LastTowFee = 0;
             TransactionResult dive = economy.BeginDive();
             if (!dive.Success) Debug.LogWarning("[Quota] forced launch not counted: " + dive.Message);
             ServerCommit();
@@ -846,6 +879,14 @@ namespace SubGame
         {
             if (!IsServer) return Fail(TransactionStatus.Invalid, "Server only.");
             TransactionResult r = economy.BuyFuel(liters);
+            if (r.Success) ServerCommit();
+            return r;
+        }
+
+        public TransactionResult DebugBuyAir(float cubicMetres)
+        {
+            if (!IsServer) return Fail(TransactionStatus.Invalid, "Server only.");
+            TransactionResult r = economy.BuyAir(cubicMetres);
             if (r.Success) ServerCommit();
             return r;
         }

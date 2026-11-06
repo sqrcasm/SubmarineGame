@@ -3,18 +3,20 @@ using UnityEngine;
 namespace SubGame
 {
     /// <summary>
-    /// The pre-dive checklist board at the gangway (playtest PT-008, onboarding). Six enamelled steps, each with an
+    /// The pre-dive checklist board at the gangway (playtest PT-008, onboarding). Seven enamelled steps, each with an
     /// amber NEXT triangle and a green DONE dot (the annunciator code: caution triangle, OK dot). The dots follow the real
     /// launch state; the first open step's triangle blinks at 1 Hz, so a new crew always sees what to do next. The lamps
     /// warm and cool like filaments, as at the helm.
     ///
-    /// Steps: a course plotted, fuel for the round trip, aboard, someone at the helm, clamps released, clear of the pool.
-    /// Once the clamps let go the first five hold (fuel burns below the round trip on the way out); the board resets when
-    /// the sub is back in the cradle.
+    /// Steps: a course plotted, fuel for the round trip, air for the dive (milestone 3: the way out, a few minutes on site
+    /// and the reserve home), aboard, someone at the helm, clamps released, clear of the pool. Once the clamps let go the
+    /// first six hold (fuel and air run down on the way out); the board resets when the sub is back in the cradle.
     /// </summary>
     public sealed class LaunchChecklist : MonoBehaviour
     {
-        public const int StepCount = 6;
+        public const int StepCount = 7;
+        /// <summary>The air step (milestone 3), 0-based: the third on the board.</summary>
+        public const int AirStep = 2;
         private static readonly int EmissionId = Shader.PropertyToID("_EmissionColor");
         // The helm's lamp colours, dimmer: in the lit hangar the helm's strength tonemapped the jewels to white.
         private static readonly Color Caution = new Color(1f, 0.5f, 0.09f) * 1.8f;
@@ -79,6 +81,7 @@ namespace SubGame
             // to the board, where the audit closes (milestone 1).
             bool course = session != null && session.SelectedMap != null && (session.State == null || !session.State.auditDay);
             bool fuel = course && sub != null && sub.HasPower && !sub.LowFuelForTrip;
+            bool air = course && sub != null && sub.HasAir && !sub.LowAirForDive;
             bool aboard = sub != null && me != null && me.CurrentInterior != null && me.CurrentInterior == sub.Interior;
             PilotSeat seat = sub != null ? sub.Seat : null;
             bool helm = seat != null && seat.IsOccupied;
@@ -92,10 +95,11 @@ namespace SubGame
 
             done[0] = released || course;
             done[1] = released || fuel;
-            done[2] = released || aboard;
-            done[3] = released || helm;
-            done[4] = released;
-            done[5] = dived;
+            done[AirStep] = released || air;
+            done[3] = released || aboard;
+            done[4] = released || helm;
+            done[5] = released;
+            done[6] = dived;
             int next = StepCount;
             for (int i = 0; i < StepCount; i++)
             {

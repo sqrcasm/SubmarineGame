@@ -44,6 +44,8 @@ namespace SubGame
         [SerializeField] private Renderer lampClear;
         [SerializeField] private Renderer lampHull;
         [SerializeField] private Renderer lampFuel;
+        [Tooltip("The reserve lamp in the air gauge's face (milestone 3): steady below the reserve line, fast at empty.")]
+        [SerializeField] private Renderer lampAirReserve;
         [SerializeField] private float textInterval = 0.2f;
         [SerializeField] private float warningSeconds = 4f;
         [SerializeField] private float lampTestSeconds = 1.2f;
@@ -62,8 +64,8 @@ namespace SubGame
         private bool wasOccupied;
         private float lampTestUntil;
         private MaterialPropertyBlock block;
-        private readonly float[] lampLevel = new float[4];
-        private readonly float[] lampShown = { -1f, -1f, -1f, -1f };
+        private readonly float[] lampLevel = new float[5];
+        private readonly float[] lampShown = { -1f, -1f, -1f, -1f, -1f };
         private readonly float[] returnRange = new float[Bins * 3];
         private readonly float[] returnBearing = new float[Bins * 3];
         private readonly float[] returnTime = new float[Bins * 3];
@@ -82,7 +84,7 @@ namespace SubGame
             }
         }
 
-        /// <summary>Current lamp levels 0..1: CLAMPED, CLEAR, HULL, FUEL.</summary>
+        /// <summary>Current lamp levels 0..1: CLAMPED, CLEAR, HULL, FUEL, and the air gauge's reserve lamp (milestone 3).</summary>
         public float LampLevel(int index) => index >= 0 && index < lampLevel.Length ? lampLevel[index] : 0f;
 
         /// <summary>The lamps' renderers and the emission each one is being driven with (playtest diagnostics).</summary>
@@ -90,7 +92,7 @@ namespace SubGame
         {
             var sb = new System.Text.StringBuilder();
             var probe = new MaterialPropertyBlock();
-            foreach (Renderer r in new[] { lampClamped, lampClear, lampHull, lampFuel })
+            foreach (Renderer r in new[] { lampClamped, lampClear, lampHull, lampFuel, lampAirReserve })
             {
                 if (r == null)
                 {
@@ -106,13 +108,14 @@ namespace SubGame
             return sb.ToString();
         }
 
-        public void Configure(CrtDisplay display, Renderer clamped, Renderer clear, Renderer hull, Renderer fuel)
+        public void Configure(CrtDisplay display, Renderer clamped, Renderer clear, Renderer hull, Renderer fuel, Renderer airReserve = null)
         {
             crt = display;
             lampClamped = clamped;
             lampClear = clear;
             lampHull = hull;
             lampFuel = fuel;
+            lampAirReserve = airReserve;
         }
 
         private void Awake()
@@ -226,6 +229,12 @@ namespace SubGame
             if (!vessel.HasPower) page.Add(" TANK EMPTY. BUY FUEL.", CrtStyle.Warn);
             else if (trip <= 0f) page.Add(fuel);
             else page.Add(Pad(fuel, "TRIP " + L(trip) + " L "), vessel.LowFuelForTrip ? CrtStyle.Warn : CrtStyle.Normal);
+            // Milestone 3: the banks against what the plotted dive needs (the way out, a few minutes on site, the reserve).
+            float need = vessel.DiveAirNeed;
+            string air = " AIR " + L(vessel.AirBar) + " BAR";
+            if (!vessel.HasAir) page.Add(" BANKS EMPTY. CHARGE AT PUMP.", CrtStyle.Warn);
+            else if (need <= 0f) page.Add(air);
+            else page.Add(Pad(air, "NEED " + L(vessel.DiveAirNeedBar) + " BAR "), vessel.LowAirForDive ? CrtStyle.Warn : CrtStyle.Normal);
             MapDefinition map = GameSession.Instance != null ? GameSession.Instance.SelectedMap : null;
             if (map != null) page.Add(" CRS " + Fit(map.DisplayName.ToUpperInvariant(), Width - 5));
             else page.Add(" NO COURSE. SEE THE BOARD.", CrtStyle.Warn);
@@ -255,7 +264,9 @@ namespace SubGame
         private void ScopePage()
         {
             float range = Mathf.Max(10f, vessel.Stats.sonarRange);
-            page.Add(Pad(" HDG " + D3(Heading()), L(range) + " M "));
+            // The bank without its unit here (the dial carries it): "AIR 046 BAR" ran into the sonar's "120 M" and read as
+            // "BAR 120 M".
+            page.Add(Pad(" HDG " + D3(Heading()) + "  " + AirShort(), L(range) + " M "), AirStyle());
             // The course rides up top: the bottom rows sit below the pilot's view out of the window (2026-10 playtest).
             page.Add(CourseRow(nav.Homeward ? " HOME " : " CRS "));
             for (int i = 0; i < 5; i++) page.Blank();
@@ -323,7 +334,7 @@ namespace SubGame
 
             int outside = vessel.DiversOutside;
             page.Add(" DIVERS OUT " + outside, outside > 0 ? CrtStyle.Warn : CrtStyle.Normal);
-            page.Blank();
+            page.Add(AirRow(), AirStyle());
             switch (a)
             {
                 case SubmarineVessel.AnchorState.Dropping: page.Add(" ANCHOR DOWN. MAKING FAST_"); break;
@@ -390,7 +401,8 @@ namespace SubGame
 
         private void CardPage()
         {
-            page.Add(Pad(" HELM", "SONAR OFF "), CrtStyle.Inverse);
+            // Short, as on the scope: with its unit the bank's reading ran into "SONAR OFF" and lost the R.
+            page.Add(Pad(" HELM  " + AirShort(), "SONAR OFF "), CrtStyle.Inverse);
             page.Add(FuelHullRow());
             string head = " HDG " + D3(Heading()) + (nav.Homeward ? " HOME " : " CRS ");
             page.Add(nav.HasCourse ? Pad(head + D3(nav.CourseBearing) + " " + Steer(), Range(nav.CourseRange)) : head + "---");
@@ -405,13 +417,21 @@ namespace SubGame
             page.Blank();
             page.Add(" TANK DRY. ENGINES DEAD.", CrtStyle.Warn);
             page.Add(" HDG " + D3(Heading()) + "   DEPTH " + L(vessel.Depth) + " M");
-            page.Blank();
+            page.Add(AirRow(), AirStyle());
             float hold = seat != null ? seat.TowProgress : 0f;
             string glyph = DeviceGlyphs.For(Action(ref release, "Submarine/ReleaseClamps"));
             page.Add(hold > 0.01f ? " BEACON " + CrtPage.Bar(hold, 14) : " HOLD " + glyph + "  FIRE TOW BEACON_");
             page.Add(" THE STATION CHARGES FOR", CrtStyle.Dim);
             page.Add(" THE HAUL.", CrtStyle.Dim);
         }
+
+        /// <summary>The banks at sea (milestone 3): " AIR 150 BAR", " AIR 046 BAR  RESERVE", " AIR BANKS EMPTY".</summary>
+        private string AirRow() => !vessel.HasAir ? " AIR BANKS EMPTY" : vessel.AirAtReserve ? Pad(" AIR " + L(vessel.AirBar) + " BAR", "RESERVE ") : " AIR " + L(vessel.AirBar) + " BAR";
+
+        /// <summary>The banks without their unit, for a row shared with another reading: "AIR 150", "AIR EMPTY".</summary>
+        private string AirShort() => vessel.HasAir ? "AIR " + L(vessel.AirBar) : "AIR EMPTY";
+
+        private CrtStyle AirStyle() => !vessel.HasAir || vessel.AirAtReserve ? CrtStyle.Warn : CrtStyle.Normal;
 
         private string FuelHullRow()
         {
@@ -562,11 +582,14 @@ namespace SubGame
             float clear = !docked && !launching && !docking && !held ? (vessel.InRecoveryWindow || InCollarWindow() ? Blink(t, 1f) : 1f) : 0f;
             float hull = vessel.Hull01 < 0.25f ? Blink(t, 3f) : vessel.Hull01 < 0.5f ? 1f : 0f;
             float fuel = !vessel.HasPower ? Blink(t, 1f) : vessel.Fuel01 < 0.2f || (docked && vessel.LowFuelForTrip) ? 1f : 0f;
-            if (t < lampTestUntil) clamped = clear = hull = fuel = 1f;
+            // Milestone 3: the air gauge's reserve lamp, steady below the reserve line and fast (danger rate) once empty.
+            float airLamp = !vessel.HasAir ? Blink(t, 3f) : vessel.AirAtReserve || (docked && vessel.LowAirForDive) ? 1f : 0f;
+            if (t < lampTestUntil) clamped = clear = hull = fuel = airLamp = 1f;
             Lamp(0, lampClamped, clamped, Caution, dt, visible);
             Lamp(1, lampClear, clear, Okay, dt, visible);
             Lamp(2, lampHull, hull, Danger, dt, visible);
             Lamp(3, lampFuel, fuel, Caution, dt, visible);
+            Lamp(4, lampAirReserve, airLamp, Danger, dt, visible);
         }
 
         private static float Blink(float time, float hz) => Mathf.Repeat(time * hz, 1f) < 0.5f ? 1f : 0f;

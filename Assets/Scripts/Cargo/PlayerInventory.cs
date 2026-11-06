@@ -202,5 +202,37 @@ namespace SubGame
 
         [Rpc(SendTo.Everyone)]
         private void DroppedRpc(Vector3 at) => AudioDirector.PlayOneShot(SfxId.Drop, at);
+
+        /// <summary>A blackout (milestone 3, D-127): everything carried falls where the diver collapsed, sinking to whatever
+        /// is under them. Aboard, it lands on the boat's deck, which is the hold's business (scrap is never set down aboard).
+        /// Returns the pieces dropped.</summary>
+        public int ServerDropAll()
+        {
+            if (!IsServer || items.Count == 0) return 0;
+            GameSession session = GameSession.Instance;
+            if (session == null) return 0;
+            var taken = new List<CarriedItem>(items.Count);
+            ServerTakeAll(taken);
+            if (GetComponentInParent<SubmarineVessel>() != null)
+            {
+                session.ServerStow(taken);
+                return taken.Count;
+            }
+
+            Vector3 start = transform.position + Vector3.up * 1.0f;
+            WaterWorld water = WaterWorld.Instance;
+            float reach = water != null && water.IsUnderwater(start) && !water.InSwimColumn(start) ? dropReach : 4f;
+            Vector3 spot = transform.position;
+            for (int i = 0; i < taken.Count; i++)
+            {
+                Vector3 from = start + Quaternion.Euler(0f, i * 97f, 0f) * Vector3.forward * (i == 0 ? 0f : 0.35f);
+                spot = Physics.Raycast(from, Vector3.down, out RaycastHit hit, reach, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)
+                    ? hit.point : from + Vector3.down;
+                session.ServerSpawnScrap(taken[i], spot, Quaternion.Euler(0f, UnityEngine.Random.Range(0f, 360f), 0f));
+            }
+
+            DroppedRpc(spot);
+            return taken.Count;
+        }
     }
 }

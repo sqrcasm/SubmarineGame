@@ -52,6 +52,10 @@ namespace SubGame
         private static readonly int IdleGaugeId = Animator.StringToHash("IdleGauge");
         private static readonly int BreathPhaseId = Animator.StringToHash("BreathPhase");
         private static readonly int EmptyStateId = Animator.StringToHash("Empty");
+        // Milestone 3: holding the wrist gauge up (Idle_Gauge held at its reading frame by WristTime).
+        private static readonly int WristId = Animator.StringToHash("Wrist");
+        private static readonly int WristTimeId = Animator.StringToHash("WristTime");
+        private static readonly int WristHoldId = Animator.StringToHash("WristHold");
         private static readonly int CarryStateId = Animator.StringToHash("Carry");
         private static readonly int TurnLeftStateId = Animator.StringToHash("TurnLeft");
         private static readonly int TurnRightStateId = Animator.StringToHash("TurnRight");
@@ -294,6 +298,7 @@ namespace SubGame
             if (carry == null) carry = GetComponent<CarryVisual>();
             bool carrying = carry != null && carry.Carrying && !seated && !swimming && !dead;
             animator.SetBool(CarryingId, carrying);
+            UpdateWrist((flags & DiverController.FlagWrist) != 0 && !seated && !swimming && !dead && !carrying, dt);
 
             UpdateBodyYaw(v, seated || swimming || dead, dt);
 
@@ -479,6 +484,40 @@ namespace SubGame
         private float breathClock;
         private float breathEffort;
 
+        private int wristParams = -1;     // -1 unknown; 0 the controller predates the wrist hold; 1 it has it
+        private float wristTime;
+        private bool wristUp;
+
+        /// <summary>Milestone 3: the wrist key holds the left forearm up to read the bail-out bottle's gauge. The pose is
+        /// Idle_Gauge's own, held at its reading frame (WristTime 0.47 of the clip); raising runs the clip's way up from 0.12,
+        /// lowering its way down to 0.9 while the layer hands back. Every peer runs it from the replicated flag.</summary>
+        private void UpdateWrist(bool raised, float dt)
+        {
+            if (wristParams < 0)
+            {
+                // Only once the controller is playing: an Animator that hasn't initialised lists no parameters, and caching
+                // that would leave the wrist down for the whole session.
+                AnimatorControllerParameter[] parameters = animator.isInitialized ? animator.parameters : null;
+                if (parameters == null || parameters.Length == 0) return;
+                wristParams = 0;
+                foreach (AnimatorControllerParameter p in parameters)
+                    if (p.nameHash == WristTimeId) wristParams = 1;
+            }
+
+            if (wristParams == 0) return;
+            if (raised && !wristUp) wristTime = 0.12f;
+            wristUp = raised;
+            wristTime = Mathf.MoveTowards(wristTime, raised ? 0.47f : 0.9f, dt / (raised ? 0.75f : 0.6f));
+            animator.SetBool(WristId, raised);
+            animator.SetFloat(WristTimeId, wristTime);
+        }
+
+        /// <summary>True while the left forearm is up reading the wrist gauge, or on its way there (the playtest bot).</summary>
+        public bool WristUp => wristUp;
+
+        /// <summary>The wrist's parameter check for the playtest bot: "unknown", "missing" or "ready".</summary>
+        public string WristParams => wristParams < 0 ? "unknown" : wristParams == 0 ? "missing" : "ready";
+
         private void UpdateActionLayer(float dt)
         {
             if (animator.layerCount < 2) return;
@@ -518,7 +557,7 @@ namespace SubGame
             return animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).shortNameHash == ClimbId;
         }
 
-        private bool IsHandsState(int hash) => hash == InteractId || hash == InteractHeavyId || hash == PickUpId || (armsWhileCarrying && hash == CarryStateId);
+        private bool IsHandsState(int hash) => hash == InteractId || hash == InteractHeavyId || hash == PickUpId || (armsWhileCarrying && hash == CarryStateId) || hash == WristHoldId;
 
         /// <summary>Footsteps and the gait phase from the legs' stance curves (heel strike = the curve crossing 0.6).</summary>
         private void UpdateGait(bool walking, float speed)
@@ -588,6 +627,7 @@ namespace SubGame
             if (controller.IsDead) f |= DiverController.FlagDead;
             if (controller.IsSprinting) f |= DiverController.FlagSprinting;
             if (controller.IsWeighted) f |= DiverController.FlagWeighted;
+            if (controller.WristRaised) f |= DiverController.FlagWrist;
             return f;
         }
     }

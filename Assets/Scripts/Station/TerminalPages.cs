@@ -22,11 +22,17 @@ namespace SubGame
             float capacity = Mathf.Max(1f, session.Stats.fuelCapacity);
             float space = Mathf.Max(0f, capacity - s.subFuel);
             float price = session.Quotes.FuelPricePerLiter;
-            page.Blank();
+            // Milestone 3: the pump also charges the boat's air banks, shown as their gauge reads them (bar).
+            float airCapacity = Mathf.Max(1f, session.Stats.airCapacity);
+            float air = Mathf.Max(0f, s.subAir);
+            float airSpace = Mathf.Max(0f, airCapacity - air);
+            float airPrice = session.Quotes.AirPricePerCubicMetre;
             page.Add(" TANK  " + CrtPage.Bar(s.subFuel / capacity, 20) + " " + L(s.subFuel) + "/" + L(capacity) + " L");
-            string rate = " RATE  " + price.ToString("0.00") + " /L";
+            // " BANKS [####...] 150 BAR": 37 columns (with "/200" it ran to 41 and the CRT cut the unit off).
+            page.Add(" BANKS " + CrtPage.Bar(air / airCapacity, 20) + " " + L(AirModel.Bar(air, airCapacity)) + " BAR");
+            string rate = " RATE  " + price.ToString("0.00") + " /L  AIR " + (airPrice * airCapacity / AirModel.FullBar).ToString("0.00") + " /BAR";
             if (session.Difficulty != null && !Mathf.Approximately(session.Difficulty.FuelCostMultiplier, 1f))
-                rate += "   " + session.Difficulty.DisplayName.ToUpperInvariant() + " x" + session.Difficulty.FuelCostMultiplier.ToString("0.00");
+                rate += "  x" + session.Difficulty.FuelCostMultiplier.ToString("0.00");
             page.Add(rate);
             page.Add(" FUNDS " + CrtPage.Money(session.Money));
             page.Blank();
@@ -43,8 +49,17 @@ namespace SubGame
             }
 
             int fullCost = session.Quotes.QuoteFuel(space);
-            page.AddOption(key, space < 0.5f ? "TANK FULL" : "FILL TANK  " + L(space) + " L", space < 0.5f ? null : CrtPage.Money(fullCost),
+            page.AddOption(key++, space < 0.5f ? "TANK FULL" : "FILL TANK  " + L(space) + " L", space < 0.5f ? null : CrtPage.Money(fullCost),
                 () => session.RequestBuyFuel(space + 1f, price), docked && space >= 0.5f && session.Money > 0);
+
+            // 5: 50 bar more, shown as NO ROOM when the banks can't take it (as the fuel rows are); 6: charge to 200 bar.
+            float step = airCapacity * 0.25f;
+            bool stepFits = step <= airSpace + 0.05f;
+            int stepCost = session.Quotes.QuoteAir(Mathf.Min(step, airSpace));
+            page.AddOption(key++, "CHARGE  050 BAR", stepFits ? CrtPage.Money(stepCost) : "NO ROOM", () => session.RequestBuyAir(step, airPrice),
+                docked && stepFits && stepCost <= session.Money);
+            page.AddOption(key, airSpace < 0.5f ? "BANKS CHARGED" : "CHARGE TO 200 BAR", airSpace < 0.5f ? null : CrtPage.Money(session.Quotes.QuoteAir(airSpace)),
+                () => session.RequestBuyAir(airSpace + 0.5f, airPrice), docked && airSpace >= 0.5f && session.Money > 0);
             page.Blank();
             page.Add(docked ? " PUMP READY. HOSE SEATED." : " HOSE WON'T REACH. DOCK THE SUB FIRST.", docked ? CrtStyle.Normal : CrtStyle.Warn);
         }

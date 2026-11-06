@@ -24,7 +24,7 @@ namespace SubGame
         public static DiverController Local { get; private set; }
         private static readonly Dictionary<ulong, DiverController> ByClient = new Dictionary<ulong, DiverController>();
 
-        public const byte FlagGrounded = 1, FlagSwimming = 2, FlagSeated = 4, FlagDead = 8, FlagSprinting = 16, FlagWeighted = 32;
+        public const byte FlagGrounded = 1, FlagSwimming = 2, FlagSeated = 4, FlagDead = 8, FlagSprinting = 16, FlagWeighted = 32, FlagWrist = 64;
 
         [Header("References")]
         [SerializeField] private Transform cameraPivot;
@@ -82,9 +82,18 @@ namespace SubGame
         [SerializeField] private float seatedYawLimit = 115f;
         [SerializeField] private float standingEyeHeight = 1.72f;
         [SerializeField] private float seatedEyeHeight = 1.28f;
+        [Tooltip("Holding the wrist key glances down to the raised wrist gauge: the view eases to at least this pitch (degrees "
+                 + "down) and back on release (milestone 3; the gauge sits about 50 degrees below the level view).")]
+        [SerializeField] private float wristGlancePitch = 44f;
 
         private readonly NetworkVariable<byte> netFlags = new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<Vector2> netMove = new NetworkVariable<Vector2>(Vector2.zero, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        // The diver's breathing (milestone 3, D-124): the server steps it (SubmarineVessel's air) and every peer reads it.
+        private readonly NetworkVariable<uint> netBreath = new NetworkVariable<uint>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
+        private DiverBreath serverBreath;
+        private bool serverBreathReady;
+        private float serverDownAt = -100f;
+        private float wristGlance;           // 0..1: how far the view has glanced down to the wrist gauge
 
         private CharacterController worldCC;
         private DiverInput input;
@@ -223,6 +232,13 @@ namespace SubGame
         public override void OnNetworkSpawn()
         {
             ByClient[OwnerClientId] = this;
+            if (IsServer)
+            {
+                serverBreath = DiverBreath.Fresh(GameSession.ActiveConfig);
+                serverBreathReady = GameSession.ActiveConfig != null;
+                netBreath.Value = serverBreath.Pack(GameSession.ActiveConfig);
+            }
+
             bool owner = IsOwner;
             lastTransition = "spawn " + Time.frameCount;
             input.enabled = owner;
@@ -243,6 +259,8 @@ namespace SubGame
 
             Local = this;
             CameraRig.Local = cameraRig;
+            // What the air running out does to the eyes and ears (milestone 3): the owner's only.
+            if (GetComponent<DiverAirEffects>() == null) gameObject.AddComponent<DiverAirEffects>();
             if (PlayerSpawnPoint.TryPick(OwnerClientId, out Vector3 pos, out Quaternion rot))
             {
                 worldCC.enabled = false;
@@ -308,10 +326,15 @@ namespace SubGame
             ApplyAnchoredPose();
             float targetEye = seat != null ? seatedEyeHeight : dead ? 0.45f : standingEyeHeight;
             eyeHeight = Mathf.MoveTowards(eyeHeight, targetEye, Time.deltaTime * 2.5f);
+            // Milestone 3: holding the wrist key glances down at the raised gauge (the forearm comes up across the chest, well
+            // below the level view); letting go gives the view back where the player left it.
+            bool wristUp = WristRaised;
+            wristGlance = Mathf.MoveTowards(wristGlance, wristUp ? 1f : 0f, Time.deltaTime / (wristUp ? 0.35f : 0.3f));
+            float shownPitch = Mathf.Lerp(pitch, Mathf.Max(pitch, wristGlancePitch), Mathf.SmoothStep(0f, 1f, wristGlance));
             if (cameraPivot != null)
             {
                 cameraPivot.localPosition = new Vector3(0f, eyeHeight, seat != null ? 0.1f : 0.06f);
-                cameraPivot.localRotation = Quaternion.Euler(pitch, seat != null ? seatedYaw : 0f, dead ? 70f : 0f);
+                cameraPivot.localRotation = Quaternion.Euler(shownPitch, seat != null ? seatedYaw : 0f, dead ? 70f : 0f);
             }
 
             if (cameraRig != null)
@@ -403,8 +426,91 @@ namespace SubGame
         }
 
         /// <summary>The share of the walk's speeds this diver moves at: the lead boots' pace under water, times what the load
-        /// leaves (<see cref="CarryModel.SpeedFactor"/>). The animator plays the gait clips at the same rate.</summary>
-        public float Pace => (weighted ? seabedPace : 1f) * (Inventory != null ? Inventory.SpeedFactor : 1f);
+        /// leaves (<see cref="CarryModel.SpeedFactor"/>), times what laboured breathing leaves (milestone 3: down to 55 % as the
+        /// distress meter fills). The animator plays the gait clips at the same rate.</summary>
+        public float Pace => (weighted ? seabedPace : 1f) * (Inventory != null ? Inventory.SpeedFactor : 1f) * (1f - 0.45f * Breath.distress);
+
+        // ------------------------------------------------------------------ breathing (milestone 3)
+
+        /// <summary>The owner is holding the wrist key (X, pad d-pad up) on foot with empty hands: the left forearm comes up to
+        /// read the bail-out bottle's gauge. Replicated in the flags, so everyone sees the arm come up.</summary>
+        public bool WristRaised => IsOwner && !dead && seat == null && !climbing && input != null && !UIState.InputBlocked && input.WristHeld
+                                   && (Inventory == null || Inventory.Count == 0);
+
+        /// <summary>This diver's breathing as the server last sent it (every peer): the mode, the bottle, the stale cabin's
+        /// time and the distress meter.</summary>
+        public DiverBreath Breath => DiverBreath.Unpack(GameSession.ActiveConfig, netBreath.Value);
+
+        /// <summary>The server's own copy, stepped every physics step.</summary>
+        public DiverBreath ServerBreath => serverBreath;
+        /// <summary>When this diver blacked out (server time).</summary>
+        public float ServerDownAt => serverDownAt;
+
+        public void ServerStepBreath(GameConfig config, BreathSource source, bool banksHaveAir, float dt)
+        {
+            if (!IsServer) return;
+            if (!serverBreathReady)
+            {
+                serverBreath = DiverBreath.Fresh(config);
+                serverBreathReady = true;
+            }
+
+            serverBreath.Step(config, source, banksHaveAir, dt);
+            uint packed = serverBreath.Pack(config);
+            if (packed != netBreath.Value) netBreath.Value = packed;
+        }
+
+        /// <summary>The distress meter is full (D-127): the diver collapses where they are and what they carried falls with
+        /// them. The owner owns the body, so it is told to go down.</summary>
+        public void ServerBlackout()
+        {
+            if (!IsServer) return;
+            serverDownAt = Time.time;
+            if (Inventory != null) Inventory.ServerDropAll();
+            BlackoutRpc();
+        }
+
+        /// <summary>The boat is back in the cradle: the diver wakes in the station (D-127). Milestone 7 makes a body cost.</summary>
+        public void ServerRevive(string message)
+        {
+            if (!IsServer) return;
+            serverBreath = DiverBreath.Fresh(GameSession.ActiveConfig);
+            serverBreathReady = true;
+            serverDownAt = -100f;
+            netBreath.Value = serverBreath.Pack(GameSession.ActiveConfig);
+            Debug.Log($"[Air] diver {OwnerClientId} wakes in the station");
+            ReviveRpc(message ?? string.Empty);
+        }
+
+        [Rpc(SendTo.Owner)]
+        private void BlackoutRpc()
+        {
+            Kill();
+            Toast.Show(Breath.mode == BreathMode.Stale || CurrentInterior != null ? "The cabin's air gave out. You black out." : "Your bottle's dry. You black out.", 5f);
+        }
+
+        [Rpc(SendTo.Owner)]
+        private void ReviveRpc(string message)
+        {
+            if (seat != null) seat.RequestStandUp();
+            if (interior != null) ExitInterior();
+            Vector3 pos = spawnPosition;
+            Quaternion rot = spawnRotation;
+            if (PlayerSpawnPoint.TryPick(OwnerClientId, out Vector3 p, out Quaternion r))
+            {
+                pos = p;
+                rot = r;
+            }
+
+            worldCC.enabled = false;
+            transform.SetPositionAndRotation(pos, rot);
+            worldCC.enabled = true;
+            yaw = rot.eulerAngles.y;
+            pitch = 0f;
+            velocity = Vector3.zero;
+            dead = false;
+            if (!string.IsNullOrEmpty(message)) Toast.Show(message, 7f);
+        }
 
         private void Walk(CharacterController cc, Vector2 move, bool sprint, bool jump, float dt, bool heavy)
         {
@@ -738,6 +844,7 @@ namespace SubGame
             if (dead) flags |= FlagDead;
             if (sprinting) flags |= FlagSprinting;
             if (weighted) flags |= FlagWeighted;
+            if (WristRaised) flags |= FlagWrist;
             if (netFlags.Value != flags) netFlags.Value = flags;
             Vector2 mv = LocalPlanarVelocity;
             if ((netMove.Value - mv).sqrMagnitude > 0.0025f) netMove.Value = mv;

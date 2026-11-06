@@ -27,6 +27,8 @@ namespace SubGame
         [SerializeField] private Gauge fuel = new Gauge();
         [SerializeField] private Gauge hull = new Gauge();
         [SerializeField] private Gauge speed = new Gauge();
+        [Tooltip("The air banks' pressure, 0-200 bar (milestone 3). It reads the banks whatever the engine does.")]
+        [SerializeField] private Gauge air = new Gauge();
         [SerializeField] private float depthFullScale = 300f;   // matches the printed dial (build_gauges.py)
         [SerializeField] private float needleSmoothTime = 0.35f;
         [SerializeField] private float tremble = 0.006f;
@@ -56,6 +58,7 @@ namespace SubGame
             Init(fuel);
             Init(hull);
             Init(speed);
+            Init(air);
         }
 
         private static void Init(Gauge g)
@@ -93,7 +96,12 @@ namespace SubGame
             Drive(fuel, power ? vessel.Fuel01 : 0f, t, 1.7f, dt);
             Drive(hull, vessel.Hull01, t, 3.1f, dt);
             Drive(speed, Mathf.Clamp01(Mathf.Abs(vessel.ForwardSpeed) / Mathf.Max(1f, vessel.Stats.maxSpeed * 1.25f)), t, 4.3f, dt);
+            Drive(air, vessel.Air01, t, 5.9f, dt);
         }
+
+        /// <summary>Where the air gauge's needle points, 0..1 of its sweep (the playtest bot reads it).</summary>
+        public float AirNeedle => air.value;
+        public bool HasAirGauge => air.needle != null;
 
         private void Drive(Gauge g, float target01, float time, float seed, float dt)
         {

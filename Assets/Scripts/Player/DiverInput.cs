@@ -11,7 +11,7 @@ namespace SubGame
     {
         [SerializeField] private InputActionAsset actions;
 
-        private InputAction move, look, jump, sprint, interact, drop, ascend, descend, pause;
+        private InputAction move, look, jump, sprint, interact, drop, ascend, descend, pause, wrist;
         private InputAction throttle, yaw, pitch, vertical, lights, exitSeat, sonar, releaseClamps;
 
         public Vector2? OverrideMove { get; set; }
@@ -25,6 +25,8 @@ namespace SubGame
         public bool AscendHeld => Held(ascend);
         public bool DescendHeld => Held(descend);
         public bool PausePressed => Pressed(pause);
+        /// <summary>Held to raise the left forearm and read the bail-out bottle's wrist gauge (milestone 3).</summary>
+        public bool WristHeld => Held(wrist);
 
         public float Throttle => Read1(throttle);
         public float Yaw => Read1(yaw);
@@ -55,6 +57,7 @@ namespace SubGame
             ascend = actions.FindAction("Player/Ascend", true);
             descend = actions.FindAction("Player/Descend", true);
             pause = actions.FindAction("Player/Pause", true);
+            wrist = actions.FindAction("Player/Wrist", false);
             throttle = actions.FindAction("Submarine/Throttle", true);
             yaw = actions.FindAction("Submarine/Yaw", true);
             pitch = actions.FindAction("Submarine/Pitch", true);

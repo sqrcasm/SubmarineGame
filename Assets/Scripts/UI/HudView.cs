@@ -1,3 +1,4 @@
+using SubGame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UIElements;
@@ -26,6 +27,11 @@ namespace SubGame
         private readonly VisualElement assist;
         private readonly Label assistHull, assistFuel, assistDepth, assistCourse, assistState;
         private readonly VisualElement assistHullKey, assistFuelKey, assistCourseKey, assistStateKey;
+        private readonly Label assistAir, assistBottle;
+        private readonly VisualElement assistAirKey, assistBottleKey;
+        private int lastAir = int.MinValue, lastBottle = int.MinValue;
+        private readonly CachedText bar = new CachedText(v => v.ToString("000") + " BAR");
+        private readonly CachedText seconds = new CachedText(v => v.ToString("00") + " S");
 
         private DiverController cachedLocal;
         private DiverInteractor cachedInteractor;
@@ -68,6 +74,13 @@ namespace SubGame
             assistHull = UiBuild.Text(assist, string.Empty, "assist__value");
             assistFuelKey = UiBuild.Text(assist, "FUEL", "assist__key");
             assistFuel = UiBuild.Text(assist, string.Empty, "assist__value");
+            // Milestone 3: the banks (aboard and in the water at sea) and the bail-out bottle (while on it).
+            assistAirKey = UiBuild.Text(assist, "AIR", "assist__key");
+            assistAir = UiBuild.Text(assist, string.Empty, "assist__value");
+            assistBottleKey = UiBuild.Text(assist, "BOTTLE", "assist__key");
+            assistBottle = UiBuild.Text(assist, string.Empty, "assist__value assist__value--caution");
+            UiBuild.Show(assistBottleKey, false);
+            UiBuild.Show(assistBottle, false);
             UiBuild.Text(assist, "DEPTH", "assist__key");
             assistDepth = UiBuild.Text(assist, string.Empty, "assist__value");
             assistCourseKey = UiBuild.Text(assist, "COURSE", "assist__key");
@@ -253,18 +266,49 @@ namespace SubGame
                                 + " · " + range.ToString("0000") + " M · " + vertical;
         }
 
+        /// <summary>The banks in bar, aboard or in the water while the boat is away, and the bottle's seconds while on it.</summary>
+        private void TickAssistAir(DiverController local, SubmarineVessel sub, bool aboard)
+        {
+            bool showAir = sub != null && (aboard || !sub.IsDocked);
+            UiBuild.Show(assistAirKey, showAir);
+            UiBuild.Show(assistAir, showAir);
+            if (showAir)
+            {
+                int a = Mathf.RoundToInt(sub.AirBar);
+                if (a != lastAir)
+                {
+                    lastAir = a;
+                    assistAir.text = bar.Get(a);
+                    assistAir.EnableInClassList("assist__value--caution", sub.AirAtReserve && sub.HasAir);
+                    assistAir.EnableInClassList("assist__value--danger", !sub.HasAir);
+                }
+            }
+
+            DiverBreath breath = local.Breath;
+            bool bottle = breath.mode == BreathMode.Bottle || breath.mode == BreathMode.Drowning;
+            UiBuild.Show(assistBottleKey, bottle);
+            UiBuild.Show(assistBottle, bottle);
+            if (!bottle) return;
+            int s = Mathf.CeilToInt(breath.bottle);
+            if (s == lastBottle) return;
+            lastBottle = s;
+            assistBottle.text = seconds.Get(s);
+        }
+
         private void TickAssist(DiverController local, bool hidden)
         {
             bool on = GameSettings.AssistHud && local != null && !hidden;
             SubmarineVessel sub = SubmarineVessel.Main;
             bool aboard = on && sub != null && local.CurrentInterior != null && local.CurrentInterior == sub.Interior;
-            bool swimming = on && local.IsSwimming;
+            // Swimming in the pool, or (milestone 3) walking the bottom in lead boots: in the water.
+            bool swimming = on && (local.IsSwimming || local.IsUnderwater);
             UiBuild.Show(assist, aboard || swimming);
             if (!aboard && !swimming) return;
             UiBuild.Show(assistHullKey, aboard);
             UiBuild.Show(assistHull, aboard);
             UiBuild.Show(assistFuelKey, aboard);
             UiBuild.Show(assistFuel, aboard);
+            TickAssistAir(local, sub, aboard);
             int depth;
             if (aboard)
             {
@@ -307,13 +351,18 @@ namespace SubGame
                 clampText = clampKey != null ? "CLAMPED  HOLD " + clampKey : null;
             }
 
-            string state = !aboard ? null
+            BreathMode breath = local.Breath.mode;
+            string state = breath == BreathMode.Drowning ? "NO AIR"
+                : breath == BreathMode.Bottle ? "ON THE BOTTLE"
+                : breath == BreathMode.Stale ? "CABIN AIR STALE"
+                : !aboard ? (sub != null && !sub.IsDocked && sub.AirAtReserve ? "AIR RESERVE: RECALL" : null)
                 : !sub.HasPower ? "NO FUEL"
                 : sub.Hull01 < 0.25f ? "HULL CRITICAL"
                 : sub.IsReleasePending ? "SEALING HATCH"
                 : sub.IsLaunching ? "LOWERING"
                 : sub.IsDocked ? clampText
                 : sub.InRecoveryWindow ? "CRADLE: HOLD STILL"
+                : sub.AirAtReserve ? "AIR RESERVE"
                 : null;
             if (!ReferenceEquals(state, lastState))
             {
