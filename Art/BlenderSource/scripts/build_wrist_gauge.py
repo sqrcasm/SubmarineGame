@@ -19,7 +19,11 @@ from blib import MB, mesh_at, trs  # noqa: E402
 OUT = os.path.join(blib.ROOT, "Assets", "Art", "Props")
 BRASS, BLACK, LEATHER, FACE, GLASS, RED = "M_Kit_Brass", "M_Black", "M_Kit_Leather", "M_Gauge_Air", "M_Sub_GaugeGlass", "M_Emit_Red"
 blib.FLAT[FACE] = blib.FLAT["M_Gauge_Face"]
-CUFF_R = 0.052          # the suit's rubber cuff, which the strap wraps (tuned against the diver's mesh in game)
+# The strap wraps the sleeve at this radius, in model units (the gauge is drawn at 1.25x). Fitted in milestone 3, pass 1, to
+# the first-person arms' cross-section in the reading pose (the wrist bot's strap fit): the smallest circle round the
+# sleeve under the band's arc is 53.9 mm, 12.5 mm toward the thumb from the old axis. At 52 mm, centred on the back of
+# the hand, the sleeve stood up to 13 mm through the band on the thumb side. DiverWristGauge places the pivot to match.
+CUFF_R = 0.0555
 CASE_R = 0.027
 CASE_D = 0.014          # case depth above the strap
 STRAP_W = 0.022

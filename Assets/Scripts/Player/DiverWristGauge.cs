@@ -15,8 +15,10 @@ namespace SubGame
     public sealed class DiverWristGauge : MonoBehaviour
     {
         [SerializeField] private GameObject model;
-        [Tooltip("The cuff's radius under the strap, metres (the suit's rubber cuff at the wrist).")]
-        [SerializeField] private float cuffRadius = 0.06f;
+        [Tooltip("How far out from the wrist joint, over the back of the hand, the strap's top sits (metres).")]
+        [SerializeField] private float cuffRadius = 0.0669f;
+        [Tooltip("How far toward the thumb the strap's top sits (metres): the forearm's ridge is off the back of the hand's line.")]
+        [SerializeField] private float thumbward = 0.0156f;
         [Tooltip("How far back from the wrist joint, toward the elbow, the strap sits.")]
         [SerializeField] private float behindWrist = 0.05f;
         [SerializeField] private float scale = 1.25f;
@@ -61,7 +63,9 @@ namespace SubGame
             go.name = "WristGauge";
             gauge = go.transform;
             float handScale = Mathf.Max(1e-4f, hand.lossyScale.x);
-            gauge.localPosition = (-fingers * behindWrist + back * cuffRadius) / handScale;
+            // Milestone 3, pass 1: the strap's circle centred on the sleeve's measured cross-section (build_wrist_gauge.py's
+            // CUFF_R), which sits toward the thumb from the back of the hand; centred on the hand, the sleeve came through it.
+            gauge.localPosition = (-fingers * behindWrist + back * cuffRadius + thumb * thumbward) / handScale;
             // The dial looks out of the back of the wrist, the strap round the forearm, and it reads as a watch does on a left
             // wrist held across the chest: 12 o'clock to the little finger's side (the far side), 3 o'clock to the hand.
             // (First built with 12 to the thumb: in the reading pose that's the near side, and the dial read upside down.)
