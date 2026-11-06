@@ -15,7 +15,7 @@ MonoBehaviour:
   startingMoney: 600
   startingFuelFraction: 0.7
   startingHullFraction: 1
-  fuelPricePerLiter: 2
+  fuelPricePerLiter: 1.5
   repairPricePerHullPoint: 4
   towFeeFraction: 0.25
   towFeeMinimum: 60
@@ -29,8 +29,8 @@ MonoBehaviour:
   quotaStep: 50
   divesPerCycle: 3
   crewQuotaMultipliers:
-  - 0.6
-  - 0.85
+  - 0.65
+  - 0.65
   - 1
   brokerRate: 0.65
   companyRate: 1

@@ -275,13 +275,15 @@ namespace SubGame.Core
 
         /// <summary>
         /// A ledger the server has just loaded or created. Opens the contract if it has none, and ends a dive that was
-        /// under way when it was saved: the sub always comes back in the cradle, so quitting at sea is the same as
-        /// coming home, and the dive is used. A sub that could only have come home on the tow (a dry tank, or a hull that
-        /// had given way) is charged for it, and a breach floods the hold, as at sea (pass 2: quitting was a free tow),
-        /// unless the line was already on and paid for when the session closed (pass 3). True when the state changed.
+        /// under way when it was saved: the sub always comes back in the cradle, and the dive is used. A sub that could
+        /// only have come home on the tow (a dry tank, or a hull that had given way) is charged for it, and a breach floods
+        /// the hold, as at sea (pass 2: quitting was a free tow), unless the line was already on and paid for when the
+        /// session closed (pass 3). Otherwise she sails home from the plotted ruin (D-134). True when the state changed.
         /// </summary>
         public bool Resume(int crew)
         {
+            ResumeFuelHome = ResumeAirHome = 0f;
+            ResumeAirGaveOut = false;
             bool changed = OpenContract(crew);
             // A save from before the air banks (version 2) has no charge recorded: the banks are charged full (milestone 3).
             if (state.subAir < 0f)
@@ -294,12 +296,56 @@ namespace SubGame.Core
             {
                 bool breached = state.subHull <= BreachedHull, dry = state.subFuel <= FuelModel.DryTank;
                 if (breached) Breach();
-                if (breached || dry) ChargeTow();
+                if (breached || dry || state.towPaid) ChargeTow();
+                else SailHome();
                 changed |= EndDive().Success;
             }
 
             changed |= SetCrew(crew);
             return changed;
+        }
+
+        /// <summary>Litres of fuel the last <see cref="Resume"/> burned bringing the boat home (D-134); 0 when she wasn't
+        /// at sea or the tow brought her.</summary>
+        public float ResumeFuelHome { get; private set; }
+
+        /// <summary>Cubic metres of air the boat drew on that trip home (D-134).</summary>
+        public float ResumeAirHome { get; private set; }
+
+        /// <summary>The last <see cref="Resume"/>'s trip home outlasted the air: the crew blacked out on the way and the tow
+        /// brought her in (pass 1, R1-4).</summary>
+        public bool ResumeAirGaveOut { get; private set; }
+
+        /// <summary>
+        /// A session closed at sea (D-134, the owner's call; D-106 had left it free): the boat sails home from the plotted
+        /// ruin at the planned cruise, burning that trip's fuel and the boat's air for its minutes, as the crew would have
+        /// sailing it. She gets as far as her fuel goes, and as far as her crew can breathe: the banks, then the stale
+        /// cabin's grace and harm (a quit at zero air was a free rescue, pass 1, R1-4). Short of home either way, the tow
+        /// brings her the rest for its fee. The boat's position and the crew's breathing aren't saved, so the trip is
+        /// always the ruin's and the stale clock starts fresh.
+        /// </summary>
+        private void SailHome()
+        {
+            ResumeAirGaveOut = false;
+            MapDefinition map = config.FindMap(state.selectedMapId);
+            if (map == null) return;
+            SubmarineStats stats = CurrentStats;
+            float trip = FuelModel.RoundTrip(config.SubmarineStats, stats, map.DistanceMeters) * 0.5f;
+            float seconds = AirModel.CruiseSeconds(stats, map.DistanceMeters);
+            if (trip <= 0f || seconds <= 0f) return;
+            // The shares of the trip her fuel and her crew's air cover.
+            float byFuel = state.subFuel - trip > FuelModel.DryTank ? 1f : Mathf.Clamp01(state.subFuel / trip);
+            float draw = AirModel.BoatDraw(config, true) / 60f;
+            float breathable = (draw > 0f ? state.subAir / draw : float.PositiveInfinity) + config.StaleGraceSeconds + config.StaleHarmSeconds;
+            float byAir = breathable >= seconds ? 1f : Mathf.Clamp01(breathable / seconds);
+            float sailed = Mathf.Min(byFuel, byAir);
+            ResumeFuelHome = Mathf.Min(state.subFuel, trip * sailed);
+            state.subFuel = byFuel < 1f && byFuel <= byAir ? 0f : Mathf.Max(0f, state.subFuel - ResumeFuelHome);
+            float air = draw * seconds * sailed;
+            ResumeAirHome = Mathf.Min(state.subAir, air);
+            state.subAir = Mathf.Max(0f, state.subAir - air);
+            ResumeAirGaveOut = byAir < 1f && byAir < byFuel;
+            if (sailed < 1f) ChargeTow();
         }
 
         /// <summary>At or below this the hull has given way. The submarine's breach check and <see cref="Resume"/> share it

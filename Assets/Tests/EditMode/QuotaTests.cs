@@ -196,15 +196,104 @@ namespace SubGame.Tests
             Assert.IsFalse(state.expeditionStarted);
         }
 
-        [Test]
-        public void Resume_AtSeaWithFuel_IsAFreeTripHome()
+        /// <summary>The fuel and the boat's air for the trip home from the plotted ruin at the planned cruise (D-134).</summary>
+        private (float fuel, float air) TripHome()
         {
+            SubmarineStats stats = economy.CurrentStats;
+            float distance = data.Config.FindMap(state.selectedMapId).DistanceMeters;
+            return (FuelModel.RoundTrip(data.Stats, stats, distance) * 0.5f,
+                    data.Config.AirBoatDraw * AirModel.CruiseSeconds(stats, distance) / 60f);
+        }
+
+        [Test]
+        public void Resume_AtSeaWithFuel_SailsHomeFromThePlottedRuin()
+        {
+            // D-134 (the owner's call; D-106 had left it free): a quit at the ruin no longer saves the trip home.
             state.money = 400;
             Assert.IsTrue(economy.BeginDive().Success);
             state.cargoHold.Add(new ScrapRecord("scrap_gear", 50));
-            Assert.IsTrue(new EconomyService(data.Config, state).Resume(1));
-            Assert.AreEqual(400, state.money, "with fuel in the tank the boat could have come home on its own");
-            Assert.AreEqual(1, state.cargoHold.Count);
+            float fuel0 = state.subFuel, air0 = state.subAir;
+            (float fuel, float air) trip = TripHome();
+            Assert.Greater(fuel0 - trip.fuel, 10f, "the test's tank covers the trip");
+            var resumed = new EconomyService(data.Config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.AreEqual(400, state.money, "she sails home on her own fuel: no fee");
+            Assert.AreEqual(1, state.cargoHold.Count, "the hold is kept");
+            Assert.AreEqual(fuel0 - trip.fuel, state.subFuel, 0.01f, "the trip home's fuel is burned");
+            Assert.AreEqual(air0 - trip.air, state.subAir, 0.01f, "and the boat's air for its minutes");
+            Assert.AreEqual(trip.fuel, resumed.ResumeFuelHome, 0.01f);
+            Assert.AreEqual(trip.air, resumed.ResumeAirHome, 0.01f);
+            Assert.AreEqual(2, state.divesLeft, "the dive counts");
+            Assert.IsFalse(state.expeditionStarted);
+        }
+
+        [Test]
+        public void Resume_AtSeaShortOfFuelForTheTripHome_RunsDryAndIsTowed()
+        {
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            (float fuel, float air) trip = TripHome();
+            state.subFuel = trip.fuel * 0.4f;
+            state.subAir = 2f;
+            var resumed = new EconomyService(data.Config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.AreEqual(300, state.money, "the tow brings her the rest of the way: a quarter of 400");
+            Assert.AreEqual(0f, state.subFuel, "the tank ran dry on the way");
+            Assert.AreEqual(trip.fuel * 0.4f, resumed.ResumeFuelHome, 0.01f);
+            Assert.AreEqual(0f, state.subAir, 1e-4f, "the banks never go below zero");
+            Assert.AreEqual(2f, resumed.ResumeAirHome, 1e-4f, "air drawn for the part she sailed, what the banks held");
+            Assert.AreEqual(2, state.divesLeft);
+        }
+
+        [Test]
+        public void Resume_AtSeaWithTheBanksEmpty_SailsHomeInAStaleCabin_ButNoFurtherThanTheCabinAllows()
+        {
+            // Pass 1, R1-4: a quit at zero air was a free rescue. The crew aboard sails on the banks and then the stale cabin's
+            // grace and harm; a trip home longer than that ends in the whole crew's blackout on the way, and the tow.
+            GameConfig config = data.Config;
+            float cabin = config.StaleGraceSeconds + config.StaleHarmSeconds;
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            state.subAir = 0f;
+            var resumed = new EconomyService(config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.Less(AirModel.CruiseSeconds(economy.CurrentStats, data.Trench.DistanceMeters), cabin, "the trench is near");
+            Assert.AreEqual(400, state.money, "the trench's trip home fits in the stale cabin: no fee");
+            Assert.IsFalse(resumed.ResumeAirGaveOut);
+
+            // A far ruin, 1,500 m: 333 s home at the planned cruise, against 210 s of stale cabin.
+            data.Locked.EditorSetup("basilica", "Sunken Basilica", "", "", 1500f, 400f, 3, false, null);
+            state.selectedMapId = "basilica";
+            Assert.IsTrue(resumed.BeginDive().Success);
+            state.subFuel = 200f;
+            state.subAir = 0f;
+            float seconds = AirModel.CruiseSeconds(economy.CurrentStats, 1500f);
+            (float fuel, float air) trip = TripHome();
+            Assert.Greater(seconds, cabin);
+            var again = new EconomyService(config, state);
+            Assert.IsTrue(again.Resume(1));
+            Assert.IsTrue(again.ResumeAirGaveOut, "the crew blacks out on the way");
+            Assert.AreEqual(300, state.money, "and the tow brings her in: a quarter of 400");
+            Assert.AreEqual(trip.fuel * cabin / seconds, again.ResumeFuelHome, 0.5f, "the fuel for the part she sailed");
+            Assert.AreEqual(200f - again.ResumeFuelHome, state.subFuel, 0.01f);
+            Assert.AreEqual(0f, state.subAir);
+        }
+
+        [Test]
+        public void Resume_AfterTheTowWasPaid_DoesNotSailHomeAsWell()
+        {
+            // The whole crew blacked out (D-127) with fuel in the tank: the tow was called and paid, and the session closed
+            // during its winch. The tow is bringing her; the trip home isn't burned on top.
+            state.money = 400;
+            Assert.IsTrue(economy.BeginDive().Success);
+            Assert.AreEqual(100, economy.ChargeTow(), "the line goes on");
+            float fuel0 = state.subFuel, air0 = state.subAir;
+            var resumed = new EconomyService(data.Config, state);
+            Assert.IsTrue(resumed.Resume(1));
+            Assert.AreEqual(300, state.money, "charged once");
+            Assert.AreEqual(fuel0, state.subFuel, "no trip home burned");
+            Assert.AreEqual(air0, state.subAir);
+            Assert.AreEqual(0f, resumed.ResumeFuelHome);
         }
 
         [Test]

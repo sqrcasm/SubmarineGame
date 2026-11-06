@@ -16,7 +16,7 @@ namespace SubGame.Core
         [SerializeField, Range(0f, 1f)] private float startingHullFraction = 1f;
 
         [Header("Prices")]
-        [SerializeField] private float fuelPricePerLiter = 2f;
+        [SerializeField] private float fuelPricePerLiter = 1.5f;
         [SerializeField] private float repairPricePerHullPoint = 4f;
         [Tooltip("The emergency tow takes this share of the funds...")]
         [SerializeField, Range(0f, 1f)] private float towFeeFraction = 0.25f;
@@ -42,7 +42,7 @@ namespace SubGame.Core
         [Tooltip("Dives per cycle. The audit is the day the last one docks (or is towed home).")]
         [SerializeField, Min(1)] private int divesPerCycle = 3;
         [Tooltip("Quota multiplier by crew size: element 0 is a solo crew, element 1 two, and the last covers every larger crew.")]
-        [SerializeField] private float[] crewQuotaMultipliers = { 0.6f, 0.85f, 1f };
+        [SerializeField] private float[] crewQuotaMultipliers = { 0.65f, 0.65f, 1f };
         [Tooltip("Share of the scrap value Old Marta pays at the salvage exchange; her broker's cut is the rest.")]
         [SerializeField, Range(0f, 1f)] private float brokerRate = 0.65f;
         [Tooltip("Share of the scrap value the Company pays, on audit day only.")]
