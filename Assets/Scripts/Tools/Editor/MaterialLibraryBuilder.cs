@@ -249,6 +249,21 @@ namespace SubGame.EditorTools
             scaleFace.enableInstancing = true;
             EditorUtility.SetDirty(scaleFace);
 
+            // Milestone 3: the air dials (AIR BANKS on the dash, BAIL-OUT on the diver's wrist), the same printed face on
+            // their own 2 x 1 texture, so the shared dial atlas and every prop mapped onto it stay as they are.
+            Material airFace = GetOrCreate("M_Gauge_Air", lit);
+            Texture2D airDials = LoadTex("Props/T_Gauge_Air_BC");
+            airFace.SetTexture("_BaseMap", airDials);
+            airFace.SetColor("_BaseColor", new Color(0.8f, 0.78f, 0.75f));
+            airFace.SetFloat("_Smoothness", 0.55f);
+            airFace.SetFloat("_Metallic", 0f);
+            airFace.SetTexture("_EmissionMap", airDials);
+            airFace.SetColor("_EmissionColor", new Color(0.11f, 0.08f, 0.04f));
+            airFace.globalIlluminationFlags = MaterialGlobalIlluminationFlags.BakedEmissive;
+            SetKeyword(airFace, "_EMISSION", true);
+            airFace.enableInstancing = true;
+            EditorUtility.SetDirty(airFace);
+
             // Annunciator lenses at the helm (build_annunciators.py atlas, playtest pass C). Dark tinted glass with an
             // opaque legend; the backlight is the emission map, coloured and switched per lamp by HelmDisplay.
             Material lamp = GetOrCreate("M_Helm_Annunciator", lit);
@@ -270,6 +285,9 @@ namespace SubGame.EditorTools
             // through a property block. Same emission rule as the annunciators.
             Jewel(lit, "M_Lamp_JewelAmber", new Color(0.42f, 0.2f, 0.03f));
             Jewel(lit, "M_Lamp_JewelGreen", new Color(0.09f, 0.24f, 0.12f));
+            // Milestone 3: the air gauge's reserve jewel on the dash, red glass. (First built in the emergency bulbs' red,
+            // whose bright base read as lit with the banks full.)
+            Jewel(lit, "M_Lamp_JewelRed", new Color(0.3f, 0.04f, 0.03f));
 
             // Mesh decals (build_decals.py atlas, pass D2): rust streaks, grime washes, rust blooms, hull numbers. Alpha
             // blended but drawn in the opaque queue (2450) so the underwater pass absorbs them with the hull; no shadows.

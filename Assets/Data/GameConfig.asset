@@ -35,6 +35,19 @@ MonoBehaviour:
   brokerRate: 0.65
   companyRate: 1
   overtimeRate: 0.2
+  startingAirFraction: 1
+  airPricePerCubicMetre: 0.85
+  airBoatDraw: 6
+  airDiverDraw: 0.029
+  airDepthScale: 10
+  airReserveFraction: 0.25
+  recallRepeatSeconds: 60
+  bottleSeconds: 60
+  bottleRefillSeconds: 10
+  staleGraceSeconds: 90
+  staleHarmSeconds: 120
+  drownSeconds: 15
+  distressRecoverSeconds: 20
   submarineStats: {fileID: 11400000, guid: a678b2572058fcc4caac3d1e228a8689, type: 2}
   items:
   - {fileID: 11400000, guid: 8bada106d027a1a49a8b75521405e7a1, type: 2}

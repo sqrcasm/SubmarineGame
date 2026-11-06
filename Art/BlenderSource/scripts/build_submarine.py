@@ -40,6 +40,9 @@ BULB, TEAL, AMBER, REDBULB, FACE, CHART, LENS = ("M_Emit_Tungsten", "M_Emit_Teal
 blib.MAT_TEX["M_Prop_Chart"] = ("Props/T_Prop_Chart_BC", "Kit/T_Kit_Paint_N", "Kit/T_Kit_Paint_MAS")
 blib.FLAT["M_Sub_HeadlightLens"] = ((1.0, 0.95, 0.85), 0.0, 0.1, 10.0)
 blib.MAT_TEX["M_Sub_Hull"] = "Kit/T_Kit_IronPlate"
+blib.FLAT["M_Gauge_Air"] = blib.FLAT["M_Gauge_Face"]   # milestone 3: the air dials' own texture (build_gauges.py -- air)
+RESERVE_JEWEL = "M_Lamp_JewelRed"                         # milestone 3: the air gauge's reserve jewel, dark red glass
+blib.FLAT[RESERVE_JEWEL] = ((0.3, 0.04, 0.03), 0.0, 0.12, 0.0)
 blib.TILE["M_Sub_Hull"] = (4.0, 4.0)
 HULL = "M_Sub_Hull"
 ORANGE, ANTIF, DECAL = "M_Sub_PaintOrange", "M_Sub_AntiFouling", "M_Decal_Grime"
@@ -1637,7 +1640,7 @@ def needle_body(mb, length, m=blib.IDENTITY, z0=0.009):
              m=m @ trs((0, 0, 0), (90, 0, 0)))
 
 
-def gauge(mb, center, rot, radius, cell, static_value=None, segs=(20, 24)):
+def gauge(mb, center, rot, radius, cell, static_value=None, segs=(20, 24), face=None, cols=None, rows=None):
     """Turned brass bezel, printed face, dark seat ring and a domed glass. Decorative gauges (static_value 0..1) get a
     fixed needle. The helm gauges' needles are separate objects that SubInstruments animates over the same
     -135..+135 degree sweep, between the face and the glass.
@@ -1651,17 +1654,19 @@ def gauge(mb, center, rot, radius, cell, static_value=None, segs=(20, 24)):
     mb.lathe([(ri, -0.005), (ro, -0.005), (ro, 0.045), (ro * 0.985, 0.058), (ro * 0.95, 0.065), (ri * 1.04, 0.063),
               (ri, 0.056), (ri, 0.012)], BRASS, segments=seg, m=lathe_m)
     rf = radius * 0.88
+    # Milestone 3: a dial on another atlas (the air dials' own texture) passes its material and layout.
+    face, cols, rows = face or FACE, cols or DIAL_COLS, rows or DIAL_ROWS
     mb.cylinder((0, 0, -0.02), (0, 0, 0.01), rf, FACE, segments=seg, caps=False, m=m)
     # Printed face mapped onto its atlas cell. The face looks along +Z, so a viewer in front has +X on their left:
     # U runs from +X to -X.
-    col, row = cell % DIAL_COLS, cell // DIAL_COLS
+    col, row = cell % cols, cell // cols
     pts, uvs = [], []
     for k in range(seg):
         a = 2 * math.pi * k / seg
         x, y = rf * math.cos(a), rf * math.sin(a)
         pts.append((x, y, 0.01))
-        uvs.append(((col + 0.5 - 0.5 * x / rf) / DIAL_COLS, 1.0 - (row + 0.5 - 0.5 * y / rf) / DIAL_ROWS))
-    mb.poly(pts, FACE, normal_u=(0, 0, 1), m=m, uvs=uvs)
+        uvs.append(((col + 0.5 - 0.5 * x / rf) / cols, 1.0 - (row + 0.5 - 0.5 * y / rf) / rows))
+    mb.poly(pts, face, normal_u=(0, 0, 1), m=m, uvs=uvs)
     # dark seat ring round the face's edge, then the glass seated under the lip, above the needle
     mb.lathe([(rf, 0.0105), (ri * 0.995, 0.0105), (ri * 0.995, 0.016), (rf * 0.955, 0.0112)], BLACK, segments=seg,
              m=lathe_m)
@@ -1686,11 +1691,19 @@ def lever_obj(name, base, rot, length, knob_mat, parent):
     return mesh_at(name, trs(base, rot), body, parent=parent, weighted=False)
 
 
-# Annunciator lamps beside the dash CRT (playtest pass C, UI-002): lens name -> (atlas cell in T_Helm_Annunciator_BC,
-# panel-local centre). Panel +X is the pilot's left. Caution and OK pair up top (CLAMPED | CLEAR), the danger and
-# caution lamps sit under them beside their gauges (HULL left, FUEL right). HelmDisplay drives each lens' emission.
-ANNUNCIATOR_CELLS = {"Lamp_Clamped": (0, (0.305, 0.095)), "Lamp_Clear": (1, (-0.305, 0.095)),
-                     "Lamp_Hull": (2, (0.305, -0.035)), "Lamp_Fuel": (3, (-0.305, -0.035))}
+# Annunciator lamps on the dash (playtest pass C, UI-002): lens name -> (atlas cell in T_Helm_Annunciator_BC,
+# panel-local centre). Panel +X is the pilot's left. Milestone 3 moves them into one row over the CRT (CLAMPED, HULL |
+# FUEL, CLEAR: each warning on the side of its gauge), which gives the dials three slots a side; the CRT drops 6 cm to
+# make room. Under the CRT (the first try) the row fell below a seated pilot's view. HelmDisplay drives each lens.
+ANNUNCIATOR_CELLS = {"Lamp_Clamped": (0, (0.165, 0.205)), "Lamp_Clear": (1, (-0.165, 0.205)),
+                     "Lamp_Hull": (2, (0.055, 0.205)), "Lamp_Fuel": (3, (-0.055, 0.205))}
+CRT_Y = -0.03          # the dash CRT's centre on the panel (0.03 before milestone 3)
+# The dash's dials, panel-local x (milestone 3): AIR BANKS beside the CRT on the pilot's left, where it is read without
+# turning the head (GameplayLoop pillar 3, "one clock you can see"), then HULL and SPEED; FUEL and DEPTH on the right,
+# and the right's outer slot left for the hydrophone's noise needle (milestone 5).
+DASH_GAUGES = {"Air": 0.385, "Hull": 0.665, "Speed": 0.945, "Fuel": -0.385, "Depth": -0.665}
+DASH_W = 2.24
+AIR_FACE, AIR_COLS, AIR_ROWS = "M_Gauge_Air", 2, 1     # build_gauges.py -- air: T_Gauge_Air_BC (AIR BANKS, BAIL-OUT)
 LENS_W, LENS_H = 0.09, 0.045
 
 
@@ -1745,30 +1758,44 @@ def build_cockpit(parent):
     mb.box((0, FLOOR + 0.36, cz + 0.12), (2.9, 0.72, 0.42), WOOD, bevel=0.02)
     mb.box((0, FLOOR + 0.74, cz + 0.12), (2.96, 0.05, 0.48), BRASS, bevel=0.01)
     panel = trs((0, FLOOR + 0.92, cz), (-35, 180, 0))
-    mb.box((0, 0, -0.03), (2.1, 0.5, 0.06), BLACK, bevel=0.015, m=panel)
-    mb.box((0, -0.27, -0.03), (2.12, 0.04, 0.08), BRASS, m=panel)
-    mb.box((0, 0.27, -0.03), (2.12, 0.04, 0.08), BRASS, m=panel)
+    mb.box((0, 0, -0.03), (DASH_W, 0.5, 0.06), BLACK, bevel=0.015, m=panel)
+    mb.box((0, -0.27, -0.03), (DASH_W + 0.02, 0.04, 0.08), BRASS, m=panel)
+    mb.box((0, 0.27, -0.03), (DASH_W + 0.02, 0.04, 0.08), BRASS, m=panel)
     # Fitted to the desk (playtest PT-002): the old box was 23.5 cm taller than the desk and enclosed the clamp lever,
     # so the interaction ray hit the console instead of the lever.
     col_box("Cockpit", (0, FLOOR + 0.385, cz + 0.12), (2.96, 0.77, 0.5))
-    # Spread a little (playtest pass C) to make room for the annunciator lamps between the CRT and the inner gauges.
-    gauges = {"Depth": -0.82, "Fuel": -0.5, "Hull": 0.5, "Speed": 0.82}
+    # Three dials a side of the CRT since milestone 3 (DASH_GAUGES); the annunciators sit in a row over the CRT.
     from mathutils import Vector
     rot_panel = (-35, 180, 0)
-    for name, x in gauges.items():
+    for name, x in DASH_GAUGES.items():
         c = panel @ Vector((x, 0.02, 0.0))
-        gauge(mb, tuple(c), rot_panel, 0.13, DIAL_CELLS[name])
+        if name == "Air":
+            gauge(mb, tuple(c), rot_panel, 0.13, 0, face=AIR_FACE, cols=AIR_COLS, rows=AIR_ROWS)
+        else:
+            gauge(mb, tuple(c), rot_panel, 0.13, DIAL_CELLS[name])
         needle_obj(f"Needle_{name}", tuple(panel @ Vector((x, 0.02, 0.035))), rot_panel, 0.105, parent)
-    # sonar CRT in the middle
-    mb.box((0, 0.03, 0.0), (0.46, 0.38, 0.04), GREEN, bevel=0.02, m=panel)
-    for (bx, by, bw, bh) in ((0, 0.19, 0.42, 0.03), (0, -0.13, 0.42, 0.03), (-0.2, 0.03, 0.03, 0.32), (0.2, 0.03, 0.03, 0.32)):
+    # The air gauge's reserve lamp (milestone 3): a red jewel in a brass bezel over the dial, which HelmDisplay lights
+    # below the reserve line and blinks at empty.
+    jm = panel @ trs((DASH_GAUGES["Air"], 0.205, 0.0))
+    mb.ring((0, 0, 0.004), (0, 0, 1), 0.021, 0.0135, 0.008, BRASS, segments=20, m=jm)
+    mb.cylinder((0, 0, 0.0), (0, 0, 0.003), 0.0135, BLACK, segments=20, m=jm)
+
+    def reserve_jewel(jb):
+        prof = [(0.0, 0.0), (0.013, 0.0), (0.0126, 0.002), (0.0108, 0.0048), (0.0072, 0.0068), (0.0, 0.0078)]
+        jb.lathe(prof, RESERVE_JEWEL, segments=20, m=blib._frame((0, 0, 0), (0, 0, 1)))
+    mesh_at("Lamp_AirReserve", jm @ trs((0, 0, 0.003)), reserve_jewel, parent=parent, weighted=False)
+    # sonar CRT in the middle, 6 cm lower since milestone 3: the annunciators' row sits over it, at the pilot's sight line
+    # (under it, they fell below a seated pilot's view)
+    cy = CRT_Y
+    mb.box((0, cy, 0.0), (0.46, 0.38, 0.04), GREEN, bevel=0.02, m=panel)
+    for (bx, by, bw, bh) in ((0, cy + 0.16, 0.42, 0.03), (0, cy - 0.16, 0.42, 0.03), (-0.2, cy, 0.03, 0.32), (0.2, cy, 0.03, 0.32)):
         mb.box((bx, by, 0.03), (bw, bh, 0.02), BRASS, m=panel)
 
     def screen(sb):
         # The dash CRT shows text since playtest pass C: U runs from +X to -X (the pilot has +X on their left).
         sb.poly([(-0.185, -0.145, 0.0), (0.185, -0.145, 0.0), (0.185, 0.145, 0.0), (-0.185, 0.145, 0.0)], TEAL, normal_u=(0, 0, 1),
                 uvs=[(1, 0), (0, 0), (0, 1), (1, 1)])
-    mesh_at("Screen_Sonar", panel @ trs((0, 0.03, 0.026)), screen, parent=parent, weighted=False)
+    mesh_at("Screen_Sonar", panel @ trs((0, cy, 0.026)), screen, parent=parent, weighted=False)
     annunciators(mb, panel, parent)
     # levers on the console flanks (rotate around local X)
     # levers on the console wings beside the instrument panel (they rotate around local X)

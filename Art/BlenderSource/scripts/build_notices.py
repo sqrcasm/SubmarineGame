@@ -35,9 +35,11 @@ SPAN = {"Checklist": 2}       # atlas cells across (the rest take one)
 
 # Pre-dive checklist board (metres, Unity space, face toward +Z): plate size, its bottom edge, the lamp columns as
 # fractions across the plate (left to right as read) and the step rows as fractions down it.
-CHECK_W, CHECK_H, CHECK_Y0 = 0.80, 0.40, 1.22
+# Milestone 3 adds step 3 (the air banks): seven rows on a plate grown to 0.88 x 0.44 m, still 2:1 like its two atlas
+# cells, so the jewels' bezels keep 3.7 cm between rows.
+CHECK_W, CHECK_H, CHECK_Y0 = 0.88, 0.44, 1.22
 CHECK_COLS = (0.855, 0.93)
-CHECK_ROWS = (0.33, 0.43, 0.53, 0.63, 0.73, 0.83)
+CHECK_ROWS = (0.31, 0.395, 0.48, 0.565, 0.65, 0.735, 0.82)
 
 # key, style, plate size (w, h) in metres, lines [(text, size relative to the plate height, y from the top 0..1, align,
 # optional {"x": left edge 0..1, "maxw": width 0..1, "font": FONTS key})]
@@ -97,14 +99,15 @@ NOTICES = [
     # Cells 6-7. The steps follow the real launch order; the dash CRT names the release key for the device in hand.
     ("Checklist", "enamel", (CHECK_W, CHECK_H), [
         ("PRE-DIVE CHECKLIST", 0.125, 0.10, "L", {"x": 0.035, "maxw": 0.6, "font": "bold"}),
-        ("NEXT", 0.05, 0.245, "C", {"x": CHECK_COLS[0], "font": "semibold"}),
-        ("DONE", 0.05, 0.245, "C", {"x": CHECK_COLS[1], "font": "semibold"}),
-        ("1   PLOT A COURSE AT THE EXPEDITION BOARD", 0.075, CHECK_ROWS[0], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
-        ("2   FUEL FOR THE ROUND TRIP AT PUMP No. 2", 0.075, CHECK_ROWS[1], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
-        ("3   BOARD THE SUB BY THIS GANGWAY", 0.075, CHECK_ROWS[2], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
-        ("4   TAKE THE HELM", 0.075, CHECK_ROWS[3], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
-        ("5   RELEASE THE CLAMPS FROM THE HELM", 0.075, CHECK_ROWS[4], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
-        ("6   DIVE CLEAR OF THE POOL, FOLLOW THE COURSE", 0.075, CHECK_ROWS[5], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
+        ("NEXT", 0.05, 0.225, "C", {"x": CHECK_COLS[0], "font": "semibold"}),
+        ("DONE", 0.05, 0.225, "C", {"x": CHECK_COLS[1], "font": "semibold"}),
+        ("1   PLOT A COURSE AT THE EXPEDITION BOARD", 0.068, CHECK_ROWS[0], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
+        ("2   FUEL FOR THE ROUND TRIP AT PUMP No. 2", 0.068, CHECK_ROWS[1], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
+        ("3   CHARGE THE AIR BANKS AT PUMP No. 2", 0.068, CHECK_ROWS[2], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
+        ("4   BOARD THE SUB BY THIS GANGWAY", 0.068, CHECK_ROWS[3], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
+        ("5   TAKE THE HELM", 0.068, CHECK_ROWS[4], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
+        ("6   RELEASE THE CLAMPS FROM THE HELM", 0.068, CHECK_ROWS[5], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
+        ("7   DIVE CLEAR OF THE POOL, FOLLOW THE COURSE", 0.068, CHECK_ROWS[6], "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
         ("HARBOURMASTER'S ORDERS.  EVERY CREW, EVERY DIVE.", 0.045, 0.935, "L", {"x": 0.035, "maxw": 0.76, "font": "semibold"}),
     ]),
 ]

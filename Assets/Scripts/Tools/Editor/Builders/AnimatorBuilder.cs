@@ -236,6 +236,7 @@ namespace SubGame.EditorTools
             // They end on the Idle's own upper body, so they run to 96 % before handing back (the settle is in the clip).
             AddAction(asm, empty, carry, "IdleLook", clips.GetValueOrDefault("Idle_Look"), 1f, new Vector3(640, 240, 0), 0.96f);
             AddAction(asm, empty, carry, "IdleGauge", clips.GetValueOrDefault("Idle_Gauge"), 1f, new Vector3(640, 340, 0), 0.96f);
+            AddWristHold(ctrl, asm, empty, clips.GetValueOrDefault("Idle_Gauge"));
 
             // ---------------------------------------------------------------- finger grip, one layer per hand
             foreach ((string layerName, string maskPath, AvatarMaskBodyPart part) in new[]
@@ -340,6 +341,77 @@ namespace SubGame.EditorTools
             AnimatorStateTransition toCarry = s.AddTransition(carry);
             Setup(toCarry, 0.25f, 0.8f);
             toCarry.AddCondition(AnimatorConditionMode.If, 0, "Carrying");
+        }
+
+        /// <summary>Milestone 3: the wrist key holds the left forearm up to read the bail-out bottle's gauge. Idle_Gauge's own
+        /// pose (no new clip), its time driven by WristTime (DiverAnimator holds it at the reading frame), entered from
+        /// the empty layer while the Wrist bool is set and handed back when it clears.</summary>
+        private static void AddWristHold(AnimatorController ctrl, AnimatorStateMachine asm, AnimatorState empty, AnimationClip clip)
+        {
+            if (!ctrl.parameters.Any(p => p.name == "Wrist")) ctrl.AddParameter("Wrist", AnimatorControllerParameterType.Bool);
+            if (!ctrl.parameters.Any(p => p.name == "WristTime")) ctrl.AddParameter("WristTime", AnimatorControllerParameterType.Float);
+            AnimatorState hold = asm.AddState("WristHold", new Vector3(640, 440, 0));
+            hold.motion = clip;
+            hold.timeParameterActive = true;
+            hold.timeParameter = "WristTime";
+            AnimatorStateTransition enter = empty.AddTransition(hold);
+            Setup(enter, 0.2f);
+            enter.AddCondition(AnimatorConditionMode.If, 0, "Wrist");
+            AnimatorStateTransition exit = hold.AddTransition(empty);
+            Setup(exit, 0.4f);
+            exit.AddCondition(AnimatorConditionMode.IfNot, 0, "Wrist");
+            AddWristInterrupts(asm, hold);
+        }
+
+        /// <summary>The idle variations a held wrist key cuts short. Entered only from the empty layer, the raise waited
+        /// for a fidget to play out to 96 %: over a second on the quay, and the PlayMode suite once timed out on it.</summary>
+        private static readonly string[] WristInterrupts = { "IdleLook", "IdleGauge" };
+
+        private static int AddWristInterrupts(AnimatorStateMachine asm, AnimatorState hold)
+        {
+            int added = 0;
+            foreach (ChildAnimatorState child in asm.states)
+            {
+                AnimatorState s = child.state;
+                if (!WristInterrupts.Contains(s.name) || s.transitions.Any(t => t.destinationState == hold)) continue;
+                AnimatorStateTransition cut = s.AddTransition(hold);
+                Setup(cut, 0.2f);
+                cut.AddCondition(AnimatorConditionMode.If, 0, "Wrist");
+                added++;
+            }
+
+            return added;
+        }
+
+        /// <summary>Adds the wrist hold to the built controller in place (no rebuild: Build recreates the asset, and its new
+        /// GUID would break the player prefab's reference), or, where it's there already, its cuts from the idle
+        /// variations.</summary>
+        [MenuItem("SubGame/Build/Upgrade Diver Wrist Hold")]
+        public static string UpgradeWrist()
+        {
+            var ctrl = AssetDatabase.LoadAssetAtPath<AnimatorController>(ControllerPath);
+            if (ctrl == null) return "no controller at " + ControllerPath;
+            AnimatorStateMachine asm = ctrl.layers[1].stateMachine;
+            AnimatorState hold = asm.states.FirstOrDefault(s => s.state.name == "WristHold").state;
+            string done;
+            if (hold != null)
+            {
+                int cuts = AddWristInterrupts(asm, hold);
+                if (cuts == 0) return "WristHold and its cuts already in " + ControllerPath;
+                done = $"added {cuts} cut(s) from the idle variations to WristHold in {ControllerPath}";
+            }
+            else
+            {
+                AnimatorState empty = asm.states.First(s => s.state.name == "Empty").state;
+                AnimationClip clip = AssetDatabase.LoadAllAssetsAtPath(DiverImportSetup.ModelPath).OfType<AnimationClip>().FirstOrDefault(c => c.name == "Idle_Gauge");
+                if (clip == null) return "Idle_Gauge clip missing";
+                AddWristHold(ctrl, asm, empty, clip);
+                done = $"added WristHold to {ControllerPath}: {ctrl.parameters.Length} params";
+            }
+
+            EditorUtility.SetDirty(ctrl);
+            AssetDatabase.SaveAssets();
+            return done;
         }
 
         private static AnimatorState State(AnimatorStateMachine sm, string name, Motion motion, float x, float y)

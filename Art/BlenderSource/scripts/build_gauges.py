@@ -6,9 +6,10 @@ in numpy.
 The scales follow SubInstruments: value 0 at 7:30 sweeping clockwise to value 1 at 4:30 (-135 to +135 degrees from
 12 o'clock, as seen by the pilot). build_submarine.py maps each gauge face onto its cell.
 
-Run: blender -b --factory-startup -P build_gauges.py [-- scale]
+Run: blender -b --factory-startup -P build_gauges.py [-- scale|air]
 Output: Assets/Art/Textures/Props/T_Gauge_Dials_BC.png; with "scale", the salvage exchange's weighing dial (pass D3) on its
-own 512 px texture instead: Assets/Art/Textures/Props/T_Gauge_Scale_BC.png.
+own 512 px texture instead: Assets/Art/Textures/Props/T_Gauge_Scale_BC.png; with "air", milestone 3's two air dials (AIR BANKS,
+BAIL-OUT) on their own 1024 x 512 texture: Assets/Art/Textures/Props/T_Gauge_Air_BC.png.
 """
 import math
 import os
@@ -203,12 +204,34 @@ def draw_dial(i, lettering, bc):
 
 
 SCALE_DIAL = ("Scale", "KILOGRAMS", "SALVAGE EXCHANGE", [(0.0, "0"), (0.2, "10"), (0.4, "20"), (0.6, "30"), (0.8, "40"), (1.0, "50")], 0.04, [(0.9, 1.0)])
+# Milestone 3: the air banks on the dash (0-200 bar, red under the reserve line at 50) and the bail-out bottle on the
+# diver's wrist (the same scale; its 60 s of air read as 200 bar down to empty). Their own 2 x 1 texture, so the shared
+# atlas and every prop mapped onto it stay as they are.
+AIR_DIALS = [
+    ("Air", "AIR BANKS", "BAR", [(0.0, "0"), (0.25, "50"), (0.5, "100"), (0.75, "150"), (1.0, "200")], 0.05, [(0.0, 0.25)]),
+    ("Bottle", "BAIL-OUT", "BAR", [(0.0, "0"), (0.5, "100"), (1.0, "200")], 0.125, [(0.0, 0.25)]),
+]
 
 
 def main():
     global DIALS, COLS, ROWS, W, H, WORLD_CELL
     os.makedirs(blib.PREVIEW_DIR, exist_ok=True)
-    if "scale" in (sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []):
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if "air" in args:
+        DIALS = AIR_DIALS
+        COLS, ROWS = 2, 1
+        W, H = 2 * CELL, CELL
+        WORLD_CELL = 2.0 / COLS
+        lettering = render_lettering()
+        bc = np.zeros((H, W, 3), np.float32)
+        for i in range(len(DIALS)):
+            draw_dial(i, lettering, bc)
+        path = os.path.join(TEX_DIR, "T_Gauge_Air_BC.png")
+        texlib.save_png(path, bc)
+        texlib.save_png(os.path.join(blib.PREVIEW_DIR, "gauge_air_preview.png"), bc)
+        print("GAUGES", path)
+        return
+    if "scale" in args:
         DIALS = [SCALE_DIAL]
         COLS, ROWS = 1, 1
         W, H = CELL, CELL

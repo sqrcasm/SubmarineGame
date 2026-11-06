@@ -375,6 +375,7 @@ GameObject:
   - component: {fileID: 5658457327044422579}
   - component: {fileID: 7844415123929022549}
   - component: {fileID: 3420128970447431629}
+  - component: {fileID: 7785153557244615137}
   m_Layer: 6
   m_Name: Player_Diver
   m_TagString: Untagged
@@ -546,6 +547,13 @@ MonoBehaviour:
   sinkSpeed: 0.3
   chestHeight: 1.25
   climbReach: 2
+  seabedPace: 0.574
+  seabedAcceleration: 1.6
+  seabedDeceleration: 2.4
+  seabedGravity: -3.2
+  seabedHopHeight: 0.3
+  seabedAirControl: 0.35
+  seabedMaxSink: 2.2
   lookSensitivity: 0.09
   gamepadLookSpeed: 140
   minPitch: -80
@@ -567,6 +575,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::SubGame.PlayerInventory
   ShowTopMostFoldoutHeaderGroup: 1
   dropDistance: 0.8
+  dropReach: 120
 --- !u!114 &4056509747206999913
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -607,6 +616,9 @@ MonoBehaviour:
   blendDamp: 0.1
   turnThreshold: 65
   catchUpHalfLife: 0.12
+  armsWhileCarrying: 1
+  armsAtHelm: 1
+  armsLinger: 0.12
 --- !u!114 &8491779192424682382
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -622,10 +634,14 @@ MonoBehaviour:
   calm: {fileID: 8300000, guid: 3c76c7bc9af5533498d40865da09d584, type: 3}
   exert: {fileID: 8300000, guid: 6ca4ed766d38a57409cb7131b0941b24, type: 3}
   fear: {fileID: 8300000, guid: 22245c29d8f188a46964a831dbb330b4, type: 3}
+  bottle: {fileID: 8300000, guid: 1dc15266a15a01d43a1397939bc3f8df, type: 3}
+  labored: {fileID: 8300000, guid: b0a54c6415b3ffa499c3b718b68b00c3, type: 3}
   output: {fileID: 0}
   calmVolume: 0.2
   exertVolume: 0.31
   fearVolume: 0.52
+  bottleVolume: 0.28
+  laboredVolume: 0.62
 --- !u!82 &785890240932665847
 AudioSource:
   m_ObjectHideFlags: 0
@@ -944,6 +960,22 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SubGame.DiverBeltLamp
   lampModel: {fileID: 919132149155446097, guid: 632fc03c44f15b34d8d5907e19d68184, type: 3}
+--- !u!114 &7785153557244615137
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8961233676145467989}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 4b4e329cd6643a64cbdc76b66158882e, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SubGame.DiverWristGauge
+  model: {fileID: 919132149155446097, guid: 67426bbf02c81bc4cbca15bbbe162d49, type: 3}
+  cuffRadius: 0.06
+  behindWrist: 0.05
+  scale: 1.25
 --- !u!1001 &1511704702967559203
 PrefabInstance:
   m_ObjectHideFlags: 0

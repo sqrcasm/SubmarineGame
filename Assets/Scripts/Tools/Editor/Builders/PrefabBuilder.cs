@@ -28,6 +28,7 @@ namespace SubGame.EditorTools
         public const string PanelSettingsPath = "Assets/UI/SubGamePanelSettings.asset";
         public const string SubModelPath = "Assets/Art/Submarine/Explorer/SM_Sub_Explorer.fbx";
         public const string InputPath = "Assets/Settings/Input/SubGameControls.inputactions";
+        public const string WristGaugePath = "Assets/Art/Props/SM_WristGauge.fbx";
 
         public static void BuildAll()
         {
@@ -42,6 +43,40 @@ namespace SubGame.EditorTools
             BuildPrefabList(player, sub, session, scrap.Values);
             BuildPanelSettings();
             AssetDatabase.SaveAssets();
+        }
+
+        /// <summary>Rebuilds the sub prefab alone, from the re-exported model (milestone 3: the air gauge, its reserve lamp and
+        /// the annunciators' new row). Same path, so the session prefab and the network list keep pointing at it; the player,
+        /// the scrap and the session are left as they are (BuildAll rewrites them all).</summary>
+        [MenuItem("SubGame/Build/Rebuild Sub Prefab")]
+        public static string RebuildSubmarine()
+        {
+            if (FxBuilder.Beam == null || FxBuilder.HeadCone == null) FxBuilder.Build();
+            GameObject sub = BuildSubmarine();
+            AssetDatabase.SaveAssets();
+            return "rebuilt " + AssetDatabase.GetAssetPath(sub);
+        }
+
+        /// <summary>Milestone 3 on the built player prefab, in place: the bottle and laboured breathing loops, and the wrist
+        /// gauge. (A rebuild would rewrite the prefab and its network hashes for two components.)</summary>
+        [MenuItem("SubGame/Build/Upgrade Player Air")]
+        public static string UpgradePlayerAir()
+        {
+            GameObject contents = PrefabUtility.LoadPrefabContents(PlayerPath);
+            try
+            {
+                var breathing = contents.GetComponent<BreathingAudio>();
+                if (breathing != null) AudioAssets.WireBreathing(breathing);
+                var wrist = contents.GetComponent<DiverWristGauge>();
+                if (wrist == null) wrist = contents.AddComponent<DiverWristGauge>();
+                wrist.Configure(BuildUtil.Load<GameObject>(WristGaugePath));
+                PrefabUtility.SaveAsPrefabAsset(contents, PlayerPath);
+                return $"player: breathing loops {(breathing != null ? "wired" : "missing")}, wrist gauge on " + PlayerPath;
+            }
+            finally
+            {
+                PrefabUtility.UnloadPrefabContents(contents);
+            }
         }
 
         /// <summary>Adds the navigation aids (SubNavigation) to the built sub prefab without a rebuild.</summary>
@@ -107,6 +142,8 @@ namespace SubGame.EditorTools
             var anim = root.AddComponent<DiverAnimator>();
             // Helmet breathing (playtest AU-004): DiverController enables it for the owner only.
             AudioAssets.WireBreathing(root.AddComponent<BreathingAudio>());
+            // The bail-out bottle's wrist gauge (milestone 3), strapped to the left hand at runtime.
+            root.AddComponent<DiverWristGauge>().Configure(BuildUtil.Load<GameObject>(WristGaugePath));
             var interactor = root.AddComponent<DiverInteractor>();
             interactor.enabled = false;
             Debug.Assert(root.GetComponents<DiverController>().Length == 1, "duplicate DiverController");
@@ -494,6 +531,7 @@ namespace SubGame.EditorTools
             SetGauge(instruments, "fuel", BuildUtil.FindDeep(root, "Needle_Fuel"));
             SetGauge(instruments, "hull", BuildUtil.FindDeep(root, "Needle_Hull"));
             SetGauge(instruments, "speed", BuildUtil.FindDeep(root, "Needle_Speed"));
+            SetGauge(instruments, "air", BuildUtil.FindDeep(root, "Needle_Air"));   // milestone 3: the air banks
             Transform sonar = BuildUtil.FindDeep(root, "Screen_Sonar");
             if (sonar != null) BuildUtil.Set(instruments, "sonarScreen", sonar.GetComponent<Renderer>());
 
@@ -513,7 +551,8 @@ namespace SubGame.EditorTools
                 return t != null ? t.GetComponent<Renderer>() : null;
             }
 
-            helm.Configure(dashCrt, LampRenderer("Lamp_Clamped"), LampRenderer("Lamp_Clear"), LampRenderer("Lamp_Hull"), LampRenderer("Lamp_Fuel"));
+            helm.Configure(dashCrt, LampRenderer("Lamp_Clamped"), LampRenderer("Lamp_Clear"), LampRenderer("Lamp_Hull"), LampRenderer("Lamp_Fuel"),
+                LampRenderer("Lamp_AirReserve"));
 
             // Audio loops
             Transform engineAnchor = BuildUtil.Require(root, "Anchor_EngineAudio");

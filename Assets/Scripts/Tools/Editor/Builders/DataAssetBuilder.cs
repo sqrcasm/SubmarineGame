@@ -158,6 +158,15 @@ namespace SubGame.EditorTools
             // Carrying (GameplayLoop §6.5, milestone 2): each kilogram takes 1.2 % off the diver's speed, down to half. Four
             // commons (about 12-20 kg) leave 76-86 %; the 32 kg eagle leaves 62 %.
             config.EditorSetupCarry(0.012f, 0.5f);
+            // The air banks (GameplayLoop §6.1, milestone 3, D-123): a new crew starts charged; $0.85 a cubic metre (a full
+            // charge of the 120 m3 base bank is $102); the boat draws 6 m3/min at sea whoever is aboard, a diver in the water
+            // 29 L/min at the surface (a diver at rest) times the absolute pressure, 1 + depth / 10 m; the recall horn at 25 %,
+            // again every minute while divers are out. Solved on §6.1's targets: 12 minutes on site at the chapel and 9 at the
+            // foundry for a crew of three, a solo diver within a minute of them (D-123).
+            config.EditorSetupAir(1f, 0.85f, 6f, 0.029f, 10f, 0.25f, 60f);
+            // At zero (D-124): a 60 s bail-out bottle (recharged in 10 s); a stale cabin is a headache for 90 s, then harm
+            // fills the distress meter in 120 s; drowning fills it in 15 s; fresh air drains it in 20 s.
+            config.EditorSetupBreath(60f, 10f, 90f, 120f, 15f, 20f);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");
