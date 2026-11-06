@@ -10,7 +10,9 @@ multiplayer safety and the code), with fresh eyes on what pass 1 changed.
   regressions in pass 1's own changes and for anything still open in the milestone's runtime code. It made no edits.
   Its findings are marked †, and I checked each against the code before accepting it. It found no BLOCKER or MAJOR.
 - **A new bot scenario, `chapelquit`**, for the one edge case pass 1 covered only by reading: quit and reload.
-- **Renders of the chapel's figures** from Blender, from four sides, before and after.
+- **Renders of the chapel's figures** from Blender, from four sides, before and after
+  ([kneeling](M2_Screenshots/pass_2/figure_kneeling_before_after.jpg),
+  [standing](M2_Screenshots/pass_2/figure_standing_before_after.jpg)).
 
 Severity follows D-08. No BLOCKER or MAJOR was found, so there is no third pass.
 
@@ -159,8 +161,10 @@ thing they name is broken:
 **P2-2, MINOR: the kneeling figure read as a cairn.**
 - **Evidence.** Pass 1's nave shot (04) has the figure before the rood screen, the mood piece of the nave, seen from
   behind: a stone cone with a ball on it, both capped in lime-green growth.
-  - Renders of the mesh from four sides show why. The robe was one turned shape from the floor to flat shoulders, the
-    hood a sphere, with growth on the shoulders and the hood's crown. From behind, nothing read as a person.
+  - Renders of the mesh from four sides show why
+    ([before and after](M2_Screenshots/pass_2/figure_kneeling_before_after.jpg)). The robe was one turned shape from
+    the floor to flat shoulders, the hood a sphere, with growth on the shoulders and the hood's crown. From behind,
+    nothing read as a person.
   - The face's black hollow sat inside the hood, so the hood's front showed through it as a grey hexagon.
 - **Fix** (`build_chapel.py`, `figure` and `cowl`):
   - kneeling, the robe pools forward over the knees, the back bows 8° from the hips, a cowl falls down the back from

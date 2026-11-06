@@ -338,6 +338,24 @@ the shelf edge to the north and east (140 m). It is built in RestStation_Start (
 
 ## 6. Test runs
 
+**The animation gates.** The brief asks that lead-boot walking pass `AnimationValidator`'s gates. It does, on the
+clips and in game:
+- **On the clips.** Lead boots add no clip. The diver plays the same gait clips at 0.574 of their speed, so the feet
+  stay planted, and the carry pose is milestone 1's clip.
+  - `AnimationValidator` checks every diver clip: slide, loop seams, jitter and hips jerk.
+  - `ValidationTests.DiverClips_PassTheAnimationGates` fails on any failing clip, and it passed in every EditMode run
+    below.
+  - Its report, `Docs/Playtest/Logs/animation_gates.md`, is rewritten by each run and was restored each time, as the
+    project does with run output. So the committed copy still shows milestone 1's run.
+- **In game.** The chapel bot applies the validator's planted-foot rule to the final, IK-corrected pose on the
+  seabed path. The final run (pass 2, run 2) measured:
+  - the lead-boot walk: 0.8 cm/s mean against a gate of 3;
+  - the walk with the eagle: 0.6 cm/s;
+  - the turn in place with the eagle: 0.4 cm/s against a gate of 5;
+  - the worst drift per contact: 0.3 cm, against 1.2 walking and 2 turning.
+- **The frame strips** in `M2_Screenshots/pass_2` (`strip_lead_boots_*`, `strip_carry_eagle_*`) show the same walks
+  side on.
+
 | When | Suite | Result | Notes |
 |---|---|---|---|
 | Baseline, before any change | EditMode | 62/62 pass, 2 explicit skipped | `run_005531_485`, 17.7 s; scene scan BLOCKER 0, MAJOR 0 |
@@ -530,7 +548,9 @@ and six POLISH (two recorded), so there is no third pass. It drew on:
 - my own look at pass 1's shots and strips, frame by frame, zoomed in where something looked wrong;
 - a second independent reviewer, given only the brief and pass 1's diff (it found no BLOCKER or MAJOR);
 - a new bot scenario, `chapelquit`, for the one edge case pass 1 had only reasoned about: quit and reload;
-- renders of the chapel's figures from four sides, before and after.
+- renders of the chapel's figures from four sides, before and after
+  ([kneeling](M2_Screenshots/pass_2/figure_kneeling_before_after.jpg),
+  [standing](M2_Screenshots/pass_2/figure_standing_before_after.jpg)).
 
 **Fixed:**
 - **One long hold of C acted twice.** Kept down through the anchor's lift, it dropped the anchor again, or fired the
