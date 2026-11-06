@@ -253,14 +253,16 @@ over the phone.
 All figures are **(tune)**. They are sized from the current data (`DataAssetBuilder`, `FuelModel`).
 
 - **Upkeep per chapel dive:** about $265 fuel, plus air (up to $100), plus repairs at $4 per hull point. Measured
-  (milestone 3): about $293 of fuel and $84 of air (the banks come home at the reserve less the trip).
+  (milestone 3): about 147 L of fuel ($220 at $1.50/L) and $84 of air (the banks come home at the reserve less the
+  trip).
 - **Target haul:** a good chapel dive grosses about $800–1,000 at full price, so it nets roughly $400–600. Common
   scrap averages about $60 a piece today, so that's 12–15 pieces plus the odd idol. Foundry hauls should run about
   2–2.5× the chapel's, to pay for the fuel.
-- **Fuel price:** at $2/L, fuel takes about a third of a chapel haul. Keep that if fuel should be a real cost, or drop
-  to about $1.25/L.
+- **Fuel price:** $1.50/L (D-135, the owner's call; it was $2). Fuel takes 34% of a one-diver chapel haul and 24% of
+  the intended crew's.
 - **Quotas:** Q1 $1,000, then each one ×1.8 rounded to $50: $1,800, $3,250, $5,850 (D-87). The difficulty scales them
-  (Salvager ×0.85, Abyssal ×1.2), and so does the crew (solo ×0.6, two ×0.85, three or more ×1).
+  (Salvager ×0.85, Abyssal ×1.2), and so does the crew: solo and two ×0.65, three or more ×1 (D-136, the owner's call;
+  they were solo ×0.6 and two ×0.85).
   - Milestone 1's simulation (`BalanceSimulation`, 2,000 runs a row, a crew of three on these hauls): Q1 is met every
     time with any one chapel dive botched. The chapel alone makes Q2 every time and Q3 1.4% of the time; with the
     foundry refit, Q3 every time and Q4 69%.
@@ -277,11 +279,14 @@ All figures are **(tune)**. They are sized from the current data (`DataAssetBuil
   - solo, or a pair with one diver out and one tending, brings home 8.1 pieces, **$602**;
   - with one botched dive, Q1 is made 100% of the time solo and 98% as a pair (milestone 1's B-3 found about half);
   - Q3 still needs the foundry for any crew (a chapel-only crew of three: 0%).
-- **The owner's two levers** (§15), swept on those hauls and recommended, not changed:
-  - **fuel $1.50/L:** at $2 fuel takes 49% of a one-diver chapel haul, and a solo crew that botches a dive each cycle
-    makes Q2 29% of the time; at $1.50 it is 37% and 86%;
-  - **two-player quota ×0.6** (the same as solo): a pair sends one diver, so it hauls what a solo crew does. At ×0.85
-    it never reaches Q4 even with the foundry refit (0%, against 99% solo); ×0.7 gives 44% and ×0.6 99%.
+- **The owner's levers, decided at milestone 3** (D-135, D-136; swept on the air banks' hauls, `BalanceSimulation`):
+  - **fuel $1.50/L:** a solo crew that botches a dive every cycle makes Q2 at the chapel 42% of the time (8% at $2);
+  - **solo and two ×0.65:** both send one diver and haul $641 at the chapel. With the air banks one diver out gets
+    0.7 minutes more on site than the intended crew, so at ×0.6 a solo crew made Q3 at the chapel alone 38% of the
+    time; at ×0.65 it is 7% (target: at most 10%), with Q4 99% after the foundry refit. At ×0.85 a pair reached Q4
+    1% of the time.
+  - The intended crew's targets don't move: $908 a dive, Q1 with any one dive botched 100%, Q3 at the chapel alone
+    0.3%.
 
 ## 9. Progression
 
@@ -402,6 +407,6 @@ Later: conditions, the wanted list, kit-assembled ruin layouts, the cathedral an
 | What survives firing? | **Nothing,** as in Lethal Company. Only the station remembers you (the Crews board). | Keep some upgrades: softer, but the quota loses its teeth. |
 | How do sell rates work? | **Marta's flat cut, plus audit day at 100%.** Easy to read and fits the fiction. | Lethal Company's rate, rising day by day. |
 | Hand-built or generated ruins? | **Hand-built first**, generated from kits once the loop is proven. | Generated from the start: more replay value, much slower to make fun. |
-| Fuel price | **$1.50/L**, from milestone 2's real hauls (§8): fuel is 37% of a one-diver chapel haul, against 49% at $2, and a solo crew botching a dive each cycle makes Q2 86% of the time instead of 29%. $1.25 buys almost nothing more. Still $2 until the owner decides. | Keep $2: fuel stays a real cost, and small crews struggle. |
-| Crew-size quota multipliers | **Solo and two ×0.65**, from milestone 3's hauls with air ([log](Milestones/M3_AirBanks.md) §8). One diver out gets 0.7 minutes more on site than the intended crew, so a chapel-only solo crew at ×0.6 makes Q3 38% of the time (target: at most 10%); at ×0.65, 7%, with Q4 still 99% with the foundry. A pair sends one diver and hauls what a solo crew does, so it takes the same multiplier: at ×0.85 it reaches Q4 with the foundry 1% of the time, at ×0.6 it would make Q3 at the chapel alone 38%. (Milestone 2 recommended two ×0.6, before air.) Revisit when the tender role (milestone 6) lets a pair haul more. Still solo ×0.6 and two ×0.85 until the owner decides (D-92). | Keep solo ×0.6, two ×0.85, three ×1. |
-| Quitting at sea | **Burn the fuel for the trip home from the plotted ruin** when a session resumes at sea, and tow for the fee if the tank can't cover it. Measured at the chapel (milestone 2, pass 2): a quit at the ruin saves about 95 L and three minutes, $143 at $1.50/L, 41% on top of a solo dive's profit (72% at $2). The plotted ruin is already in the save, so nothing new is written at sea. Free until the owner decides (D-106 put it in milestone 7). | Keep it free until milestone 7 (D-106): simpler, but quitting beats sailing home. |
+| Fuel price | **Decided 2026-11-06: $1.50/L** (D-135). From the real hauls with air (§8): fuel is 34% of a one-diver chapel haul, against 46% at $2, and a solo crew botching a dive each cycle makes Q2 42% of the time instead of 8%. $1.25 buys little more. | Keep $2: fuel stays a real cost, and small crews struggle. |
+| Crew-size quota multipliers | **Decided 2026-11-06: solo and two ×0.65** (D-136), from milestone 3's hauls with air ([log](Milestones/M3_AirBanks.md) §8). One diver out gets 0.7 minutes more on site than the intended crew, so a chapel-only solo crew at ×0.6 made Q3 38% of the time (target: at most 10%); at ×0.65, 7%, with Q4 still 99% with the foundry. A pair sends one diver and hauls what a solo crew does, so it takes the same multiplier: at ×0.85 it reached Q4 with the foundry 1% of the time. Revisit when the tender role (milestone 6) lets a pair haul more. | Keep solo ×0.6, two ×0.85, three ×1. |
+| Quitting at sea | **Decided 2026-11-06: the boat sails home from the plotted ruin** when a session resumes at sea (D-134, replacing D-106): the trip's fuel at the planned cruise (66 L from the chapel) and the boat's air for its minutes are burned, and a tank that can't cover it is towed the rest for the fee. Milestone 2 measured a quit at the ruin as a free trip home, 41% on top of a solo dive's profit. The plotted ruin is already in the save, so nothing new is written at sea. | Keep it free until milestone 7: simpler, but quitting beats sailing home. |

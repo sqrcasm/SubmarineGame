@@ -126,7 +126,9 @@ The bank never goes below zero. When it gets there:
   - Full, the diver blacks out (D-127).
   - The boat can still sail. From the chapel the trip home is about 3 minutes, against 3.5 minutes of air-starved
     cabin before blackout. A pilot who leaves at zero gets home; one who first waits for a diver to lock in may not.
-- **Fresh air** (back at the station) clears the stale timer and drains the distress meter in 20 s.
+- **Fresh air** (back at the station) clears the stale timer and drains the distress meter in 20 s. The bottle's air
+  eases the distress too, but the stale timer waits while a diver is on it (pass 1, R1-2: it used to clear, so a dip into
+  the flooded airlock bought a fresh 90 s of grace).
 - **The bottle recharges from the banks** when the diver is back aboard and dry with air in the banks, or at the
   station.
 
@@ -135,8 +137,12 @@ The bank never goes below zero. When it gets there:
 - *When the distress meter fills* (drowning, or harm from a stale cabin), the diver collapses: `Kill()`, the view fades
   to black, and what they carried drops where they fell.
 - *When every diver in the session is down while the boat is away,* the station's tow comes for her (§6.6: "Whole crew
-  down: the tow beacon fires"). It charges the fee, cuts the anchor, and the dive counts.
-- *Once the boat is in the cradle,* everyone who blacked out wakes in the station.
+  down: the tow beacon fires"). It charges the fee, cuts the anchor, shuts the outer hatch (pass 1: she came home with it
+  open and the airlock flooded), and the dive counts.
+- *Once the boat is in the cradle,* everyone who blacked out wakes in the station, and anyone still down wakes when she
+  leaves it again (pass 1).
+- *Every peer knows a diver is down*, the server included (pass 1, R1-1: only the owner's machine did, so a remote body
+  in the hatchway held the hatch open). The server lets go of the helm for a pilot who blacks out.
 - *Left for milestone 7:* bodies, suit fees, spectating and the hold's forfeit. A diver who blacks out while a
   crewmate still stands stays down until the boat docks.
 
@@ -359,6 +365,16 @@ The bank never goes below zero. When it gets there:
 | First version | `wrist` and `air` bots, again | **0 failed, 0 errors** | After the parameter fix and the bot's new wait: the forearm came up in 0.01 s in the station and in 1.21 s on the quay, the fidget's wait (§4). |
 | First version, final | PlayMode, run 3 | **15/15** | `run_032137_097`, 2,704 s, after the idle variations' cut: on the quay the forearm came up in 0.01 s. The owner's save untouched (same SHA-1). |
 | First version, final | EditMode | **93/93 + 5 explicit** | `run_040721_667`, 35 s, on the final code. |
+| The owner's decisions | EditMode | **95/95 + 5 explicit** | `run_075924_565`, 66 s: the trip home on a resume (three tests, one of them rewritten). |
+| The owner's decisions | Balance targets and sweeps | **6/6** | `run_080050_262`, 320 s, on fuel $1.50 and ×0.65: the targets hold; solo Q3 at the chapel alone 7%, Q4 99%; a solo crew botching a dive each cycle makes Q2 42% (8% at $2). |
+| Pass 1 | `airedge` bot, run 1 | 1 failed, 0 errors | 288 s, the new scenario: the tow left the hatch open, and the airlock stayed flooded in the cradle (P1-1). |
+| Pass 1 | `wrist` bot, three runs | **0 failed, 0 errors** | 7 s each: the strap measured (the sleeve up to 65 mm against the 52 mm strap on the thumb side), the cross-section saved, then refitted (53.9 against 55.5 mm). The pass 1 shot. |
+| Pass 1 | EditMode | **96/96 + 5 explicit** | `run_082859_488`, 62 s, on pass 1's fixes. |
+| Pass 1 | `air` bot | **0 failed, 0 errors** | 12 minutes, with the tightened checks and the pass 1 shots: the receipt, the horn again at 60 s with one blast, the lamp at empty 0.42–1.00, the stale cabin halfway through the harm (narrowing 0.64). |
+| Pass 1 | `airedge` bot, run 2 | **0 failed, 0 errors** | After the tow's hatch fix: the hatch shut, the airlock dry in the cradle, the word at empty, the quit at empty ("Sailed home: 66 L of fuel."). |
+| Pass 1 | `chapelquit` bot | 5 failed, then **0 failed, 0 errors** | The third state launched on 6 L after two trips home, and ran dry on the way (correctly). The scenario now fills the tank before each launch. |
+| Pass 1 | `Report_AirModelAndCrewSweep` | Report | `run_085347_890`, 95 s: a pair at ×0.65 measures as solo does (7%, 99%). |
+| Pass 1 | PlayMode | 15/16 | `run_085542_083`, 2,991 s. The contract test's audit hold was sized to the old $600 solo quota (18 failed checks, all from being $19 short). Sized to the quota, `quota` passed alone (0 failed). |
 
 The milestone's shots, in [`M3_Screenshots/first_version`](M3_Screenshots/first_version):
 - `01_recall_at_the_quay`: the recall subtitle at the reserve line, at the moored boat's open hatch (`air`);
@@ -444,41 +460,81 @@ What this says:
 - **The solo crew.** Real pressure still gives a solo diver 0.7 minutes more than the intended crew, so a chapel-only
   solo crew makes Q3 38% of the time (milestone 2: 11%, against the target of at most 10%).
 - **The pair** hauls what a solo crew does (one diver out), as milestone 2 found.
-- **Recommended to the owner, not changed: solo and pair quotas ×0.65.**
+- **Decided by the owner (D-136): solo and pair quotas ×0.65** (recommended in the first version; they were ×0.6 and
+  ×0.85).
   - Solo at ×0.65: Q3 at the chapel alone 7%, and Q4 with the foundry 99%.
   - A pair at ×0.65 is the same crew on the same quota. This replaces milestone 2's ×0.6 recommendation for the pair:
     at ×0.6 a pair would make Q3 at the chapel alone 38% of the time, as solo does.
-  - Until the owner decides, solo stays ×0.6 and the pair ×0.85.
 - **Air Flasks (D-131).** Even +30 m³ lets a small crew make Q3 at the chapel alone almost every time, so the upgrade
   isn't sold until it can be priced against the foundry.
-- **Air's cost.** At about $84 a chapel dive, air is about 13% of a one-diver haul; fuel is 46%.
-  - A solo crew that botches a dive every cycle makes Q2 19% of the time with the foundry refit (milestone 2's lever
-    table: 29% without air).
-  - The fuel price recommendation ($1.50/L, GameplayLoop §15) matters more now.
+- **Air's cost.** At about $84 a chapel dive, air is about 13% of a one-diver haul; fuel was 46% at $2.
+  - **Decided by the owner (D-135): fuel $1.50/L.** Fuel is 34% of a one-diver haul and 24% of the intended crew's.
+  - A solo crew that botches a dive every cycle makes Q2 at the chapel 42% of the time at $1.50, against 8% at $2 (both
+    at the ×0.65 quota; `Report_FuelPriceAndDuoSweep`).
 
 ## 9. Improvement passes
 
-None yet: this log covers the first version. The passes follow the milestones' pattern (a critique from my own review
-of the shots and logs, an independent reviewer given the brief and the diff, new edge-case bot scenarios), with
-FixLog rows from 135.
+### The owner's decisions
 
-Already known for pass 1:
-- **The wrist gauge's strap** doesn't show: it sits inside the suit's sleeve (cuff radius 0.06 m against the mesh).
-  The case reads well on the cuff.
-- **Two-machine co-op is untested**, as for every milestone so far (milestone 6). The co-op paths built here are
-  covered only by reading and the rules' tests:
-  - the tow counting only the crew at sea;
-  - the recall subtitle's reach;
-  - a remote diver's flags deciding where they breathe.
-- **The air sweep and the simulation's fuel plan (D-133)** change milestone 2's small-crew numbers. The botch rows for
-  solo and pairs should be re-read against the owner's fuel-price decision.
+After the first version the owner said to make the decisions recommended and finish the milestone. Applied before
+pass 1, in the data and the code:
+- **D-135: fuel $1.50/L** (it was $2): `GameConfig.asset`, `DataAssetBuilder`.
+- **D-136: solo and pair quotas ×0.65** (they were ×0.6 and ×0.85). D-92 is superseded.
+- **D-134: a session that closed at sea sails home from the plotted ruin when it resumes** (`EconomyService.SailHome`;
+  D-106 is superseded).
+  - The trip's fuel at the planned cruise (66 L from the chapel) and the boat's air for its minutes (9.3 m³) are
+    burned, and the toast says so.
+  - A tank that can't cover it runs dry on the way, and the tow brings her the rest for its fee. A tow already paid
+    for isn't sailed as well.
+  - `chapelquit` now checks the tank and the banks less the trip after each reload.
+- GameplayLoop §8 and §15 record all three as decided.
+
+### Pass 1
+
+The critique is [`M3_Pass_1_Critique.md`](M3_Pass_1_Critique.md): one MAJOR, six MINOR and six POLISH. It drew on:
+- my own read and the first version's shots;
+- an independent reviewer given the scope and the diff (it found the MAJOR, which I had reached from the hatch's side);
+- a new bot scenario, `airedge`, that plays the edge cases on real input (its first run found P1-1);
+- the sleeve's cross-section measured under the wrist gauge's strap, and the balance simulation on the decisions.
+
+**Fixed:**
+- **A remote diver's blackout (MAJOR).** Only the owner's machine knew it, so on the host a crewmate's body in the
+  hatchway held the hatch open and the boat couldn't leave the quay. `IsDead` now holds on every peer, and the server
+  lets go of the helm itself.
+- **The whole crew's tow** took the boat from the quay with the hatch open, and in the cradle the flooded airlock never
+  drained. The tow shuts the hatch.
+- **The bottle reset the stale cabin's clock**, so a dip into the flooded airlock bought a fresh 90 s of grace. The
+  clock waits on the bottle; only fresh air clears it.
+- **A quit at zero air** was a free rescue. With D-134 the resumed boat gets only as far as her crew can breathe: the
+  banks, then 210 s of stale cabin. Short of home, the tow.
+- **The wrist gauge's strap** was buried in the sleeve. It is fitted to the measured cross-section: 55.5 mm (model units),
+  the gauge 15.6 mm toward the thumb.
+- **Client claims:** the blackout and waking RPCs answer only the server.
+- **Bot checks that couldn't fail** (the horn's minute, the lamp at empty, the receipt) can now fail.
+- **Polish:**
+  - the Assist mirror's AIR is red at empty;
+  - the blackout's words match how the air ran out;
+  - the launch warnings fit the dash;
+  - a launch at empty says so once at sea;
+  - everyone still down wakes when the boat leaves the cradle.
+- **The shots:** the stale cabin is also shot halfway through the harm, and the wrist gauge is retaken with its strap.
+
+**Recorded:**
+- where a diver breathes is still the client's claim (milestone 6);
+- a killed process resumes from the last save's fuel and air, and the resume starts the stale clock fresh (milestone 7);
+- the cabin's release lever launches without the fuel or air warning (since milestone 1);
+- the first-person sleeve's dark tears (an art pass on the arms);
+- two-machine co-op is still untested (milestone 6).
+
+**New:**
+- `PlaytestBot.AirEdge.cs` and its PlayMode test, `Air_EdgeCases_PumpLaunchAirlockRecallBlackoutsAndQuit`;
+- `DiverController.DebugAdvanceBreath` (the bot's setup) and the `wrist` bot's strap fit;
+- three EditMode tests and two rewritten;
+- D-134 to D-136;
+- FixLog 135–146.
 
 ## 10. Open for later milestones
 
-- **The owner's calls**, recommended with numbers and not changed:
-  - solo and pair quotas ×0.65 (§8; this replaces milestone 2's pair ×0.6);
-  - fuel at $1.50/L, which matters more with air's $84 a dive;
-  - charging the trip home's fuel when a session resumes at sea (GameplayLoop §15).
 - **Milestone 5 (breaches, the Stir):**
   - the emergency ballast blow's 15% of the banks;
   - Air Flasks priced against the Stir or the foundry (D-131);
@@ -487,9 +543,15 @@ Already known for pass 1:
   - the hose's reach and the reels' payout counters;
   - the tender's air panel by the airlock (§10's repeat of the gauge);
   - spare bottles at the supply locker (D-126);
-  - the co-op checks above.
+  - the co-op checks, untested on two machines: the tow counting only the crew at sea, the recall subtitle's reach, a
+    remote diver's blackout seen by the server (pass 1, R1-1);
+  - the server classing where each diver breathes itself, instead of trusting the owner's flags (pass 1, R1-5).
 - **Milestone 7 (death and loss):**
   - bodies, suit fees, spectating and the hold's forfeit, after D-127's blackout;
-  - what a crew aboard should see while a crewmate lies down at sea.
+  - what a crew aboard should see while a crewmate lies down at sea;
+  - what a quit at sea costs beyond D-134's trip home: the crew's stale time isn't saved, and a killed process resumes
+    from the last save's fuel and air (pass 1, R1-4).
+- **Small, recorded:** the cabin's release lever launches without the fuel or air warning (since milestone 1); the
+  first-person sleeve's dark tears (an art pass on the arms).
 - **The foundry (milestone 8):** its own ruin and haul timings. Today the simulation's foundry dive is the chapel's at
   2.25×, with the chapel's time on site.
