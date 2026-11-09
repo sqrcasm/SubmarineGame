@@ -147,6 +147,8 @@ namespace SubGame.Playtest
                 "air" => AirScenario(),
                 "wrist" => WristScenario(),
                 "airedge" => AirEdgeScenario(),
+                "coop" => CoopScenario(false),
+                "cooplag" => CoopScenario(true),
                 _ => Unknown()
             };
             while (true)

@@ -21,8 +21,9 @@ namespace SubGame.Playtest
     /// <item>A blackout on the quay with a piece in hand: the wrist key does nothing carrying or blacked out; the piece
     /// falls at the feet; the tow shuts the hatch it finds open on the flooded airlock and takes the boat home, where the
     /// airlock drains; the diver wakes in the station and the sea is cleared.</item>
-    /// <item>A launch below the reserve sounds the recall's three blasts once she is out; then empty, and a blackout at the
-    /// helm under way: the seat is let go, and the tow comes.</item>
+    /// <item>A launch below the reserve from the cabin's red release lever: the first pull warns of the air, the second
+    /// launches (the milestone 3 follow-up, R1-10). Out of the cradle the recall's three blasts sound once; then empty, and a
+    /// blackout at the helm under way: the seat is let go, and the tow comes.</item>
     /// <item>Quit and reload at empty with the diver on the bottle in the flooded airlock (D-134): in the cradle, the trip
     /// home burned, the banks still empty, the diver breathing free with a full bottle, the checklist's air step open and
     /// the launch warning up.</item>
@@ -228,8 +229,24 @@ namespace SubGame.Playtest
             sub.DebugSetAir(config.AirReserveFraction * 0.8f);
             recalls0 = recallSounds;
             int blasts0 = recallBlasts;
-            yield return LaunchFromCradle(sub, d);
-            if (!Check(!sub.IsDocked && !sub.IsLaunching && d.IsSeated, $"launched below the reserve ({sub.AirBar:0} bar), at the helm")) yield break;
+            // From the cabin's red release lever this time: it asks the helm's second confirmation too (the milestone 3
+            // follow-up, R1-10: the lever launched short of air without a word).
+            SubLever releaseLever = Lever(SubLever.Kind.Clamps);
+            if (!Check(releaseLever != null, "the cabin's red release lever is there")) yield break;
+            d.DebugTeleportIntoSubmarine(new Vector3(-1.05f, -0.8f, 8.25f));
+            yield return Wait(0.6f);
+            heard = toasts.Count;
+            yield return Press(releaseLever, "the red release lever, below the reserve");
+            yield return Wait(0.8f);
+            Check(sub.IsDocked && !sub.IsReleasePending && toasts.Skip(heard).Any(m => m.StartsWith("Air ") && m.Contains("Pull the lever again")),
+                "the red release lever warns of the air first (toasts: " + string.Join(" | ", toasts.Skip(heard)) + ")");
+            yield return Press(releaseLever, "the red release lever again");
+            yield return WaitLaunched(sub);
+            if (!Check(!sub.IsDocked && !sub.IsLaunching, $"the second pull launches her below the reserve ({sub.AirBar:0} bar)")) yield break;
+            d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+            yield return Wait(0.5f);
+            yield return TrySit("airedge sit after the lever");
+            if (!Check(d.IsSeated, "then at the helm")) yield break;
             for (t = 0f; t < 5f && recallSounds == recalls0; t += Time.deltaTime) yield return null;
             Check(recallSounds == recalls0 + 1 && recallBlasts - blasts0 == 3, $"out of the cradle below the reserve, the recall's three blasts sound once ({recallBlasts - blasts0} blasts)");
             yield return SailTo(new Vector3(0f, -12f, 40f), 10f, 4f, through: true);

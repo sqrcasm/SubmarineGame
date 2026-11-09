@@ -18,7 +18,8 @@ namespace SubGame.Playtest
     /// cradle, the dive used, the trip home from the ruin burned (its fuel and the boat's air; no fee while the tank covers
     /// it), the hold kept, the hands empty (R1-8), the airlock as every expedition starts and nothing at sea; and the next
     /// launch rolls the ruin again. With persistence off (the PlayMode suite) a reload is a new expedition, so only the
-    /// reset is checked.
+    /// reset is checked. Milestone 3 adds three states: in the cradle's grip, deep in a stale cabin, and a killed process
+    /// under way (no closing save: the resume reads the save written at sea every 10 s).
     /// </summary>
     public partial class PlaytestBot
     {
@@ -146,9 +147,52 @@ namespace SubGame.Playtest
                 $"the save's crew air left {GameSession.Instance.State.crewAirLeft:0} s");
             if (!Check(d.Breath.mode == BreathMode.Stale && GameSession.Instance.State.crewAirLeft < 40f, "at the chapel, three minutes into a stale cabin")) yield break;
             yield return QuitAndReload("deep in the stale cabin", saved, QuitOutcome.AirGaveOut);
+            if (!quitReady) yield break;
+
+            // ---- 6. a killed process under way (the milestone 3 follow-up, R1-4: the save was written only on transactions and a
+            //         quit, so a killed process resumed on the fuel and air she launched with): the save is written at sea every
+            //         10 s, and a kill writes nothing more
+            SubmarineVessel.Main.DebugSetAir(1f);
+            yield return QuitLaunch("6");
+            if (!quitReady) yield break;
+            sub = SubmarineVessel.Main;
+            session = GameSession.Instance;
+            float launchAir = session.State.subAir;
+            rb = sub.GetComponent<Rigidbody>();
+            far = RuinMarker.ForSelectedMap();
+            PlaceSub(rb, far.MooredPosition + far.MooredRotation * new Vector3(6f, 2f, -8f), far.MooredRotation);
+            // Past several of the saves at sea (the banks well below the launch's), then the kill late in the save's interval, so
+            // the last save and the moment differ.
+            for (t = 0f; t < 80f && !(t > 40f && Time.unscaledTime - session.LastSaveAt >= 7f); t += Time.deltaTime) yield return null;
+            killedSave = ReadSave();
+            Log($"  {t:0} s at sea: the banks {session.State.subAir:0.00} m3 (launched with {launchAir:0.00}); the save written " +
+                $"{Time.unscaledTime - session.LastSaveAt:0.0} s ago holds {(killedSave != null ? killedSave.subAir : -1f):0.00} m3 and " +
+                $"{(killedSave != null ? killedSave.subFuel : -1f):0.0} L (serialized in {session.LastSaveMilliseconds:0.00} ms on the main thread, " +
+                $"written in {session.LastBackgroundWriteMilliseconds:0.00} ms on a worker)");
+            if (!Check(killedSave != null && killedSave.expeditionStarted && killedSave.subAir < launchAir - 1.5f && killedSave.subAir - session.State.subAir > 0.4f,
+                    "under way, the save written at sea holds the boat's air of a few seconds ago, not the launch's")) yield break;
+            GameSession.DebugSkipClosingSave = true;
+            yield return QuitAndReload("killed under way", saved, QuitOutcome.Killed);
         }
 
-        private enum QuitOutcome { SailsHome, Home, AirGaveOut }
+        private enum QuitOutcome { SailsHome, Home, AirGaveOut, Killed }
+
+        /// <summary>The save as the last write left it on disk (state 6's kill).</summary>
+        private ExpeditionState killedSave;
+
+        private static ExpeditionState ReadSave()
+        {
+            string path = System.IO.Path.Combine(Application.persistentDataPath, "saves", SaveSystem.DefaultSlot + ".json");
+            try
+            {
+                return System.IO.File.Exists(path) ? JsonUtility.FromJson<ExpeditionState>(System.IO.File.ReadAllText(path)) : null;
+            }
+            catch (System.Exception e)
+            {
+                Debug.LogWarning("[Playtest] could not read the save: " + e.Message);
+                return null;
+            }
+        }
 
         /// <summary>Plots the chapel at the board if it isn't, sits at the helm and launches (the second hold when the first is
         /// a warning). Sets <see cref="quitReady"/>.</summary>
@@ -282,6 +326,18 @@ namespace SubGame.Playtest
                             $"{label}, reloaded: no trip burned and no fee ({fuel:0.0} L, now {sub.Fuel:0.0} L; {air:0.0} m3, now {sub.Air:0.0} m3)");
                         Check(toasts.Skip(toasts0).Any(m => m.Contains("Back in the cradle")), $"{label}, reloaded: the toast says she is back in the cradle");
                         break;
+                    case QuitOutcome.Killed:
+                    {
+                        // The milestone 3 follow-up, R1-4: no closing save, so the resume reads the last one written at sea.
+                        float savedAir = killedSave != null ? killedSave.subAir : -1f, savedFuel = killedSave != null ? killedSave.subFuel : -1f;
+                        Check(Mathf.Abs(sub.Air - Mathf.Max(0f, savedAir - tripAir)) < 0.25f,
+                            $"{label}, reloaded: the banks are the last save at sea's less the trip home ({savedAir:0.00} - {tripAir:0.00} m3, now {sub.Air:0.00}; {air:0.00} at the kill)");
+                        Check(Mathf.Abs(sub.Fuel - (savedFuel - tripFuel)) < 1f,
+                            $"{label}, reloaded: the tank is the last save at sea's less the trip home ({savedFuel:0.0} - {tripFuel:0.0} L, now {sub.Fuel:0.0} L)");
+                        Check(after.money == before.money, $"{label}, reloaded: with fuel for the trip home there is no fee");
+                        Check(toasts.Skip(toasts0).Any(m => m.Contains("Sailed home")), $"{label}, reloaded: the toast says what the trip home burned");
+                        break;
+                    }
                     case QuitOutcome.AirGaveOut:
                         // Pass 2, R2-4: the crew's stale cabin was saved; the trip home outlasts it, so the tow brought her.
                         Check(after.money < before.money, $"{label}, reloaded: the air gave out on the way and the tow was charged ({before.money} -> {after.money})");

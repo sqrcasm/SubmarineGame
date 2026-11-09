@@ -1,5 +1,6 @@
 #if UNITY_EDITOR || DEVELOPMENT_BUILD
 using System.Collections;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using SubGame.Core;
@@ -556,67 +557,91 @@ namespace SubGame.Playtest
             Camera eye = d.PlayerCamera;
             if (eye == null || wrist.Gauge == null) yield break;
             Vector3 vp = eye.WorldToViewportPoint(wrist.Gauge.position);
-            float facing = Vector3.Angle(wrist.Gauge.forward, eye.transform.position - wrist.Gauge.position);
-            Log($"  wrist gauge in view: viewport ({vp.x:0.00}, {vp.y:0.00}, {vp.z:0.00} m), its face {facing:0} deg off the eye");
+            Vector3 toEye = eye.transform.position - wrist.Gauge.position, along = wrist.Gauge.right;   // the model's X: up the forearm
+            float facing = Vector3.Angle(wrist.Gauge.forward, toEye);
+            // How far round the forearm the dial would have to sit to face the eye squarely, in this pose (+: about the forearm's
+            // axis pointing up the arm, by the left-hand rule): the evidence for DiverWristGauge's dial roll.
+            float roll = Vector3.SignedAngle(Vector3.ProjectOnPlane(wrist.Gauge.forward, along), Vector3.ProjectOnPlane(toEye, along), along);
+            Log($"  wrist gauge in view: viewport ({vp.x:0.00}, {vp.y:0.00}, {vp.z:0.00} m), its face {facing:0} deg off the eye " +
+                $"({roll:+0;-0} deg round the forearm would face it squarely; the dial's roll is {wrist.DialRoll:+0;-0;0} deg)");
             Check(vp.z > 0.1f && vp.x > 0f && vp.x < 1f && vp.y > 0f && vp.y < 1f, "the raised wrist gauge is in view");
             StrapFitReport(wrist);
         }
 
-        /// <summary>The strap's fit (pass 1): how far the diver's skin stands from the strap's axis around the band, in the
-        /// pose of the moment, from each skinned mesh baked. The strap is a band of the model's cuff radius round the
-        /// forearm's axis (the gauge's X), the case on top (+Z); where the skin stands proud of the band, the strap
-        /// disappears into the cloth. Logged per mesh, by 15° of the band (0 = under the case, + toward the little finger).</summary>
-        private void StrapFitReport(DiverWristGauge wrist, float strapRadius = 0.0555f, float halfWidth = 0.011f)
+        /// <summary>
+        /// The strap's fit, in the pose of the moment, from each skinned mesh baked: how the surface stands against the strap's
+        /// inner face round the band. The strap is a band about the gauntlet's axis (the gauge's X), the case on top (+Z), its
+        /// inner radius the gauge's StrapRadius at the middle, tapering with the cone (StrapTaper). The surface is sampled across
+        /// every triangle near the band, not only at its vertices: the gauntlet's cone has vertices only at its two rims (the
+        /// milestone 3 follow-up). Logged per mesh by 15° of the band (0 = under the case, + toward the little finger): the gap
+        /// from the outermost surface to the strap, in mm (model units); negative, the surface stands through the band.
+        /// </summary>
+        private void StrapFitReport(DiverWristGauge wrist, float halfWidth = 0.011f)
         {
             Transform g = wrist.Gauge;
             if (g == null) return;
+            float strapRadius = wrist.StrapRadius, taper = DiverWristGauge.StrapTaper;
             var mesh = new Mesh();
+            var vertices = new List<Vector3>();
+            var triangles = new List<int>();
             bool armsMeasured = false;
             foreach (SkinnedMeshRenderer smr in wrist.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
                 if (smr.sharedMesh == null) continue;
                 smr.BakeMesh(mesh, true);
-                Matrix4x4 toWorld = Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
-                var bins = new float[15];
-                for (int i = 0; i < bins.Length; i++) bins[i] = -1f;
-                int counted = 0;
-                foreach (Vector3 v in mesh.vertices)
+                Matrix4x4 toGauge = g.worldToLocalMatrix * Matrix4x4.TRS(smr.transform.position, smr.transform.rotation, Vector3.one);
+                mesh.GetVertices(vertices);
+                var local = new Vector3[vertices.Count];
+                for (int i = 0; i < local.Length; i++) local[i] = toGauge.MultiplyPoint3x4(vertices[i]);
+                var outer = new float[15];   // per bin: the outermost surface's radius less the strap's there
+                for (int i = 0; i < outer.Length; i++) outer[i] = float.NegativeInfinity;
+                int samples = 0;
+                for (int s = 0; s < mesh.subMeshCount; s++)
                 {
-                    Vector3 p = g.InverseTransformPoint(toWorld.MultiplyPoint3x4(v));
-                    if (Mathf.Abs(p.x) > halfWidth * 1.5f) continue;
-                    float y = p.y, z = p.z + strapRadius, r = Mathf.Sqrt(y * y + z * z);
-                    if (r > strapRadius * 2f) continue;
-                    int bin = Mathf.RoundToInt((Mathf.Atan2(y, z) * Mathf.Rad2Deg + 105f) / 15f);
-                    if (bin < 0 || bin >= bins.Length) continue;
-                    bins[bin] = Mathf.Max(bins[bin], r);
-                    counted++;
+                    mesh.GetTriangles(triangles, s);
+                    for (int k = 0; k < triangles.Count; k += 3)
+                    {
+                        Vector3 a = local[triangles[k]], b = local[triangles[k + 1]], c = local[triangles[k + 2]];
+                        if (Mathf.Min(a.x, Mathf.Min(b.x, c.x)) > halfWidth || Mathf.Max(a.x, Mathf.Max(b.x, c.x)) < -halfWidth) continue;
+                        if (Far(a) && Far(b) && Far(c)) continue;
+                        const int n = 10;
+                        for (int u = 0; u <= n; u++)
+                        {
+                            for (int v = 0; u + v <= n; v++)
+                            {
+                                Vector3 p = a + (b - a) * (u / (float)n) + (c - a) * (v / (float)n);
+                                if (Mathf.Abs(p.x) > halfWidth) continue;
+                                float y = p.y, z = p.z + strapRadius, r = Mathf.Sqrt(y * y + z * z);
+                                if (r > strapRadius * 2f) continue;
+                                int bin = Mathf.RoundToInt((Mathf.Atan2(y, z) * Mathf.Rad2Deg + 105f) / 15f);
+                                if (bin < 0 || bin >= outer.Length) continue;
+                                outer[bin] = Mathf.Max(outer[bin], r - (strapRadius + taper * p.x));
+                                samples++;
+                            }
+                        }
+                    }
                 }
 
-                if (counted == 0) continue;
-                Log($"  strap fit on {smr.name} ({counted} vertices in the band, {(smr.enabled ? "drawn" : "hidden")}), the skin's radius by angle against the strap's " +
-                    $"{strapRadius * 1000f:0.0} mm (model units): " + string.Join(" ", bins.Select((r, i) => $"{i * 15 - 105:+0;-0}:{(r < 0f ? "-" : (r * 1000f).ToString("0.0"))}")));
+                if (samples == 0) continue;
+                bool any(float o) => !float.IsNegativeInfinity(o);
+                Log($"  strap fit on {smr.name} ({samples} surface samples in the band, {(smr.enabled ? "drawn" : "hidden")}), the gap to the strap by angle " +
+                    $"(the strap {strapRadius * 1000f:0.0} mm at its middle, model units): " +
+                    string.Join(" ", outer.Select((o, i) => $"{i * 15 - 105:+0;-0}:{(any(o) ? (-o * 1000f).ToString("0.0") : "-")}")));
                 if (!smr.name.Contains("ArmsFP")) continue;
                 armsMeasured = true;
-                // The first-person arms are what the owner reads it on (the body's own mesh has the chest in the band's slab
-                // in this pose): no vertex of the sleeve under the band may stand proud of the strap.
-                float worst = bins.Max();
-                Check(worst < strapRadius, $"the strap clears the sleeve under its band: the sleeve reaches {worst * 1000f:0.0} mm, the strap {strapRadius * 1000f:0.0} mm (model units)");
-                // The cross-section itself, for fitting the strap: each vertex in the band's slab as (y, z) mm in the gauge's
-                // model frame (the pivot at the strap's inner top, the case above it on +Z, 12 o'clock on +Y).
-                var sb = new System.Text.StringBuilder();
-                foreach (Vector3 v in mesh.vertices)
-                {
-                    Vector3 p = g.InverseTransformPoint(toWorld.MultiplyPoint3x4(v));
-                    if (Mathf.Abs(p.x) > halfWidth * 1.5f || p.y * p.y + (p.z + strapRadius) * (p.z + strapRadius) > 4f * strapRadius * strapRadius) continue;
-                    sb.Append($"{p.y * 1000f:0.0},{p.z * 1000f:0.0};");
-                }
-
-                Log($"  strap section on {smr.name}: {sb}");
+                // The first-person arms are what the owner reads it on (the body's own mesh has the chest in the band's slab in this
+                // pose): nothing under the band may stand through the strap, and the strap must sit on the gauntlet all round its arc.
+                float[] gaps = outer.Where(any).Select(o => -o).ToArray();
+                float closest = gaps.Min(), widest = gaps.Max();
+                Check(closest > 0f, $"the strap clears the gauntlet under its band (the closest {closest * 1000f:0.00} mm, model units)");
+                Check(widest < 0.0025f, $"the strap sits on the gauntlet all round its band (gaps {closest * 1000f:0.0} to {widest * 1000f:0.0} mm, model units)");
             }
 
-            // Pass 2, R2-5: with no arms vertex under the band the check above was skipped without a word.
+            // Pass 2, R2-5: with nothing measured under the band the checks above were skipped without a word.
             Check(armsMeasured, "the first-person arms were measured under the strap");
             Destroy(mesh);
+
+            bool Far(Vector3 p) => p.y * p.y + (p.z + strapRadius) * (p.z + strapRadius) > 4f * strapRadius * strapRadius;
         }
 
         private IEnumerator M3Shot(string name)
