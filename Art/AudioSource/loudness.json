@@ -209,6 +209,16 @@
   "seconds": 2.6,
   "short_term_db": -9.97
  },
+ "FlareStrike_00": {
+  "peak_db": -1.94,
+  "seconds": 2.049,
+  "short_term_db": -12.82
+ },
+ "FlareStrike_01": {
+  "peak_db": -1.94,
+  "seconds": 2.103,
+  "short_term_db": -13.39
+ },
  "FootstepGrate_00": {
   "peak_db": -1.01,
   "seconds": 0.886,
@@ -484,6 +494,11 @@
   "seconds": 8.0,
   "short_term_db": -11.13
  },
+ "Loop_FlareBurn": {
+  "peak_db": -3.1,
+  "seconds": 6.0,
+  "short_term_db": -16.67
+ },
  "Loop_Flow": {
   "peak_db": -1.94,
   "seconds": 8.0,
@@ -498,6 +513,11 @@
   "peak_db": -1.94,
   "seconds": 8.0,
   "short_term_db": -14.95
+ },
+ "Loop_StoneGrind": {
+  "peak_db": -2.5,
+  "seconds": 5.0,
+  "short_term_db": -8.09
  },
  "MetalCreak_00": {
   "peak_db": -1.94,
@@ -643,6 +663,16 @@
   "peak_db": -1.01,
   "seconds": 1.2,
   "short_term_db": -15.12
+ },
+ "StoneTake_00": {
+  "peak_db": -1.41,
+  "seconds": 3.482,
+  "short_term_db": -10.58
+ },
+ "StoneTake_01": {
+  "peak_db": -1.41,
+  "seconds": 3.992,
+  "short_term_db": -10.52
  },
  "SwimStroke_00": {
   "peak_db": -1.01,

@@ -3138,6 +3138,25 @@ def SM_Diver_BeltLamp():
     return [mb.build()]
 
 
+@asset
+def SM_Flare():
+    """Milestone 4: a magnesium hand flare, struck and tossed. Lying on its side along +Z with the pivot under its middle:
+    a red waxed-paper tube with a cream band, the black striker cap on the -Z end and, on the +Z end, the child 'Tip':
+    the composition that burns (Unity drives its emission, and hangs the flare's light just off it)."""
+    r, half = 0.0135, 0.12
+    mb = MB("SM_Flare")
+    mb.cylinder((0, r, -half + 0.02), (0, r, half - 0.016), r, RED, segments=12)
+    mb.cylinder((0, r, -0.03), (0, r, 0.025), r * 1.03, CREAM, segments=12, caps=False)                  # the printed band
+    mb.cylinder((0, r * 1.05, -half), (0, r * 1.05, -half + 0.024), r * 1.05, BLACK, segments=12)       # striker cap
+    mb.ring((0, r * 1.05, -half + 0.024), (0, 0, 1), r * 1.08, r * 0.95, 0.004, BLACK, segments=12)     # the cap's lip
+    flare = mb.build()
+    tp = MB("Tip")
+    tp.cylinder((0, r, half - 0.016), (0, r, half), r * 0.92, REDBULB, segments=12, radius1=r * 0.7)
+    tip = tp.build(weighted=False)
+    tip.parent = flare
+    return [flare, tip]
+
+
 def main():
     blib.reset_scene()
     wanted = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []

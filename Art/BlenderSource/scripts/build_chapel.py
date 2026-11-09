@@ -1242,7 +1242,7 @@ def cowl(mb, base, tip, radius=0.12):
     mb.lathe([(r, h * length) for r, h in prof], SLATE, segments=10, m=trs(base, (tilt, 0, 0), (1.3, 1.0, 0.75)))
 
 
-def figure(mb, kneel, hood_tilt=12.0):
+def figure(mb, kneel, hood_tilt=12.0, reach=False):
     """A hooded figure in a heavy habit, carved in the chapel's dark stone: the robe, the hood with a black hollow for a
     face and its cowl down the back, the sleeves meeting over joined hands; silt at the hem. Kneeling, the
     robe pools forward over the knees, the back bows a little from the hips and the soles show behind the hem (pass 2:
@@ -1262,6 +1262,34 @@ def figure(mb, kneel, hood_tilt=12.0):
             mb.box((0, 0, 0), (0.085, 0.07, 0.2), SLATE, m=trs((s * 0.09, 0.04, -0.38), (12.0, 0, 0)), bevel=0.015)
         mb.box((0, 0, 0), (0.1, 0.16, 0.08), SLATE, m=trs((0.0, 0.74, 0.23), (15.0, 0, 0)), bevel=0.02)
         cowl(mb, (0.0, 0.99, -0.12), (0.0, 0.7, -0.19))
+    elif reach:
+        # Milestone 4: a live figure caught close to its quarry. The same habit leaning in from the hips, the head thrust
+        # forward under the hood, both sleeves out at chest height with the hands bared, fingers spread and hooked.
+        chest, shoulders = 1.2, 1.4
+        lean = 7.0
+        prof = [(0.0, 0.0), (0.36, 0.0), (0.4, 0.05), (0.33, 0.3), (0.27, 0.7), (0.24, 0.95), (0.22, chest), (0.24, shoulders - 0.08), (0.21, shoulders),
+                (0.0, shoulders + 0.03)]
+        mb.lathe(prof, SLATE, segments=16, mats=[SLATE, SILT] + [SLATE] * (len(prof) - 3), m=trs((0, 0, 0), (lean, 0, 0), (1.0, 1.0, 0.82)))
+        fwd = math.sin(math.radians(lean))
+        head = (0.0, 1.57, 0.03 + 1.57 * fwd + 0.05)
+        for s in (-1, 1):
+            sh = (s * 0.21, shoulders - 0.06, shoulders * fwd)
+            elbow = (s * 0.23, chest - 0.04, 0.24 + chest * fwd)
+            wrist = (s * 0.17, chest + 0.02, 0.5 + chest * fwd)
+            mb.tube([sh, elbow, wrist], 0.08, SLATE, segments=8)
+            # The cuff's wide mouth, then the bare hand: a palm turned down and in, four hooked fingers and a thumb.
+            mb.tube([wrist, (wrist[0] - s * 0.005, wrist[1] + 0.002, wrist[2] + 0.04)], 0.095, SLATE, segments=8)
+            palm = (wrist[0] - s * 0.01, wrist[1] - 0.005, wrist[2] + 0.11)
+            mb.box((0, 0, 0), (0.085, 0.03, 0.1), SLATE, m=trs(palm, (8.0, 0, s * -12.0)), bevel=0.01)
+            for k in range(4):
+                fx = palm[0] + (k - 1.5) * 0.021 - s * 0.006
+                knuckle = (fx, palm[1] - 0.005, palm[2] + 0.055)
+                mid = (fx + (k - 1.5) * 0.004, palm[1] - 0.03, palm[2] + 0.1)
+                tipp = (fx + (k - 1.5) * 0.006, palm[1] - 0.075, palm[2] + 0.11)
+                mb.tube([knuckle, mid, tipp], 0.0105 - 0.0008 * abs(k - 1.5), SLATE, segments=6)
+            th0 = (palm[0] + s * 0.045, palm[1] - 0.01, palm[2] + 0.0)
+            mb.tube([th0, (th0[0] + s * 0.02, th0[1] - 0.03, th0[2] + 0.05), (th0[0] + s * 0.005, th0[1] - 0.06, th0[2] + 0.075)], 0.012, SLATE, segments=6)
+        cowl(mb, (0.0, 1.53, -0.14 + 1.53 * fwd), (0.0, 1.24, -0.2 + 1.24 * fwd))
     else:
         chest, shoulders = 1.22, 1.42
         prof = [(0.0, 0.0), (0.36, 0.0), (0.4, 0.05), (0.33, 0.3), (0.27, 0.7), (0.24, 0.95), (0.22, chest), (0.24, shoulders - 0.08), (0.21, shoulders),
@@ -1284,6 +1312,15 @@ def SM_Chapel_Figure():
     mb, col = MB("SM_Chapel_Figure"), MB("SM_Chapel_Figure_COL")
     figure(mb, False)
     col.box((0.0, 0.85, 0.0), (0.7, 1.7, 0.6), SLATE)
+    return [mb.build(), col.build(weighted=False)]
+
+
+@asset
+def SM_Chapel_FigureReach():
+    """Milestone 4: a live figure of the Congregation as the lamp finds it within reach, leaning in, hands out."""
+    mb, col = MB("SM_Chapel_FigureReach"), MB("SM_Chapel_FigureReach_COL")
+    figure(mb, False, hood_tilt=22.0, reach=True)
+    col.box((0.0, 0.85, 0.1), (0.7, 1.7, 0.8), SLATE)
     return [mb.build(), col.build(weighted=False)]
 
 
