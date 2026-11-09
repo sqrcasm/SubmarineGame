@@ -361,6 +361,15 @@ namespace SubGame
             }
 
             if (cleared > 0) Debug.Log($"[Ruin] the boat is home: {cleared} pieces left at sea are gone");
+            // Flares, burning or spent, go with it (milestone 4); one struck in the station's pool stays as scrap does.
+            for (int i = Flare.All.Count - 1; i >= 0; i--)
+            {
+                Flare flare = Flare.All[i];
+                if (flare == null || !flare.IsSpawned) continue;
+                if (water != null && water.TryGetPocket(flare.transform.position, out AirPocketVolume pocket) && pocket.IsInterior) continue;
+                flare.NetworkObject.Despawn(true);
+            }
+
             return cleared;
         }
 
@@ -404,7 +413,7 @@ namespace SubGame
         {
             if (saves == null || state == null) return;
             long started = System.Diagnostics.Stopwatch.GetTimestamp();
-            string json = saves.Serialize(state);
+            string json = saves.Serialize(StateToSave());
             long sequence = ++saveSequence;
             LastSaveAt = Time.unscaledTime;
             if (background)
@@ -485,6 +494,27 @@ namespace SubGame
                 seaSaveAt = Time.unscaledTime + SeaSaveSeconds;
                 Save(true);
             }
+        }
+
+        /// <summary>The state as it is saved: the flares in the divers' pouches go back in the stores (milestone 4, D-145), since
+        /// a resumed session starts with empty pouches that fill from the stores again.</summary>
+        private ExpeditionState StateToSave()
+        {
+            int pouched = DiverFlares.TotalPouched();
+            if (pouched <= 0) return state;
+            ExpeditionState copy = state.Clone();
+            copy.AddStores(FlareModel.ItemId, pouched);
+            return copy;
+        }
+
+        /// <summary>A diver's pouch takes what it can from the boat's stores, up to <paramref name="capacity"/> (milestone 4).
+        /// Returns its new count; the stores are committed if any were taken.</summary>
+        public int ServerDrawFlares(int pouch, int capacity)
+        {
+            if (!IsServer || state == null) return pouch;
+            int after = FlareModel.TopUp(state, pouch, capacity);
+            if (after != pouch) ServerCommit();
+            return after;
         }
 
         private void RaiseChanged()
@@ -920,6 +950,8 @@ namespace SubGame
             }
 
             carriedScratch.Clear();
+            for (int i = 0; i < DiverFlares.All.Count; i++)
+                if (DiverFlares.All[i] != null) DiverFlares.All[i].ServerEmpty();
             ServerResetScrap();
         }
 
@@ -959,6 +991,8 @@ namespace SubGame
             if (!dive.Success) Debug.LogWarning("[Quota] forced launch not counted: " + dive.Message);
             ServerCommit();
             ServerRollRuin(SelectedMap);
+            // The ruin's stone figures: a few made live for this dive (milestone 4).
+            if (ChapelCongregation.Instance != null) ChapelCongregation.Instance.ServerRoll(SelectedMap, Random);
         }
 
         /// <summary>The cradle has taken her and its winch is drawing her in (milestone 3, pass 2, R2-1): written to the save
@@ -978,6 +1012,7 @@ namespace SubGame
             TransactionResult dive = economy.EndDive();
             if (dive.Success) Debug.Log($"[Quota] {dive.Message} Cycle {state.cycle}: sold {state.soldThisCycle} of {state.quotaTarget}.");
             ServerClearSea();
+            if (ChapelCongregation.Instance != null) ChapelCongregation.Instance.ServerReset();
             ServerCommit();
             if (dive.Success && state.auditDay) AuditDueRpc(state.cycle, state.quotaTarget, state.soldThisCycle);
         }

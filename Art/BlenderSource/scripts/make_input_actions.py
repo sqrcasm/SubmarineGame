@@ -53,7 +53,7 @@ player = {
     "actions": [action(P, "Move", "Value", "Vector2"), action(P, "Look", "Value", "Vector2"), action(P, "Jump", "Button"),
                 action(P, "Sprint", "Button"), action(P, "Interact", "Button"), action(P, "Drop", "Button"),
                 action(P, "Ascend", "Button"), action(P, "Descend", "Button"), action(P, "Pause", "Button"),
-                action(P, "Wrist", "Button")],
+                action(P, "Wrist", "Button"), action(P, "Flare", "Button")],
     "bindings": wasd(P, "Move", "<Gamepad>/leftStick")
     # Gamepad look is scaled once, in DiverController (deg/s); the old x12 processor on top of it made the stick ~12x too fast.
     + [bind(P, "Look", "<Pointer>/delta"), bind(P, "Look", "<Gamepad>/rightStick", groups="Gamepad", processors="StickDeadzone(min=0.12,max=0.95)")]
@@ -66,7 +66,10 @@ player = {
     + [bind(P, "Descend", "<Keyboard>/leftCtrl"), bind(P, "Descend", "<Keyboard>/c"), bind(P, "Descend", "<Gamepad>/buttonEast", groups="Gamepad")]
     + [bind(P, "Pause", "<Keyboard>/escape"), bind(P, "Pause", "<Gamepad>/start", groups="Gamepad")]
     # Milestone 3: held to raise the left forearm and read the bail-out bottle's wrist gauge.
-    + [bind(P, "Wrist", "<Keyboard>/x"), bind(P, "Wrist", "<Gamepad>/dpad/up", groups="Gamepad")],
+    + [bind(P, "Wrist", "<Keyboard>/x"), bind(P, "Wrist", "<Gamepad>/dpad/up", groups="Gamepad")]
+    # Milestone 4: strike a flare from the belt pouch and toss it a couple of metres ahead (Y: free on foot; the helm's
+    # lights are on Y only in the Submarine map).
+    + [bind(P, "Flare", "<Keyboard>/f"), bind(P, "Flare", "<Gamepad>/buttonNorth", groups="Gamepad")],
 }
 
 S = "Submarine"
