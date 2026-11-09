@@ -51,9 +51,10 @@ MonoBehaviour:
   figureSpeed: 1.4
   figureTakeReach: 0.9
   figureReachPose: 3
-  flareHoldRadius: 6
   flareBurnSeconds: 60
   flarePouch: 4
+  stirUneasy: 25
+  stirPerMinute: 2
   submarineStats: {fileID: 11400000, guid: a678b2572058fcc4caac3d1e228a8689, type: 2}
   items:
   - {fileID: 11400000, guid: 8bada106d027a1a49a8b75521405e7a1, type: 2}

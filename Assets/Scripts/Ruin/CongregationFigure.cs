@@ -14,10 +14,11 @@ namespace SubGame
     /// A live figure moves only while no helmet lamp and no burning flare is on it: toward the nearest diver inside the
     /// chapel, rising if it knelt and reaching out once it is close. An unlit one within reach takes the diver.
     ///
-    /// The server decides: the root, with its NetworkTransform, never moves while the server sees a light on it. Every
-    /// other peer also draws the figure still while it sees a light on it itself (<see cref="LateUpdate"/>), so a
-    /// crewmate never watches stone move in their own beam while their latest pitch is still on its way to the server;
-    /// the drawn figure catches up the moment nothing lights it.
+    /// The server decides: the root, with its NetworkTransform, never moves while the server sees a light on it (a held
+    /// figure's agent stops driving it, so another figure can't shove it either). Every other peer also draws the figure
+    /// still while it sees a light on it itself (<see cref="LateUpdate"/>), so a crewmate never watches stone move in their
+    /// own beam while their latest look is still on its way to the server; the drawn figure catches up the moment nothing
+    /// lights it.
     /// </summary>
     [RequireComponent(typeof(NetworkObject))]
     public sealed class CongregationFigure : NetworkBehaviour
@@ -35,6 +36,8 @@ namespace SubGame
         [SerializeField] private float pauseAfterTake = 4f;
         [Tooltip("How far up or down a figure reaches to take a diver (m): not through the crypt's ceiling.")]
         [SerializeField] private float takeRise = 1.5f;
+        [Tooltip("A figure moving this close to a diver, where nothing on their machine holds it, quickens their breathing (m).")]
+        [SerializeField] private float startleRange = 7f;
 
         private readonly NetworkVariable<byte> pose = new NetworkVariable<byte>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         private readonly NetworkVariable<bool> moving = new NetworkVariable<bool>(false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
@@ -48,6 +51,8 @@ namespace SubGame
         private float resumeAt;
         private float repathAt;
         private DiverController lastQuarry;
+        private FigurePose pendingPose;
+        private bool posePending;
 
         // Every peer: the figure as drawn here.
         private bool heldHere;
@@ -55,6 +60,9 @@ namespace SubGame
         private Quaternion heldRotation;
         private FigurePose shownPose;
         private bool shownOnce;
+        private Vector3 lastRoot;
+        private float nextIdleTest;
+        private float nextStartle;
 
         /// <summary>Live this dive (server only: nobody else is told).</summary>
         public bool Live => live;
@@ -83,13 +91,28 @@ namespace SubGame
             grind = grindLoop;
         }
 
+        /// <summary>Raised on every peer as the bell's toll plays there, with where it tolls (the playtests listen for it).</summary>
+        public static event System.Action<Vector3> Tolled;
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
-        private static void ResetStatics() => All.Clear();
+        private static void ResetStatics()
+        {
+            All.Clear();
+            Tolled = null;
+        }
 
         private void Awake()
         {
             if (agent == null) agent = GetComponent<NavMeshAgent>();
             if (agent != null) agent.enabled = false;
+        }
+
+        /// <summary>Server, before it spawns: its pose, written by the server's spawn so the spawn carries it (a kneeler
+        /// showed standing for a tick on a crewmate's machine when the pose followed the spawn).</summary>
+        public void PreparePose(FigurePose rest)
+        {
+            pendingPose = rest;
+            posePending = true;
         }
 
         public override void OnNetworkSpawn()
@@ -105,6 +128,7 @@ namespace SubGame
             pose.OnValueChanged += OnPoseChanged;
             shownPose = Pose;
             ApplyPose(shownPose);
+            lastRoot = transform.position;
         }
 
         public override void OnNetworkDespawn()
@@ -133,17 +157,6 @@ namespace SubGame
         }
 
         // ------------------------------------------------------------------ server
-
-        private FigurePose pendingPose;
-        private bool posePending;
-
-        /// <summary>Server, before it spawns: its pose, written by the server's spawn so the spawn carries it (a kneeler
-        /// showed standing for a tick on a crewmate's machine when the pose followed the spawn).</summary>
-        public void PreparePose(FigurePose rest)
-        {
-            pendingPose = rest;
-            posePending = true;
-        }
 
         /// <summary>Puts the figure on its spot as a statue: still, not live, in its own pose (each launch and each dock).</summary>
         public void ServerPlace(Vector3 at, Quaternion rotation, FigurePose rest)
@@ -177,19 +190,20 @@ namespace SubGame
 
             agent.updateRotation = false;
             agent.isStopped = true;
+            Pin();
             live = true;
             return true;
         }
 
         /// <summary>
         /// One step of the rule, every frame on the server while the Congregation is awake: before the agent's own update,
-        /// so a figure a light falls on this frame doesn't move this frame. <paramref name="quarry"/> is the nearest diver
+        /// so a figure a light finds this frame doesn't move this frame. <paramref name="quarry"/> is the nearest diver
         /// inside the chapel, or null.
         /// </summary>
         public void ServerStep(GameConfig config, DiverController quarry)
         {
             if (!IsServer || config == null) return;
-            bool held = LitByAnyone(transform.position, Pose, config);
+            bool held = LitByAnyone(transform.position, transform.forward, Pose, config);
             HeldLastStep = held;
             if (!live || held || quarry == null || Time.time < resumeAt)
             {
@@ -213,6 +227,7 @@ namespace SubGame
                 return;
             }
 
+            Unpin();
             agent.speed = config.FigureSpeed;
             agent.isStopped = false;
             if (Time.time >= repathAt || quarry != lastQuarry)
@@ -228,7 +243,10 @@ namespace SubGame
             hasMoved = true;
             var want = (byte)CongregationRules.PoseFor(restPose, true, flat.magnitude, config.FigureReachPose);
             if (pose.Value != want) pose.Value = want;
-            if (!moving.Value) moving.Value = true;
+            // The grind follows the stone's real speed, not the wish to move (pass 1, R1-9: it ground on while a figure was
+            // blocked, or parked at its stopping distance).
+            bool going = agent.velocity.sqrMagnitude > 0.01f;
+            if (moving.Value != going) moving.Value = going;
         }
 
         public void ServerStop()
@@ -237,44 +255,91 @@ namespace SubGame
             {
                 agent.isStopped = true;
                 agent.velocity = Vector3.zero;
+                Pin();
             }
 
             if (moving.Value) moving.Value = false;
         }
 
+        /// <summary>A held (or stopped) figure's agent no longer drives its transform, and its simulated position is kept where
+        /// the figure stands (pass 1, R1-3: a held agent stayed in the crowd's avoidance, so an unlit figure pushing past
+        /// could slide it in the beam).</summary>
+        private void Pin()
+        {
+            if (agent.updatePosition) agent.updatePosition = false;
+            agent.nextPosition = transform.position;
+        }
+
+        private void Unpin()
+        {
+            if (agent.updatePosition) return;
+            agent.nextPosition = transform.position;
+            agent.updatePosition = true;
+        }
+
+        /// <summary>The bell's toll when the figures wake, on every peer (the director is no network object).</summary>
+        public void ServerTollBell(Vector3 at)
+        {
+            if (IsServer) TollRpc(at);
+        }
+
+        [Rpc(SendTo.Everyone)]
+        private void TollRpc(Vector3 at)
+        {
+            AudioDirector.PlayOneShot(SfxId.BellToll, at);
+            Tolled?.Invoke(at);
+        }
+
+        /// <summary>Playtest setup (server): stands a live figure at another point of the walking mesh.</summary>
+        public bool DebugMoveTo(Vector3 at, Vector3 facing)
+        {
+            if (!IsServer || agent == null || !agent.enabled) return false;
+            if (!agent.Warp(at)) return false;
+            Vector3 flat = facing - at;
+            flat.y = 0f;
+            if (flat.sqrMagnitude > 0.0004f) transform.rotation = Quaternion.LookRotation(flat);
+            Pin();
+            return true;
+        }
+
         // ------------------------------------------------------------------ the rule's light, on every peer
 
         /// <summary>
-        /// Whether any light falls on a figure standing at <paramref name="basePosition"/> in <paramref name="p"/>: a burning
-        /// helmet lamp whose light reaches its hood, chest or knees with nothing in between (the lamp's own cone and range:
-        /// wherever it lights the stone at all, the stone is held), or a burning flare close enough that sees one of them. The server's decision and every peer's drawing use this same test on their own copy of
-        /// the divers and flares.
+        /// Whether any light falls on a figure standing at <paramref name="basePosition"/> facing <paramref name="forward"/> in
+        /// <paramref name="p"/>: a burning helmet lamp whose light reaches its hood, chest, knees or (reaching) hands with nothing
+        /// in between, or a burning flare whose light sees one of them. Each crewmate's lamp is tested twice: as their own
+        /// machine last said it points (the raw look) and as this peer draws it (eased), so a figure is held whenever either
+        /// beam lights it (pass 1, R1-5). The server's decision and every peer's drawing use this same test.
         /// </summary>
-        public static bool LitByAnyone(Vector3 basePosition, FigurePose p, GameConfig config)
+        public static bool LitByAnyone(Vector3 basePosition, Vector3 forward, FigurePose p, GameConfig config)
         {
             if (config == null) return false;
+            int samples = CongregationRules.SampleCount(p);
             foreach (DiverController d in DiverController.All)
             {
                 if (d == null || !d.LampLit) continue;
-                d.LampRay(out Vector3 origin, out Vector3 axis);
                 d.LampReach(out float range, out float half);
-                for (int i = 0; i < CongregationRules.Samples; i++)
+                d.LampRay(out Vector3 origin, out Vector3 axis);
+                d.LampRayDrawn(out Vector3 drawnOrigin, out Vector3 drawnAxis);
+                bool twoBeams = (drawnAxis - axis).sqrMagnitude > 1e-6f || (drawnOrigin - origin).sqrMagnitude > 1e-6f;
+                for (int i = 0; i < samples; i++)
                 {
-                    Vector3 s = basePosition + Vector3.up * CongregationRules.SampleHeight(p, i);
+                    Vector3 s = CongregationRules.SamplePoint(p, i, basePosition, forward);
                     if (CongregationRules.InCone(origin, axis, range, half, s) && Clear(origin, s)) return true;
+                    if (twoBeams && CongregationRules.InCone(drawnOrigin, drawnAxis, range, half, s) && Clear(drawnOrigin, s)) return true;
                 }
             }
 
-            float radius = config.FlareHoldRadius;
             List<Flare> flares = Flare.All;
             for (int f = 0; f < flares.Count; f++)
             {
                 Flare flare = flares[f];
                 if (flare == null || !flare.Holds) continue;
                 Vector3 light = flare.LightPosition;
-                for (int i = 0; i < CongregationRules.Samples; i++)
+                float radius = flare.HoldRadius;
+                for (int i = 0; i < samples; i++)
                 {
-                    Vector3 s = basePosition + Vector3.up * CongregationRules.SampleHeight(p, i);
+                    Vector3 s = CongregationRules.SamplePoint(p, i, basePosition, forward);
                     if (CongregationRules.InFlare(light, radius, s) && Clear(light, s)) return true;
                 }
             }
@@ -304,9 +369,21 @@ namespace SubGame
             }
             else
             {
-                GameConfig config = GameSession.ActiveConfig;
-                Vector3 drawnAt = heldHere ? heldPosition : transform.position;
-                bool lit = config != null && LitByAnyone(drawnAt, shownPose, config);
+                // A figure drawn held, or whose body moved since the last frame, is tested every frame; a statue standing still
+                // four times a second, so one a light here falls on is held before the server's copy (which hears of this
+                // peer's look a little late) can start it moving (pass 1, P1-3: every peer tested all seven every frame).
+                bool rootMoved = (transform.position - lastRoot).sqrMagnitude > 1e-8f;
+                bool idleTest = Time.time >= nextIdleTest;
+                if (idleTest) nextIdleTest = Time.time + 0.25f;
+                bool lit = false;
+                if (heldHere || rootMoved || idleTest)
+                {
+                    GameConfig config = GameSession.ActiveConfig;
+                    Vector3 drawnAt = heldHere ? heldPosition : transform.position;
+                    Vector3 drawnForward = heldHere ? heldRotation * Vector3.forward : transform.forward;
+                    lit = config != null && LitByAnyone(drawnAt, drawnForward, shownPose, config);
+                }
+
                 if (lit)
                 {
                     if (!heldHere)
@@ -321,8 +398,8 @@ namespace SubGame
                 else
                 {
                     heldHere = false;
-                    visual.localPosition = Vector3.zero;
-                    visual.localRotation = Quaternion.identity;
+                    if (visual.localPosition != Vector3.zero) visual.localPosition = Vector3.zero;
+                    if (visual.localRotation != Quaternion.identity) visual.localRotation = Quaternion.identity;
                     if (shownPose != Pose)
                     {
                         shownPose = Pose;
@@ -331,12 +408,25 @@ namespace SubGame
                 }
             }
 
+            lastRoot = transform.position;
+            bool grinding = moving.Value && !(heldHere && !IsServer);
+
             // Stone grinding over stone while it moves, where nothing here holds it still.
             if (grind != null)
             {
-                bool grinding = moving.Value && !(heldHere && !IsServer);
                 if (grinding && !grind.isPlaying) grind.Play();
                 else if (!grinding && grind.isPlaying) grind.Stop();
+            }
+
+            // Close by, the diver's breathing quickens (pass 1, P1-2: the grinding was the only warning of a take).
+            if (grinding && Time.time >= nextStartle)
+            {
+                DiverController me = DiverController.Local;
+                if (me != null && !me.IsDead && (me.transform.position - transform.position).sqrMagnitude < startleRange * startleRange)
+                {
+                    nextStartle = Time.time + 1f;
+                    ThreatDirector.Startle();
+                }
             }
         }
     }

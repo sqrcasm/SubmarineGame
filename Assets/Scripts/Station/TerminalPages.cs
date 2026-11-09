@@ -180,7 +180,9 @@ namespace SubGame
                 if (item.Id == FlareModel.ItemId) owned += DiverFlares.TotalPouched();
                 ItemDefinition captured = item;
                 // A pack counts what is aboard in its own units: "FLARE BUNDLE (12 FLARES)" (milestone 4).
-                string count = item.UnitsPerPurchase > 1 && !string.IsNullOrEmpty(item.UnitLabel) ? owned + " " + item.UnitLabel.ToUpperInvariant() : owned.ToString();
+                string unit = item.UnitLabel ?? string.Empty;
+                if (owned == 1 && unit.EndsWith("s")) unit = unit.Substring(0, unit.Length - 1);
+                string count = item.UnitsPerPurchase > 1 && unit.Length > 0 ? owned + " " + unit.ToUpperInvariant() : owned.ToString();
                 page.AddOption(key++, item.DisplayName.ToUpperInvariant() + " (" + count + ")", CrtPage.Money(item.BuyPrice),
                     () => session.RequestBuySupply(captured), item.BuyPrice <= session.Money, item.Description);
             }

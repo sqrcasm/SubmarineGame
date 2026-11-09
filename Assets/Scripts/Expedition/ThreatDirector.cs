@@ -38,6 +38,10 @@ namespace SubGame
 
         public void Configure(Transform[] newSilhouettes) => silhouettes = newSilhouettes;
 
+        /// <summary>Something moved close by in the dark (milestone 4: a figure of the Congregation): the diver's breathing
+        /// quickens as it does for a dread cue (BreathingAudio).</summary>
+        public static void Startle() => LastCueTime = Time.time;
+
         private void Start()
         {
             soundTimer = Random.Range(soundInterval.x, soundInterval.y) * 0.5f;

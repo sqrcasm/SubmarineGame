@@ -139,8 +139,12 @@ namespace SubGame.EditorTools
                 if (probe.valid) probe.Remove();
             }
 
+            // The fallen bell in the crypt (ChapelBuilder: SM_Chapel_Bell at 1.6, -3.1, 27.6): its toll when they wake.
+            var bell = new GameObject("BellToll").transform;
+            bell.SetParent(group, false);
+            bell.position = chapel.TransformPoint(new Vector3(1.6f, -2.4f, 27.6f));
             var director = group.gameObject.AddComponent<ChapelCongregation>();
-            director.Configure(map, prefab, spots.ToArray(), mesh);
+            director.Configure(map, prefab, spots.ToArray(), mesh, bell);
             EditorUtility.SetDirty(director);
             return $"{spots.Count} figure spots ({onMesh} on the walking mesh), mesh {triangles} triangles";
         }
@@ -292,6 +296,11 @@ namespace SubGame.EditorTools
             capsule.center = new Vector3(0f, 0.85f, 0f);
             capsule.radius = 0.3f;
             capsule.height = 1.7f;
+            // A collider that moves rides a kinematic body (pass 1, R1-9: a static collider moved every frame on every peer).
+            var body = root.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            body.interpolation = RigidbodyInterpolation.None;
 
             var visual = new GameObject("Visual").transform;
             visual.SetParent(root.transform, false);
@@ -378,7 +387,7 @@ namespace SubGame.EditorTools
             glowGo.transform.localPosition = new Vector3(0f, 0.06f, 0.14f);
             var glow = glowGo.AddComponent<Light>();
             glow.type = LightType.Point;
-            glow.color = new Color(1f, 0.3f, 0.14f);
+            glow.color = new Color(1f, 0.16f, 0.06f);
             glow.range = 8f;
             glow.intensity = 0f;
             glow.shadows = LightShadows.None;

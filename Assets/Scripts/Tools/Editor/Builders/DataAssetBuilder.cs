@@ -182,9 +182,13 @@ namespace SubGame.EditorTools
             // The Congregation (GameplayLoop §7, milestone 4, D-143, D-144): an unlit figure walks 1.4 m/s, a little over
             // twice the lead boots' 0.62 on the bottom, so a diver can't outwalk one but has a few seconds to look away;
             // it takes a diver from 0.9 m and reaches out from 3 m. A helmet lamp holds one wherever its light reaches it (the
-            // lamp's own cone, 14 m and 62 degrees across: DiverController.LampReach); a flare holds everything within 6 m of it
-            // for its 60 s. The pouch holds four flares.
-            config.EditorSetupCongregation(1.4f, 0.9f, 3f, 6f, 60f, 4);
+            // lamp's own cone, 14 m and 62 degrees across: DiverController.LampReach); a flare holds everything its light reaches
+            // (its own range, 8 m) while it gives any light, about a minute. The pouch holds four flares.
+            config.EditorSetupCongregation(1.4f, 0.9f, 3f, 60f, 4);
+            // The Stir's time on site (GameplayLoop §6.2): +2 a minute × the map's threat × the difficulty's aggression, ruin
+            // monsters moving from Uneasy at 25. Until milestone 5 builds the Stir this alone wakes the Congregation (pass 1,
+            // P1-1): 6.3 minutes after the anchor at the chapel on Diver, 10.4 on Salvager, 3.9 on Abyssal.
+            config.EditorSetupStir(25f, 2f);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");

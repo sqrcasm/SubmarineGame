@@ -12,9 +12,10 @@ namespace SubGame
     ///
     /// On the server it spawns a networked stone figure on every spot when the session starts, and at each launch for
     /// the chapel makes <see cref="MapDefinition.Congregation"/> of them live, picked at random among the spots on the
-    /// mesh. They wake the first time a diver steps inside the chapel, and from then until the boat is home every live
-    /// figure goes for the nearest diver inside whenever nothing lights it (<see cref="CongregationFigure.ServerStep"/>).
-    /// A diver outside the chapel is nobody's quarry. Until the Stir (milestone 5) nothing else wakes them (D-144).
+    /// mesh. They wake when the time on site would make the Stir Uneasy (pass 1, P1-1: GameplayLoop §6.2, the time-on-site
+    /// part alone until milestone 5 builds the Stir), and the fallen bell in the crypt tolls once as they do. From then
+    /// until the boat is home every live figure goes for the nearest diver inside the chapel whenever nothing lights it
+    /// (<see cref="CongregationFigure.ServerStep"/>). A diver outside the chapel is nobody's quarry.
     /// </summary>
     public sealed class ChapelCongregation : MonoBehaviour
     {
@@ -24,10 +25,15 @@ namespace SubGame
         /// (the old chapel walks never look behind them). Set by the bot; cleared when it finishes.</summary>
         public static bool DebugAsleep;
 
+        /// <summary>Playtest: raised on the server when the figures wake (the bell's toll).</summary>
+        public static event System.Action Woke;
+
         [SerializeField] private MapDefinition map;
         [SerializeField] private CongregationFigure figurePrefab;
         [SerializeField] private FigureSpot[] spots = new FigureSpot[0];
         [SerializeField] private NavMeshData walkingMesh;
+        [Tooltip("Where the fallen bell lies in the crypt: its toll is heard from here when the figures wake.")]
+        [SerializeField] private Transform bell;
         [Tooltip("A diver is inside the chapel when the walking mesh is this close under their feet (m).")]
         [SerializeField] private float insideReach = 0.9f;
 
@@ -35,11 +41,13 @@ namespace SubGame
         private readonly List<CongregationFigure> figures = new List<CongregationFigure>();
         private readonly List<int> liveSpots = new List<int>();
         private readonly List<int> eligible = new List<int>();
-        private readonly List<int> picked = new List<int>();
+        private readonly List<int> order = new List<int>();
         private readonly List<DiverController> inside = new List<DiverController>();
         private bool spawned;
         private bool awake;
         private int live;
+        private float siteSeconds;
+        private float wakeSeconds = float.PositiveInfinity;
 
         public MapDefinition Map => map;
         public IReadOnlyList<FigureSpot> Spots => spots;
@@ -48,13 +56,18 @@ namespace SubGame
         public bool Awake => awake;
         /// <summary>Server: how many figures are live this dive.</summary>
         public int LiveCount => live;
+        /// <summary>Server: seconds moored at the chapel this dive, and when the figures wake.</summary>
+        public float SiteSeconds => siteSeconds;
+        public float WakeSeconds => wakeSeconds;
+        public Vector3 BellPosition => bell != null ? bell.position : transform.position;
 
-        public void Configure(MapDefinition ruin, CongregationFigure prefab, FigureSpot[] figureSpots, NavMeshData mesh)
+        public void Configure(MapDefinition ruin, CongregationFigure prefab, FigureSpot[] figureSpots, NavMeshData mesh, Transform bellPoint)
         {
             map = ruin;
             figurePrefab = prefab;
             spots = figureSpots;
             walkingMesh = mesh;
+            bell = bellPoint;
         }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -62,6 +75,7 @@ namespace SubGame
         {
             Instance = null;
             DebugAsleep = false;
+            Woke = null;
         }
 
         private void OnEnable()
@@ -104,17 +118,19 @@ namespace SubGame
             if (!spawned) ServerSpawn();
             if (live == 0 || DebugAsleep) return;
 
+            // The time on site: moored at this ruin's collar.
+            SubmarineVessel boat = SubmarineVessel.Main;
+            if (boat != null && boat.IsMoored && session.SelectedMap == map) siteSeconds += Time.deltaTime;
+            if (!awake)
+            {
+                if (siteSeconds < wakeSeconds) return;
+                ServerWake();
+            }
+
             inside.Clear();
             foreach (DiverController d in DiverController.All)
             {
                 if (d != null && d.IsSpawned && !d.IsDead && Inside(d.transform.position)) inside.Add(d);
-            }
-
-            if (!awake)
-            {
-                if (inside.Count == 0) return;
-                awake = true;
-                Debug.Log($"[Congregation] diver {inside[0].OwnerClientId} came into the chapel: {live} figures wake");
             }
 
             GameConfig config = session.Config;
@@ -124,6 +140,20 @@ namespace SubGame
                 if (f == null || !f.Live) continue;
                 f.ServerStep(config, Nearest(f.transform.position));
             }
+        }
+
+        private void ServerWake()
+        {
+            awake = true;
+            Debug.Log($"[Congregation] {siteSeconds / 60f:0.0} minutes on site: {live} figures wake; the bell tolls");
+            for (int i = 0; i < figures.Count; i++)
+            {
+                if (figures[i] == null || !figures[i].IsSpawned) continue;
+                figures[i].ServerTollBell(BellPosition);
+                break;
+            }
+
+            Woke?.Invoke();
         }
 
         private DiverController Nearest(Vector3 from)
@@ -168,7 +198,8 @@ namespace SubGame
             Debug.Log($"[Congregation] {figures.Count} stone figures in the chapel");
         }
 
-        /// <summary>The boat launches: every figure back on its spot, and for the chapel a few made live (milestone 4).</summary>
+        /// <summary>The boat launches: every figure back on its spot, and for the chapel a few made live (milestone 4). A spot
+        /// whose figure can't stand on the walking mesh is replaced by the next in the roll (pass 1, R1-9).</summary>
         public void ServerRoll(MapDefinition plotted, System.Random rng)
         {
             NetworkManager nm = NetworkManager.Singleton;
@@ -176,14 +207,19 @@ namespace SubGame
             if (!spawned) ServerSpawn();
             ServerReset();
             if (plotted == null || plotted != map || map.Congregation <= 0) return;
+            GameSession session = GameSession.Instance;
+            GameConfig config = session != null ? session.Config : null;
+            DifficultyDefinition difficulty = session != null ? session.Difficulty : null;
+            wakeSeconds = config != null
+                ? 60f * CongregationRules.WakeMinutes(config.StirUneasy, config.StirPerMinute, map.ThreatLevel, difficulty != null ? difficulty.MonsterAggression : 1f)
+                : 375f;
             eligible.Clear();
             for (int i = 0; i < figures.Count && i < spots.Length; i++)
                 if (spots[i] != null && spots[i].Eligible) eligible.Add(i);
-            CongregationRules.PickLive(eligible.Count, map.Congregation, rng, picked);
-            liveSpots.Clear();
-            for (int i = 0; i < picked.Count; i++)
+            CongregationRules.Shuffle(eligible.Count, rng, order);
+            for (int k = 0; k < order.Count && live < map.Congregation; k++)
             {
-                int index = eligible[picked[i]];
+                int index = eligible[order[k]];
                 if (figures[index] != null && figures[index].ServerMakeLive())
                 {
                     liveSpots.Add(index);
@@ -195,7 +231,9 @@ namespace SubGame
                 }
             }
 
-            Debug.Log($"[Congregation] {live} of {figures.Count} figures are live this dive (spots {string.Join(",", liveSpots)})");
+            liveSpots.Sort();
+            Debug.Log($"[Congregation] {live} of {figures.Count} figures are live this dive (spots {string.Join(",", liveSpots)}); " +
+                      $"they wake {wakeSeconds / 60f:0.0} minutes after the anchor");
         }
 
         /// <summary>The boat is home (or about to launch): every figure stone again, on its own spot.</summary>
@@ -209,16 +247,20 @@ namespace SubGame
 
             live = 0;
             awake = false;
+            siteSeconds = 0f;
             liveSpots.Clear();
         }
 
         /// <summary>Playtest: which spots are live this dive (server).</summary>
         public IReadOnlyList<int> LiveSpots => liveSpots;
 
-        /// <summary>Playtest setup (server): makes exactly these spots live, whatever the roll said, still asleep.</summary>
+        /// <summary>Playtest setup (server): makes exactly these spots live, whatever the roll said, asleep, with the time on
+        /// site started over (the wake time is kept).</summary>
         public void DebugMakeLive(params int[] which)
         {
+            float wake = wakeSeconds;
             ServerReset();
+            wakeSeconds = wake;
             for (int k = 0; k < which.Length; k++)
             {
                 int i = which[k];
@@ -229,6 +271,22 @@ namespace SubGame
                     live++;
                 }
             }
+        }
+
+        /// <summary>Playtest setup (server): the time on site runs forward (the wake follows on the next frame if it is due).</summary>
+        public void DebugAdvanceSite(float seconds) => siteSeconds += seconds;
+
+        /// <summary>Playtest setup (server): wake them now (the bell tolls), as if the time on site had come.</summary>
+        public void DebugWakeNow()
+        {
+            if (siteSeconds < wakeSeconds) siteSeconds = wakeSeconds;
+        }
+
+        /// <summary>Playtest setup (server): stands a live figure somewhere else on the walking mesh.</summary>
+        public bool DebugPlaceFigure(int index, Vector3 at, Vector3 facing)
+        {
+            if (index < 0 || index >= figures.Count || figures[index] == null) return false;
+            return figures[index].DebugMoveTo(at, facing);
         }
     }
 }

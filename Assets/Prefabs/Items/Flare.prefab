@@ -43,7 +43,7 @@ Light:
   m_Enabled: 0
   serializedVersion: 13
   m_Type: 2
-  m_Color: {r: 1, g: 0.3, b: 0.14, a: 1}
+  m_Color: {r: 1, g: 0.16, b: 0.06, a: 1}
   m_Intensity: 0
   m_Range: 8
   m_SpotAngle: 30
@@ -488,7 +488,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: d5a57f767e5e46a458fc5d3c628d0cbb, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Unity.Netcode.Runtime::Unity.Netcode.NetworkObject
-  GlobalObjectIdHash: 1074935077
+  GlobalObjectIdHash: 3033456248
   InScenePlacedSourceGlobalObjectIdHash: 0
   m_InScenePlacedDisabledByDefault: 0
   DeferredDespawnTick: 0
@@ -521,7 +521,7 @@ MonoBehaviour:
   tip: {fileID: 1280639191001612658}
   bubbles: {fileID: 8184129372904381572}
   burn: {fileID: 2934713800847781173}
-  glowIntensity: 26
+  glowIntensity: 18
   tipEmission: 9
   tossSeconds: 0.45
 --- !u!1 &5790084501653734392

@@ -43,16 +43,23 @@ namespace SubGame.Core
             into.Clear();
             if (spots <= 0 || count <= 0 || rng == null) return;
             count = Math.Min(count, spots);
-            var order = new int[spots];
-            for (int i = 0; i < spots; i++) order[i] = i;
-            for (int i = 0; i < count; i++)
+            Shuffle(spots, rng, into);
+            into.RemoveRange(count, into.Count - count);
+            into.Sort();
+        }
+
+        /// <summary>Every spot in a random order (the roll's order of preference, so a spot that can't go live is replaced by
+        /// the next one).</summary>
+        public static void Shuffle(int spots, System.Random rng, List<int> into)
+        {
+            into.Clear();
+            for (int i = 0; i < spots; i++) into.Add(i);
+            if (rng == null) return;
+            for (int i = 0; i < spots - 1; i++)
             {
                 int j = rng.Next(i, spots);
-                (order[i], order[j]) = (order[j], order[i]);
-                into.Add(order[i]);
+                (into[i], into[j]) = (into[j], into[i]);
             }
-
-            into.Sort();
         }
 
         /// <summary>The pose a figure shows: its own at rest; once it has moved, standing (a kneeler rises); within
@@ -63,8 +70,18 @@ namespace SubGame.Core
             return toQuarry <= reachDistance ? FigurePose.Reaching : FigurePose.Standing;
         }
 
-        /// <summary>The heights above a figure's base where light holds it: the hood, the chest and the knees (a kneeler is
-        /// lower). Light on any one of them is light on the figure.</summary>
+        /// <summary>Points on a figure where light holds it: the hood, the chest, the knees (a kneeler's lower), and a
+        /// reaching figure's hands, out in front of it (pass 1, R1-1: they are 0.65 to 0.87 m ahead of its axis, and a reacher
+        /// half behind a jamb could move its lit hands).</summary>
+        public static int SampleCount(FigurePose pose) => pose == FigurePose.Reaching ? 4 : 3;
+
+        public static Vector3 SamplePoint(FigurePose pose, int index, Vector3 basePosition, Vector3 forward)
+        {
+            if (index == 3) return basePosition + Vector3.up * 1.22f + forward * 0.75f;
+            return basePosition + Vector3.up * SampleHeight(pose, index);
+        }
+
+        /// <summary>The heights above a figure's base of its first three samples: the hood, the chest and the knees.</summary>
         public static float SampleHeight(FigurePose pose, int index)
         {
             bool kneeling = pose == FigurePose.Kneeling;
@@ -87,12 +104,24 @@ namespace SubGame.Core
             d.y = 0f;
             return d.sqrMagnitude <= reach * reach;
         }
+
+        /// <summary>
+        /// When the figures wake, in minutes of time on site (pass 1, P1-1). Until the Stir exists (milestone 5), the time on
+        /// site alone stands in for it: GameplayLoop §6.2 raises the Stir by <paramref name="perMinute"/> × the map's threat ×
+        /// the difficulty's aggression a minute, and ruin monsters start moving at Uneasy (<paramref name="uneasy"/>). The
+        /// chapel (threat 2) on Diver: 25 / (2 × 2 × 1) = 6.25 minutes.
+        /// </summary>
+        public static float WakeMinutes(float uneasy, float perMinute, int threat, float aggression)
+        {
+            float rate = perMinute * Math.Max(1, threat) * Math.Max(0.05f, aggression);
+            return rate > 0f ? uneasy / rate : float.PositiveInfinity;
+        }
     }
 
     /// <summary>
     /// A magnesium flare (GameplayLoop §9: it holds the Congregation and marks rooms and routes) and the pouch each diver
-    /// carries them in. The pouch fills from the boat's stores whenever the diver breathes good air dry (aboard, or in
-    /// the station), as the bail-out bottle recharges.
+    /// carries them in. The pouch fills from the boat's stores whenever the diver is dry in good air (aboard, or in the
+    /// station), as the bail-out bottle recharges.
     /// </summary>
     public static class FlareModel
     {
@@ -108,8 +137,9 @@ namespace SubGame.Core
             return rise * Mathf.Sqrt(fade);
         }
 
-        /// <summary>Burning, and bright enough to hold a figure: not in its first tenth of a second, not in its last second.</summary>
-        public static bool Holds(float age, float burnSeconds) => age >= 0.1f && age < burnSeconds - 1f;
+        /// <summary>Holding: whenever it gives any light (pass 1, R1-4: it used to stop a second early, still 45 % bright, and a
+        /// figure moved in a flare that was visibly burning).</summary>
+        public static bool Holds(float age, float burnSeconds) => Brightness(age, burnSeconds) > 0.02f;
 
         /// <summary>Tops a pouch up to <paramref name="capacity"/> from the stores. Returns the pouch's new count.</summary>
         public static int TopUp(ExpeditionState state, int pouch, int capacity)

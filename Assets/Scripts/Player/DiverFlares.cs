@@ -47,7 +47,15 @@ namespace SubGame
 
         public override void OnNetworkSpawn() => All.Add(this);
 
-        public override void OnNetworkDespawn() => All.Remove(this);
+        /// <summary>A pouch that leaves (its crewmate left, or the session closes) puts its flares back in the stores (pass 1,
+        /// R1-2: they went with the player, and a crewmate rejoining drew four more).</summary>
+        public override void OnNetworkDespawn()
+        {
+            All.Remove(this);
+            if (!IsServer || pouch.Value == 0) return;
+            GameSession session = GameSession.Instance;
+            if (session != null) session.ServerReturnFlares(pouch.Value);
+        }
 
         private void Update()
         {
@@ -110,9 +118,16 @@ namespace SubGame
             Vector3 target = chest + forward * toss;
             if (Physics.Linecast(chest, target, out RaycastHit wall, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
                 target = wall.point - forward * 0.3f;
-            Vector3 land = Physics.Raycast(target + Vector3.up * 0.3f, Vector3.down, out RaycastHit floor, 12f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)
-                ? floor.point + Vector3.up * 0.02f
-                : transform.position + forward * 0.6f;
+            // Not on a pew's collision box (a block up to the back's height): stepped back toward the diver until the floor
+            // takes it (pass 1, R1-9: it lay on the box, a hand above the seat).
+            Vector3 land = transform.position + forward * 0.6f;
+            for (int step = 0; step < 8; step++)
+            {
+                Vector3 from = target - forward * (0.3f * step) + Vector3.up * 0.3f;
+                if (!Physics.Raycast(from, Vector3.down, out RaycastHit floor, 12f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)) continue;
+                land = floor.point + Vector3.up * 0.02f;
+                if (!floor.collider.name.Contains("Pew")) break;
+            }
             Quaternion lying = Quaternion.LookRotation(forward) * Quaternion.Euler(0f, Random.Range(-35f, 35f), 0f);
 
             Flare flare = Instantiate(flarePrefab, land, lying);
@@ -130,16 +145,32 @@ namespace SubGame
             Toast.Show(left == 0 ? "That was the last flare in the pouch." : left == 1 ? "One flare left in the pouch." : $"{left} flares left in the pouch.", 2.5f);
         }
 
-        /// <summary>Dry in good air: the pouch takes what it can from the stores.</summary>
+        /// <summary>
+        /// Dry in good air, the pouch takes what it can from the stores: the chest out of the water by the diver's position,
+        /// breathing freely (the station's air, or the boat's with air in the banks; not a stale cabin). Pass 1, R1-7: it
+        /// filled whenever the diver wasn't breathing the sea, and with the boat in the cradle that was anywhere. The pouch's
+        /// new count is written before the stores are committed (R1-2), and the diver is told (P1-5).
+        /// </summary>
         private void ServerTopUp()
         {
             GameSession session = GameSession.Instance;
             GameConfig config = GameSession.ActiveConfig;
-            if (session == null || config == null || diver.IsDead || diver.ServerSource == BreathSource.Water) return;
+            if (session == null || config == null || diver.IsDead || diver.ChestUnderwater) return;
+            if (diver.ServerSource == BreathSource.Water || diver.ServerBreath.mode != BreathMode.Free) return;
             int have = pouch.Value;
             if (have >= config.FlarePouch) return;
-            int now = session.ServerDrawFlares(have, config.FlarePouch);
-            if (now != have) pouch.Value = (byte)Mathf.Clamp(now, 0, 255);
+            session.ServerDrawFlares(have, config.FlarePouch, now =>
+            {
+                pouch.Value = (byte)Mathf.Clamp(now, 0, 255);
+                FilledRpc((byte)(now - have), pouch.Value);
+            });
+        }
+
+        [Rpc(SendTo.Owner)]
+        private void FilledRpc(byte taken, byte now, RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId) return;
+            Toast.Show(taken == 1 ? $"The pouch takes a flare from the stores: {now} in it." : $"The pouch takes {taken} flares from the stores: {now} in it.", 3f);
         }
 
         /// <summary>A new ledger (firing, or the host's new expedition): the pouches are emptied with the stores.</summary>

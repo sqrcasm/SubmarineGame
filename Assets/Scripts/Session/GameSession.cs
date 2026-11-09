@@ -508,13 +508,27 @@ namespace SubGame
         }
 
         /// <summary>A diver's pouch takes what it can from the boat's stores, up to <paramref name="capacity"/> (milestone 4).
-        /// Returns its new count; the stores are committed if any were taken.</summary>
-        public int ServerDrawFlares(int pouch, int capacity)
+        /// <paramref name="apply"/> writes the pouch's new count before the stores are committed, so no save has the flares in
+        /// neither (pass 1, R1-2); at sea the save goes to the worker, as the save every few seconds does.</summary>
+        public void ServerDrawFlares(int pouch, int capacity, Action<int> apply)
         {
-            if (!IsServer || state == null) return pouch;
+            if (!IsServer || state == null) return;
             int after = FlareModel.TopUp(state, pouch, capacity);
-            if (after != pouch) ServerCommit();
-            return after;
+            if (after == pouch) return;
+            apply?.Invoke(after);
+            SubmarineVessel boat = SubmarineVessel.Main;
+            ServerCommit(boat != null && !boat.IsDocked);
+        }
+
+        /// <summary>A pouch that left puts its flares back in the stores (pass 1, R1-2). While the session closes, the closing
+        /// save writes them; otherwise they are saved in the background and sent to every peer.</summary>
+        public void ServerReturnFlares(int count)
+        {
+            if (!IsServer || state == null || count <= 0) return;
+            state.AddStores(FlareModel.ItemId, count);
+            Debug.Log($"[Flare] {count} flares back in the stores from a pouch that left");
+            if (NetworkManager == null || NetworkManager.ShutdownInProgress || !IsSpawned) return;
+            ServerCommit(true);
         }
 
         private void RaiseChanged()
@@ -523,9 +537,11 @@ namespace SubGame
             StateChanged?.Invoke();
         }
 
-        private void ServerCommit()
+        private void ServerCommit() => ServerCommit(false);
+
+        private void ServerCommit(bool backgroundSave)
         {
-            Save();
+            Save(backgroundSave);
             RaiseChanged();
             SnapshotRpc(JsonUtility.ToJson(state), RpcTarget.NotServer);
         }

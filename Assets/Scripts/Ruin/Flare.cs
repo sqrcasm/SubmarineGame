@@ -7,9 +7,10 @@ namespace SubGame
 {
     /// <summary>
     /// A struck magnesium flare lying where a diver tossed it (milestone 4, GameplayLoop §9: it holds the Congregation and
-    /// marks rooms and routes). It burns red for a minute: while it does, no figure its light reaches can move
-    /// (<see cref="CongregationFigure.LitByAnyone"/>). Spent, the blackened stick stays where it fell until the boat is
-    /// home, when the sea is cleared (<see cref="GameSession.ServerClearSea"/>).
+    /// marks rooms and routes). It burns red for a minute: while it gives any light, no figure that light reaches can move
+    /// (<see cref="CongregationFigure.LitByAnyone"/>), out to its light's own range, as the lamp's rule reads the lamp
+    /// (pass 1, R1-4). Spent, the blackened stick stays where it fell until the boat is home, when the sea is cleared
+    /// (<see cref="GameSession.ServerClearSea"/>).
     ///
     /// The server spawns it where it lands and says when it was lit; every peer works out how bright it burns from the
     /// server's clock, and draws the toss from the diver's hand.
@@ -24,7 +25,7 @@ namespace SubGame
         [SerializeField] private Renderer tip;
         [SerializeField] private ParticleSystem bubbles;
         [SerializeField] private AudioSource burn;
-        [SerializeField] private float glowIntensity = 26f;
+        [SerializeField] private float glowIntensity = 18f;
         [SerializeField] private float tipEmission = 9f;
         [SerializeField] private float tossSeconds = 0.45f;
 
@@ -33,7 +34,7 @@ namespace SubGame
 
         private static readonly int EmissionColor = Shader.PropertyToID("_EmissionColor");
         private MaterialPropertyBlock block;
-        private Color tipColor = new Color(1f, 0.32f, 0.16f);
+        private Color tipColor = new Color(1f, 0.16f, 0.07f);
         private float tossT = 1f;
         private bool spent;
         private float burnSeconds = 60f;
@@ -58,8 +59,11 @@ namespace SubGame
             }
         }
 
-        /// <summary>Burning bright enough to hold a figure.</summary>
+        /// <summary>Giving light, so holding every figure that light reaches.</summary>
         public bool Holds => litAt.Value >= 0.0 && FlareModel.Holds(Age, burnSeconds);
+
+        /// <summary>How far its light reaches, and so how far it holds (pass 1, R1-4: it held 6 m where its light reached 8).</summary>
+        public float HoldRadius => glow != null ? glow.range : 8f;
 
         public bool Burning => litAt.Value >= 0.0 && Age < burnSeconds;
 
@@ -153,6 +157,17 @@ namespace SubGame
             }
 
             bool burning = lit && age >= 0f && age < burnSeconds;
+            if (age >= burnSeconds && tossT >= 1f)
+            {
+                // Burnt out: nothing about it changes again until the sea is cleared (pass 1, R1-9: it refreshed every frame).
+                if (glow != null) glow.enabled = false;
+                if (bubbles != null && bubbles.isPlaying) bubbles.Stop(true, ParticleSystemStopBehavior.StopEmitting);
+                if (burn != null && burn.isPlaying) burn.Stop();
+                spent = true;
+                enabled = false;
+                return;
+            }
+
             if (bubbles != null)
             {
                 if (burning && !bubbles.isPlaying) bubbles.Play();
