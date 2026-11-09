@@ -244,7 +244,7 @@ over the phone.
 
 | Threat | Where | Rule | Built on |
 |---|---|---|---|
-| **The Congregation** | Chapel | Moves only when no lamp is on it. Your lamp is your gaze; flares buy time. | Team's `GazeMonster` (look-to-freeze), with the look replaced by lamp cones |
+| **The Congregation** | Chapel | Moves only when no lamp is on it. Your lamp is your gaze; flares buy time. | Built in milestone 4 ([log](Milestones/M4_Congregation.md)): the chapel's own hooded stone figures, three of them alive on a dive and nobody knows which; any helmet lamp's light or a burning flare holds one; unlit it walks 1.4 m/s for the nearest diver inside the chapel and takes one it reaches (milestone 3's blackout). Not the team's `GazeMonster`: it watched one camera, and the server can't see a camera (D-143, D-144) |
 | **The Stoker** | Foundry boiler rooms | Hunts by sound: walk slowly, don't drop heavy scrap. | Team's `RoamMonster` (patrol/chase NavMesh AI) |
 | **Limpets** | Outside, on the hull | Latch on at Stirred and bore breaches. Scrape them off from the airlock, pump, keep the doors shut. | New (Barotrauma's crawlers) |
 | **The thing in the dark** | Open water | At Awake it closes in, then rams. Kill the lamps and the engine and wait. | `ThreatDirector`'s silhouette passes |
@@ -313,8 +313,8 @@ All figures are **(tune)**. They are sized from the current data (`DataAssetBuil
 | Item | Status | Use |
 |---|---|---|
 | Hull Patch Kit ($80) | Stocked | Now applied by hand. |
-| Spare Lamp Cells ($45) | Defined, not stocked | Hand-lamp power, which is life in the chapel. |
-| Flare Bundle ($35) | Defined, not stocked | Holds the Congregation and marks rooms and routes. |
+| Spare Lamp Cells ($45) | Defined, not stocked (D-148: the lamp doesn't run down until the Stir makes going dark matter) | Hand-lamp power, which is life in the chapel. |
+| Flare Bundle ($35) | Stocked (milestone 4, D-145): six flares to the stores; each diver's belt pouch takes four whenever they are dry in good air; F strikes one | Holds the Congregation and marks rooms and routes. |
 | Bail-Out Bottle | New | 60 s off the hose. |
 | Lift Bag | New | Floats a heavy piece to the winch. |
 | Marker Pinger | New | Dropped at a spot, it answers on sonar ([`NavigationResearch.md`](Playtest/NavigationResearch.md)). |
@@ -360,7 +360,7 @@ The opt-in Assist mirror shows all of these as plain text.
 | Ruins | `MapDefinition` (distance, depth, threat, `sceneName`) | Add a scrap value band, a monster roster and a conditions pool. `sceneName` loads the ruin. |
 | Destination | `RuinMarker` | Becomes the mooring collar and the ruin entrance. |
 | Escalation | `ThreatDirector` (already scales by aggression, map threat and depth) | Grows into the Stir director. |
-| Monsters | `GazeMonster`, `RoamMonster` (team code) | Become the Congregation (lamp cones as gaze) and the Stoker (hearing). |
+| Monsters | `GazeMonster`, `RoamMonster` (team code) | The Congregation is built new on the chapel's figures, a NavMesh baked from the chapel and the helmet lamp's own cone (milestone 4); `RoamMonster`'s patrol and chase is still the Stoker's starting point. |
 | Carrying | `PlayerInventory` (4 slots), `ItemDefinition.Kg`, `CarryVisual` | Weight slows; heavies take every slot. |
 | At-risk cargo | `CargoHold`, `ExpeditionState.cargoHold` | Held between dives, forfeit on tow. |
 | Total loss | Tow beacon (`PilotSeat`), `GameSession.ServerChargeTow` | Also fires when the whole crew is down; the hold is forfeit. |

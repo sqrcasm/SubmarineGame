@@ -461,6 +461,42 @@ triangles, as before), the server classing where each diver breathes, and the sa
 - **The save at sea** is outside these views: 0.03 ms of serializing on the main thread every 10 s under way, the file
   written on a worker (8.7 ms there), measured in the `chapelquit` bot.
 
+### Milestone 4: the Congregation (first version), 2026-11-09
+
+Same build settings, machine and views, with the Congregation: the chapel's seven figures are networked statues now
+(each a three-pose figure of which one shows), the walking mesh is loaded, and the light test runs on the server for the
+live figures once they wake and on every peer for drawing. None of these views has a diver inside the chapel, so the
+figures are asleep in all of them, as at the start of every dive.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+| Low | Hangar overview | 1.74 / 2.34 | 1.29 | 0.53 | 0.69 | 102 | 1,149 (1,098 / 0 / 50) | 0 | 406,043 | 455 |
+| Low | Dock (sub + services) | 1.81 / 2.50 | 1.29 | 0.50 | 0.75 | 84 | 734 (688 / 0 / 45) | 0 | 282,029 | 462 |
+| Low | Sub interior (mid deck) | 1.77 / 2.40 | 1.25 | 0.49 | 0.75 | 84 | 629 (594 / 0 / 34) | 0 | 241,938 | 455 |
+| Low | Open water under station | 1.77 / 2.32 | 1.42 | 0.54 | 0.56 | 127 | 1,401 (1,349 / 0 / 51) | 0 | 403,695 | 456 |
+| Low | Chapel from the quay | 1.01 / 1.28 | 0.92 | 0.34 | 0.38 | 37 | 303 (276 / 0 / 27) | 0 | 68,686 | 357 |
+| Low | Chapel nave | 1.05 / 1.34 | 0.93 | 0.38 | 0.41 | 36 | 220 (193 / 0 / 27) | 0 | 68,810 | 362 |
+| Low | Chapel crypt | 1.03 / 1.32 | 0.90 | 0.36 | 0.41 | 36 | 101 (74 / 0 / 26) | 0 | 35,753 | 359 |
+| Medium | Hangar overview | 2.00 / 2.76 | 1.41 | 0.61 | 1.08 | 121 | 2,240 (2,164 / 0 / 75) | 0 | 836,266 | 488 |
+| Medium | Dock (sub + services) | 2.05 / 2.77 | 1.31 | 0.56 | 1.25 | 97 | 1,426 (1,360 / 0 / 65) | 0 | 613,357 | 493 |
+| Medium | Sub interior (mid deck) | 1.97 / 2.56 | 1.24 | 0.58 | 1.27 | 97 | 1,204 (1,160 / 0 / 43) | 0 | 555,050 | 483 |
+| Medium | Open water under station | 1.93 / 2.57 | 1.48 | 0.62 | 0.73 | 144 | 2,735 (2,658 / 0 / 76) | 0 | 799,112 | 477 |
+| Medium | Chapel from the quay | 1.14 / 1.48 | 0.96 | 0.40 | 0.50 | 38 | 553 (526 / 0 / 27) | 0 | 165,257 | 373 |
+| Medium | Chapel nave | 1.19 / 1.56 | 0.96 | 0.42 | 0.58 | 36 | 400 (373 / 0 / 26) | 0 | 187,623 | 379 |
+| Medium | Chapel crypt | 1.17 / 1.56 | 0.94 | 0.40 | 0.59 | 36 | 184 (157 / 0 / 27) | 0 | 95,604 | 378 |
+| High | Hangar overview | 2.24 / 2.87 | 1.46 | 0.74 | 1.52 | 137 | 2,266 (2,190 / 0 / 75) | 0 | 914,239 | 518 |
+| High | Dock (sub + services) | 2.31 / 2.83 | 1.36 | 0.71 | 1.71 | 112 | 1,433 (1,367 / 0 / 65) | 0 | 668,549 | 527 |
+| High | Sub interior (mid deck) | 2.29 / 2.71 | 1.30 | 0.73 | 1.75 | 113 | 1,212 (1,168 / 0 / 43) | 0 | 586,673 | 524 |
+| High | Open water under station | 2.11 / 2.91 | 1.53 | 0.71 | 1.05 | 155 | 2,743 (2,666 / 0 / 76) | 0 | 830,862 | 501 |
+| High | Chapel from the quay | 1.38 / 1.87 | 1.04 | 0.50 | 0.70 | 42 | 586 (559 / 0 / 27) | 0 | 190,228 | 405 |
+| High | Chapel nave | 1.48 / 1.96 | 1.02 | 0.51 | 0.94 | 40 | 416 (389 / 0 / 26) | 0 | 196,859 | 418 |
+| High | Chapel crypt | 1.51 / 1.95 | 1.01 | 0.51 | 1.05 | 40 | 203 (176 / 0 / 27) | 0 | 105,117 | 422 |
+
+- **Against milestone 3's follow-up.** Frame times within 0.03 ms in every view; draws within one; SetPass one more in
+  "Chapel from the quay" on every tier (37 against 36 on Low); triangles within 0.2k. The seven figures draw what the
+  seven stone pieces drew.
+- **Allocations** per frame are the follow-up's to within a few bytes in every view: the figures, the flares and the
+  pouch allocate nothing per frame.
+
 ## Summary across passes (Low tier, worst view)
 
 | | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final | M3 first version | M3 final | M3 follow-up |
