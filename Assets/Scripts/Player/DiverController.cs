@@ -93,8 +93,10 @@ namespace SubGame
         private readonly NetworkVariable<uint> netBreath = new NetworkVariable<uint>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
         // Where the diver looks, for every peer (milestone 4): the helmet lamp is the Congregation's gaze, so the server must
         // know where each diver's beam points, and a crewmate's beam follows their eyes on every screen (it used to stay
-        // level on everyone else's). The view's pitch as drawn, in tenths of a degree, sent when it moves half a degree.
-        private readonly NetworkVariable<short> netLook = new NetworkVariable<short>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        // level on everyone else's). The view's pitch as drawn in tenths of a degree (low half) and its yaw in the world
+        // (high half, a full turn in 65,536 steps), sent when either moves half a degree. The yaw rides along since pass 1
+        // (R1-5): the server read it from the body as interpolated, a tenth of a second behind the pitch.
+        private readonly NetworkVariable<uint> netLook = new NetworkVariable<uint>(0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private float viewPitch;             // the owner's pitch as drawn, the wrist glance included
         private float remotePitch;           // a crewmate's, eased toward the replicated value
         private Transform helmetLamp;
@@ -208,6 +210,7 @@ namespace SubGame
             SubmarineInterior sub = SubmarineInterior.All[0];
             if (interior == null) EnterInterior(sub, localPosition);
             else sub.Teleport(proxyCC, localPosition);
+            SendJumpSoon();
             interiorLocal = localPosition;
             velocity = Vector3.zero;
             ApplyAnchoredPose();
@@ -232,6 +235,7 @@ namespace SubGame
             TryLiftAnchor,
             TryReleaseClamps,
             StrikeFlare,
+            Leave,
         }
 
         /// <summary>Server (the playtest bot): puts this diver aboard at a boat-local point, or at a world point looking at
@@ -286,6 +290,10 @@ namespace SubGame
                     DiverFlares pouch = GetComponent<DiverFlares>();
                     if (pouch != null) pouch.DebugStrike();
                     break;
+                case DebugAct.Leave:
+                    // A crewmate leaving the session cleanly (pass 1, R1-2: their pouch goes back in the stores).
+                    if (NetworkManager.Singleton != null) NetworkManager.Singleton.Shutdown();
+                    break;
             }
 
             Debug.Log($"[Coop] diver {OwnerClientId}: {(DebugAct)act}");
@@ -305,6 +313,7 @@ namespace SubGame
             transform.SetPositionAndRotation(position, Quaternion.Euler(0f, yaw, 0f));
             worldCC.enabled = true;
             velocity = Vector3.zero;
+            SendJumpSoon();
         }
 
         // ------------------------------------------------------------------ lifecycle
@@ -416,6 +425,9 @@ namespace SubGame
                 }
             }
 
+            // The beam's pitch as this frame will draw it (the wrist's glance from the last frame), set before the server's step
+            // reads it this frame (pass 1, R1-5: it was set in LateUpdate, a frame late for the host's own lamp).
+            viewPitch = Mathf.Lerp(pitch, Mathf.Max(pitch, wristGlancePitch), Mathf.SmoothStep(0f, 1f, wristGlance));
             PublishState();
         }
 
@@ -427,7 +439,7 @@ namespace SubGame
                 // A crewmate's view (milestone 4): their helmet lamp turns with their eyes on this screen too.
                 if (cameraPivot != null)
                 {
-                    remotePitch = Mathf.Lerp(remotePitch, netLook.Value * 0.1f, 1f - Mathf.Exp(-18f * Time.deltaTime));
+                    remotePitch = Mathf.Lerp(remotePitch, LookPitch(netLook.Value), 1f - Mathf.Exp(-18f * Time.deltaTime));
                     cameraPivot.localRotation = Quaternion.Euler(remotePitch, 0f, (netFlags.Value & FlagDead) != 0 ? 70f : 0f);
                 }
 
@@ -449,8 +461,10 @@ namespace SubGame
                 cameraPivot.localRotation = Quaternion.Euler(shownPitch, seat != null ? seatedYaw : 0f, dead ? 70f : 0f);
             }
 
-            short look = (short)Mathf.Clamp(Mathf.RoundToInt(shownPitch * 10f), short.MinValue, short.MaxValue);
-            if (Mathf.Abs(look - netLook.Value) >= 5) netLook.Value = look;
+            float viewYaw = (transform.rotation * Quaternion.Euler(0f, seat != null ? seatedYaw : 0f, 0f)).eulerAngles.y;
+            uint sent = netLook.Value;
+            if (Mathf.Abs(shownPitch - LookPitch(sent)) >= 0.5f || Mathf.Abs(Mathf.DeltaAngle(viewYaw, LookYaw(sent))) >= 0.5f)
+                netLook.Value = PackLook(shownPitch, viewYaw);
             if (resendTransformAt > 0f && Time.unscaledTime >= resendTransformAt) ResendTransform();
 
             if (cameraRig != null)
@@ -538,6 +552,7 @@ namespace SubGame
                 interiorLocal = interior.InteriorSpawnLocal;
                 interior.Teleport(proxyCC, interiorLocal);
                 velocity = Vector3.zero;
+                SendJumpSoon();
             }
         }
 
@@ -583,20 +598,53 @@ namespace SubGame
 
         // ------------------------------------------------------------------ the helmet lamp (milestone 4)
 
+        private static uint PackLook(float pitch, float yaw)
+        {
+            int p = Mathf.Clamp(Mathf.RoundToInt(pitch * 10f), short.MinValue, short.MaxValue);
+            int y = Mathf.RoundToInt(Mathf.Repeat(yaw, 360f) / 360f * 65536f) & 0xFFFF;
+            return (uint)(ushort)(short)p | ((uint)y << 16);
+        }
+
+        private static float LookPitch(uint look) => (short)(look & 0xFFFF) * 0.1f;
+        private static float LookYaw(uint look) => (look >> 16) / 65536f * 360f;
+
         /// <summary>
         /// The helmet lamp's beam: where it starts and the way it points. The owner's from its own view; anyone else's from
-        /// the replicated pitch (unsmoothed, so the server judges the beam where the diver last said it was) and the
-        /// body's replicated yaw. The Congregation's rule reads it on the server, and every peer's drawing of the figures.
+        /// the look their machine last sent (unsmoothed, so the server judges the beam where the diver last said it was), its
+        /// pitch held to the controller's own limits (pass 1, R1-6: a modified client could point its beam behind it). The
+        /// Congregation's rule reads it on the server, and every peer's drawing of the figures.
         /// </summary>
         public void LampRay(out Vector3 origin, out Vector3 direction)
         {
-            float p = IsOwner ? viewPitch : netLook.Value * 0.1f;
-            Quaternion body = transform.rotation;
-            Quaternion view = body * Quaternion.Euler(p, IsOwner && seat != null ? seatedYaw : 0f, 0f);
+            Quaternion view;
+            if (IsOwner)
+            {
+                view = transform.rotation * Quaternion.Euler(viewPitch, seat != null ? seatedYaw : 0f, 0f);
+            }
+            else
+            {
+                uint look = netLook.Value;
+                view = Quaternion.Euler(Mathf.Clamp(LookPitch(look), minPitch, maxPitch), LookYaw(look), 0f);
+            }
+
             Vector3 pivot = cameraPivot != null ? cameraPivot.position : transform.position + Vector3.up * standingEyeHeight;
             Vector3 offset = helmetLamp != null && cameraPivot != null ? helmetLamp.localPosition : new Vector3(0.12f, 0.12f, 0.1f);
             origin = pivot + view * offset;
             direction = view * Vector3.forward;
+        }
+
+        /// <summary>The helmet lamp's beam as this peer draws it (a crewmate's eased toward their look): the rule holds a
+        /// figure that either this or <see cref="LampRay"/> lights (pass 1, R1-5).</summary>
+        public void LampRayDrawn(out Vector3 origin, out Vector3 direction)
+        {
+            if (helmetLamp == null || IsOwner)
+            {
+                LampRay(out origin, out direction);
+                return;
+            }
+
+            origin = helmetLamp.position;
+            direction = helmetLamp.forward;
         }
 
         /// <summary>How far the helmet lamp's light reaches and half its cone's angle: the spot light's own range and outer
@@ -609,11 +657,15 @@ namespace SubGame
 
         /// <summary>The helmet lamp burns: the diver is up and their chest is under water. Worked out from the position (as
         /// the server classes breathing, D-137), not from the owner's flags.</summary>
-        public bool LampLit
+        public bool LampLit => !IsDead && IsSpawned && ChestUnderwater;
+
+        /// <summary>The chest is under water, by the diver's position: the flooded airlock's water aboard, the sea outside
+        /// (pass 1, R1-7: the flare pouch's "dry" reads it too).</summary>
+        public bool ChestUnderwater
         {
             get
             {
-                if (IsDead || !IsSpawned) return false;
+                if (!IsSpawned) return false;
                 Vector3 chest = transform.position + Vector3.up * chestHeight;
                 // Aboard (parented to the boat on every peer), only the flooded airlock's water lights it.
                 SubmarineVessel boat = SubmarineVessel.Main;
@@ -724,6 +776,7 @@ namespace SubGame
             worldCC.enabled = false;
             transform.SetPositionAndRotation(pos, rot);
             worldCC.enabled = true;
+            SendJumpSoon();
             yaw = rot.eulerAngles.y;
             pitch = 0f;
             velocity = Vector3.zero;
@@ -896,6 +949,7 @@ namespace SubGame
                     interiorLocal = interior.IsStandable(lastInteriorLocal) ? lastInteriorLocal : interior.InteriorSpawnLocal;
                     interior.Teleport(proxyCC, interiorLocal);
                     velocity = Vector3.zero;
+                    SendJumpSoon();
                 }
             }
 
@@ -945,10 +999,24 @@ namespace SubGame
             // the helm stood at their station spot, 7.8 m off, so the helm refused them; the server's checks that read where a
             // diver is (the helm, the hatch, where they breathe) all read the stale spot. A quarter of a second after any
             // parent change the owner sends its whole transform once more, after the parent change on the same channel.
-            if (IsOwner) resendTransformAt = Time.unscaledTime + 0.25f;
+            SendJumpSoon();
             if (ok || IsServer) return;
             if (parent != null) SetParentRpc(new NetworkObjectReference(parent));
             else ClearParentRpc();
+        }
+
+        /// <summary>
+        /// The owner changed parent or moved this diver in one jump (a revive in the station, standing up from the helm, put
+        /// back on the deck): its whole transform goes out as a teleport a quarter of a second later. Milestone 4, pass 1
+        /// (the cooplag bot): Netcode sends a move as the axes that changed, and with interpolation and parent switching on a
+        /// peer fills the axes an update leaves out from where its own slide has got to, not from the last position it was
+        /// sent. After a long jump the capsule settling (a height-only update) froze a crewmate on the host 35 % of the way
+        /// from the station to the nave, 271 m from where they stood, until they walked; a crewmate revived in the station
+        /// after a take could be left out at sea the same way.
+        /// </summary>
+        private void SendJumpSoon()
+        {
+            if (IsOwner) resendTransformAt = Time.unscaledTime + 0.25f;
         }
 
         /// <summary>The owner's whole transform, sent again (as a teleport: no interpolation from wherever the server had it).</summary>
@@ -1042,6 +1110,7 @@ namespace SubGame
                 if (!found) Debug.LogWarning("[DiverController] no free stand-up spot near the helm; using the anchor");
                 interiorLocal = target;
                 interior.Teleport(proxyCC, interiorLocal);
+                SendJumpSoon();
                 yaw = hasPreSit && target == preSitLocal ? preSitYaw : old.StandLocalYaw;
                 pitch = 0f;
                 velocity = Vector3.zero;
