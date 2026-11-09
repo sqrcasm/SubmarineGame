@@ -19,11 +19,16 @@ from blib import MB, mesh_at, trs  # noqa: E402
 OUT = os.path.join(blib.ROOT, "Assets", "Art", "Props")
 BRASS, BLACK, LEATHER, FACE, GLASS, RED = "M_Kit_Brass", "M_Black", "M_Kit_Leather", "M_Gauge_Air", "M_Sub_GaugeGlass", "M_Emit_Red"
 blib.FLAT[FACE] = blib.FLAT["M_Gauge_Face"]
-# The strap wraps the sleeve at this radius, in model units (the gauge is drawn at 1.25x). Fitted in milestone 3, pass 1, to
-# the first-person arms' cross-section in the reading pose (the wrist bot's strap fit): the smallest circle round the
-# sleeve under the band's arc is 53.9 mm, 12.5 mm toward the thumb from the old axis. At 52 mm, centred on the back of
-# the hand, the sleeve stood up to 13 mm through the band on the thumb side. DiverWristGauge places the pivot to match.
-CUFF_R = 0.0555
+# The strap wraps the glove's rubber gauntlet (milestone 3 follow-up, P2-1). Since the sleeve is tucked inside it
+# (build_diver_hd.tuck_into_gauntlets) the forearm under the band is the gauntlet's cone, round about the forearm's axis:
+# 50 mm at its narrow end by the wrist, 64 mm 125 mm up. DiverWristGauge centres the strap on that axis, 50 mm back from
+# the wrist joint, where the cone is 55.0 mm; the strap's inner face is 1 mm outside it. In model units (the gauge is drawn
+# at 1.25x): 56.0 / 1.25. The band tapers with the cone (TAPER, wider toward the elbow, +X), so it sits on it across its
+# width, and the case tilts with it to sit flush. (Pass 1 fitted a 55.5 mm circle round the oval sleeve, and its ends
+# stood proud at the forearm's flanks.)
+CUFF_R = 0.0448
+TAPER = (0.064 - 0.05) / 0.125
+CASE_TILT = trs((0, 0, 0), (0, -math.degrees(math.atan(TAPER)), 0))   # the case's +X edge up the cone's slope
 CASE_R = 0.027
 CASE_D = 0.014          # case depth above the strap
 STRAP_W = 0.022
@@ -32,15 +37,20 @@ COLS, ROWS, CELL = 2, 1, 1   # the air dials' texture: AIR BANKS, BAIL-OUT
 
 def strap(mb):
     """A leather band round the top of the cuff from under the case down each flank. The cuff's axis (the forearm) is X;
-    the band is quads with explicit normals: inside against the cuff, outside, and its two edges."""
+    the band is quads with explicit normals: inside against the cuff, outside, and its two edges. Its radius follows the
+    gauntlet's taper along X (CUFF_R at the middle, where the pivot is)."""
     seg, t = 14, 0.0028
     for side in (-1, 1):
         prev = None
         for k in range(seg + 1):
             a = side * (0.30 + (math.pi * 0.58 - 0.30) * k / seg)
             n = (0.0, math.sin(a), math.cos(a))                                   # outward from the cuff's axis
-            c = (0.0, math.sin(a) * CUFF_R, (math.cos(a) - 1.0) * CUFF_R)         # on the cuff; the pivot at its top
-            ring = [(dx, c[1] + n[1] * dr, c[2] + n[2] * dr) for dx, dr in ((-STRAP_W / 2, 0.0), (STRAP_W / 2, 0.0), (STRAP_W / 2, t), (-STRAP_W / 2, t))]
+
+            def on_cuff(dx, dr):
+                r = CUFF_R + TAPER * dx                                            # the cone's radius at dx, the pivot at the middle's top
+                return (dx, math.sin(a) * r + n[1] * dr, math.cos(a) * r - CUFF_R + n[2] * dr)
+
+            ring = [on_cuff(dx, dr) for dx, dr in ((-STRAP_W / 2, 0.0), (STRAP_W / 2, 0.0), (STRAP_W / 2, t), (-STRAP_W / 2, t))]
             if prev is not None:
                 nm = (0.0, (prev_n[1] + n[1]) / 2, (prev_n[2] + n[2]) / 2)
                 normals = [tuple(-v for v in nm), (1.0, 0.0, 0.0), nm, (-1.0, 0.0, 0.0)]
@@ -51,8 +61,8 @@ def strap(mb):
 
 
 def case(mb):
-    """The turned brass case and bezel, the printed face, the glass."""
-    m = trs((0, 0, 0.002))
+    """The turned brass case and bezel, the printed face, the glass, tilted with the band's slope."""
+    m = CASE_TILT @ trs((0, 0, 0.002))
     lathe_m = m @ trs((0, 0, 0), (90, 0, 0))
     ri, ro = CASE_R * 0.84, CASE_R
     mb.lathe([(ro * 0.8, 0.0), (ro, 0.002), (ro, CASE_D * 0.7), (ro * 0.97, CASE_D * 0.92), (ro * 0.9, CASE_D), (ri * 1.04, CASE_D * 0.98),
@@ -93,7 +103,7 @@ def main():
     strap(body)
     case(body)
     body.build(parent=root, weighted=False)
-    mesh_at("Needle_Bottle", trs((0, 0, 0.002 + CASE_D * 0.35 + 0.0004)), needle, parent=root, weighted=False)
+    mesh_at("Needle_Bottle", CASE_TILT @ trs((0, 0, 0.002 + CASE_D * 0.35 + 0.0004)), needle, parent=root, weighted=False)
     blib.export_fbx(os.path.join(OUT, "SM_WristGauge.fbx"), [root])
     print(f"WRIST GAUGE tris={blib.tri_count([root, *root.children_recursive])}")
     blib.render_preview(os.path.join(blib.PREVIEW_DIR, "wrist_gauge.png"), [root, *root.children_recursive], size=(800, 600),

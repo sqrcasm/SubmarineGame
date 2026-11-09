@@ -973,9 +973,9 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::SubGame.DiverWristGauge
   model: {fileID: 919132149155446097, guid: 67426bbf02c81bc4cbca15bbbe162d49, type: 3}
-  cuffRadius: 0.0669
-  thumbward: 0.0156
+  strapRadius: 0.0448
   behindWrist: 0.05
+  dialRoll: 20
   scale: 1.25
 --- !u!1001 &1511704702967559203
 PrefabInstance:

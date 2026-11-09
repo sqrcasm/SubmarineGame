@@ -11,6 +11,8 @@ Blender space (glTF import): Z up, the character faces -Y, its left is +X. The F
 Run: blender -b --factory-startup -P build_diver_hd.py -- [stage]
   stage = preview  (geometry only, renders review stills)
           all      (geometry, bake, animations, export)  [default]
+          anim     (the clips again from the saved .blend, and the export)
+          tuck     (the gauntlet tuck on the saved .blend's meshes, and the export)
 """
 import json
 import math
@@ -292,16 +294,134 @@ def build_gloves(arm, body):
         p.use_smooth = True
     me.materials.append(mat("DV_Rubber"))
 
-    # Gauntlet cuffs: flared rubber over the sleeve end (arms are along X in the T-pose rest).
+    # Gauntlet cuffs: flared rubber over the sleeve end (arms are along X in the T-pose rest). tuck_into_gauntlets puts the
+    # sleeve and the glove's wrist inside them.
     mb = blib.MB("Cuffs")
-    for wr in (wrist_l, wrist_r):
-        side = 1.0 if wr.x > 0 else -1.0     # Blender +X = character's left
-        a = b2u(wr + Vector((-side * 0.13, 0, 0)))
-        b = b2u(wr + Vector((-side * 0.005, 0, 0)))
-        mb.cylinder(a[:], b[:], 0.064, "DV_Rubber", segments=20, caps=False, radius1=0.05)
-        mb.torus(a[:], (b - a).normalized()[:], 0.064, 0.008, "DV_Rubber", seg_major=20, seg_minor=6)
+    for side in "lr":
+        top, end = gauntlet_axis(arm, side)
+        a, b = b2u(top), b2u(end)
+        mb.cylinder(a[:], b[:], GAUNTLET_TOP_R, "DV_Rubber", segments=20, caps=False, radius1=GAUNTLET_END_R)
+        mb.torus(a[:], (b - a).normalized()[:], GAUNTLET_TOP_R, GAUNTLET_RIM_R, "DV_Rubber", seg_major=20, seg_minor=6)
     cuffs = mb.build(weighted=False)
     return g, cuffs
+
+
+# The gauntlet cuffs' cone: from its flared top, 13 cm up the forearm from the wrist joint, to its narrow end at the wrist,
+# with a rolled rim round the top (metres).
+GAUNTLET_TOP, GAUNTLET_END = 0.13, 0.005
+GAUNTLET_TOP_R, GAUNTLET_END_R, GAUNTLET_RIM_R = 0.064, 0.05, 0.008
+
+
+def gauntlet_axis(arm, side):
+    """A gauntlet cuff's axis in Blender world space: its flared top and its narrow end, along the rest pose's X (the arms
+    lie along X in the T-pose; Blender +X is the character's left)."""
+    wr = bone_head(arm, f"hand_{side}")
+    s = 1.0 if wr.x > 0 else -1.0
+    return wr + Vector((-s * GAUNTLET_TOP, 0, 0)), wr + Vector((-s * GAUNTLET_END, 0, 0))
+
+
+def mesh_components(me):
+    """The connected piece each vertex belongs to (union-find over the edges)."""
+    parent = np.arange(len(me.vertices))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    e = np.zeros(len(me.edges) * 2, np.int64)
+    me.edges.foreach_get("vertices", e)
+    for u, v in e.reshape(-1, 2):
+        ru, rv = root(u), root(v)
+        if ru != rv:
+            parent[ru] = rv
+    return np.array([root(i) for i in range(len(me.vertices))])
+
+
+def tuck_into_gauntlets(obj, arm, sleeve_margin=0.004, glove_margin=0.003):
+    """The canvas sleeve and the glove's wrist inside the rubber gauntlet cuffs (milestone 3 follow-up, P1-4).
+
+    The suit's inflation and folds left the sleeve at the cone's own radius over its 13 cm (the median within 3 mm of it),
+    half in and half out, so the rubber showed through the canvas in dark ragged patches, and the glove's wrist came
+    through the cone's narrow end. Every vertex of the sleeve inside a cuff's span is drawn in under the cone, and the
+    sleeve's last few centimetres past the narrow end are folded back inside it; the glove's wrist is drawn in the same
+    way. Both then ride the forearm bone alone, as the cuff does (it is bound rigidly to it), so no pose pushes them back
+    out; the glove hands over to its own weights at the narrow end. Works on any of the exported meshes (the LODs, the
+    first-person arms with their lining): the parts are told apart by connectivity, the cuff's cone and rim by lying on
+    its surface, the glove by reaching into the hand. Runs once per mesh (it marks the mesh)."""
+    me = obj.data
+    if me.get("gauntlet_tucked"):
+        log("gauntlets: already tucked", obj.name)
+        return
+    mw = obj.matrix_world
+    inv = mw.inverted()
+    n = len(me.vertices)
+    co_l = np.zeros(n * 3)
+    me.vertices.foreach_get("co", co_l)
+    co_l = co_l.reshape(-1, 3)
+    co = co_l @ np.array(mw.to_3x3()).T + np.array(mw.translation)
+    comp = mesh_components(me)
+    w, names = vgroup_weights(obj)
+    w = w.astype(np.float64)
+    touched = np.zeros(n, bool)
+    moved = 0
+    for side in "lr":
+        top, end = gauntlet_axis(arm, side)
+        a, b = np.array(top[:]), np.array(end[:])
+        length = np.linalg.norm(b - a)
+        ax = (b - a) / length
+        rel = co - a
+        t = rel @ ax / length
+        radial = rel - np.outer(t * length, ax)
+        r = np.linalg.norm(radial, axis=1)
+        cone = GAUNTLET_TOP_R + (GAUNTLET_END_R - GAUNTLET_TOP_R) * np.clip(t, 0.0, 1.0)
+        on_cone = (t > -0.02) & (t < 1.02) & (np.abs(r - cone) < 0.003)
+        on_rim = np.abs(np.hypot(r - GAUNTLET_TOP_R, t * length) - GAUNTLET_RIM_R) < 0.003
+        near = (r < 0.12) & (t > -0.6) & (t < 1.6)
+        bone = names.index(f"lowerarm_{side}")
+        for c in np.unique(comp[near]):
+            part = comp == c
+            count = int(part.sum())
+            if count < 400 and (on_cone | on_rim)[part].mean() >= 0.6:
+                continue                                    # the cuff itself
+            glove = ((t > 1.05) & (r < 0.15))[part].mean() >= 0.5
+            if glove:
+                sel = part & near & (t >= 0.0) & (t <= 1.0)
+                t_new = t[sel]
+                r_lim = GAUNTLET_TOP_R + (GAUNTLET_END_R - GAUNTLET_TOP_R) * t_new - glove_margin
+                rigid = np.clip((1.0 - t_new) / 0.05, 0.0, 1.0)     # the forearm's up to 5 % short of the narrow end
+            else:
+                sel = part & near & (t >= -0.08)
+                t_old = t[sel]
+                # The overhang past the narrow end (to 1.6) folds back into the last 8 % of the cone.
+                t_new = np.where(t_old > 0.9, 0.9 + (t_old - 0.9) * (0.08 / 0.7), t_old)
+                r_lim = np.where(t_new >= 0.0, GAUNTLET_TOP_R + (GAUNTLET_END_R - GAUNTLET_TOP_R) * np.clip(t_new, 0.0, 1.0) - sleeve_margin, np.inf)
+                rigid = np.clip((t_new + 0.08) / 0.08, 0.0, 1.0)    # eased in over the 1 cm above the rim, under the roll
+            idx = np.nonzero(sel)[0]
+            r_old = r[idx]
+            r_new = np.minimum(r_old, r_lim)
+            dirs = radial[idx] / np.maximum(r_old, 1e-9)[:, None]
+            co[idx] = a + np.outer(t_new * length, ax) + dirs * r_new[:, None]
+            moved += int(((r_new < r_old - 1e-6) | (np.abs(t_new - t[idx]) > 1e-6)).sum())
+            target = np.zeros(len(names))
+            target[bone] = 1.0
+            w[idx] = w[idx] * (1.0 - rigid[:, None]) + target * rigid[:, None]
+            touched[idx] = True
+            log(f"gauntlets: {obj.name} {side} {'glove' if glove else 'sleeve'} piece of {count}: {len(idx)} vertices in the cuff, "
+                f"{int((r_new < r_old - 1e-6).sum())} drawn in (up to {(r_old - r_new).max() * 1000:.1f} mm)")
+    co_l = (co - np.array(mw.translation)) @ np.array(inv.to_3x3()).T
+    me.vertices.foreach_set("co", co_l.reshape(-1))
+    me.update()
+    # Only the vertices in the cuffs get new weights; every other vertex keeps its own exactly.
+    rows = np.nonzero(touched)[0]
+    new_w = limit_influences(w[rows])
+    for j, g in enumerate(obj.vertex_groups):
+        g.remove([int(i) for i in rows])
+        for k in np.nonzero(new_w[:, j] > 0.0)[0]:
+            g.add([int(rows[k])], float(new_w[k, j]), "REPLACE")
+    me["gauntlet_tucked"] = 1
+    log("gauntlets: tucked", obj.name, moved, "vertices moved,", len(rows), "reweighted")
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1637,7 +1757,7 @@ def export_fbx(arm, objs):
         o.hide_set(False)
         o.select_set(True)
     bpy.context.view_layer.objects.active = arm
-    path = os.path.join(OUT_DIR, "SK_DiverHD.fbx")
+    path = os.path.join(os.environ.get("DIVER_HD_OUT") or OUT_DIR, "SK_DiverHD.fbx")
     bpy.ops.export_scene.fbx(
         filepath=path, use_selection=True, apply_unit_scale=True, apply_scale_options="FBX_SCALE_ALL",
         bake_space_transform=False, object_types={"ARMATURE", "MESH"}, use_mesh_modifiers=False, mesh_smooth_type="OFF",
@@ -1670,10 +1790,126 @@ def anim_stage():
     export_fbx(arm, objs)
 
 
+def gauntlet_faces(obj, arm):
+    """The faces of the gauntlet cuffs' cones and rims (the pieces lying on their surfaces)."""
+    me = obj.data
+    n = len(me.vertices)
+    co = np.zeros(n * 3)
+    me.vertices.foreach_get("co", co)
+    mw = obj.matrix_world
+    co = co.reshape(-1, 3) @ np.array(mw.to_3x3()).T + np.array(mw.translation)
+    comp = mesh_components(me)
+    cuff = set()
+    for side in "lr":
+        top, end = gauntlet_axis(arm, side)
+        a, b = np.array(top[:]), np.array(end[:])
+        length = np.linalg.norm(b - a)
+        ax = (b - a) / length
+        rel = co - a
+        t = rel @ ax / length
+        r = np.linalg.norm(rel - np.outer(t * length, ax), axis=1)
+        cone = GAUNTLET_TOP_R + (GAUNTLET_END_R - GAUNTLET_TOP_R) * np.clip(t, 0.0, 1.0)
+        on = ((t > -0.02) & (t < 1.02) & (np.abs(r - cone) < 0.003)) | (np.abs(np.hypot(r - GAUNTLET_TOP_R, t * length) - GAUNTLET_RIM_R) < 0.003)
+        for c in np.unique(comp[(r < 0.12) & (t > -0.1) & (t < 1.1)]):
+            part = comp == c
+            if part.sum() < 400 and on[part].mean() >= 0.6:
+                cuff.add(int(c))
+    return [p for p in me.polygons if int(comp[p.vertices[0]]) in cuff]
+
+
+def clear_gauntlet_ao(obj, arm, pad=2):
+    """The gauntlets' texels as if the sleeve had never covered them (milestone 3 follow-up, P1-4). The atlas was baked with
+    the sleeve over most of each cone, so its ambient occlusion (folded into the base colour, and the mask's AO channel) is
+    dark where the sleeve covered the rubber and light where the rubber poked through: once the sleeve is tucked inside, the
+    light ragged patches show on the bare rubber. On the cuffs' texels only, the baked AO is taken out of the base colour and
+    one even value put back (the cuff's own 90th percentile, its most open rubber), and the AO channel set to match; the
+    rubber's grain, normals and roughness are untouched. Writes T_DiverHD_BC and T_DiverHD_MAS; once per bake (it marks the
+    mesh)."""
+    me = obj.data
+    if me.get("gauntlet_ao_cleared"):
+        log("gauntlet AO: already cleared")
+        return
+    faces = gauntlet_faces(obj, arm)
+    uv = me.uv_layers.active.data
+    paths = {k: os.path.join(OUT_DIR, f"T_DiverHD_{k}.png") for k in ("BC", "MAS")}
+    imgs = {k: bpy.data.images.load(p, check_existing=False) for k, p in paths.items()}
+    w, h = imgs["BC"].size
+    px = {}
+    for k, img in imgs.items():
+        a = np.empty(w * h * 4, np.float32)
+        img.pixels.foreach_get(a)          # a byte image's raw values, as save_png wrote them
+        px[k] = a.reshape(h, w, 4)
+    mask = np.zeros((h, w), bool)
+    for p in faces:
+        pts = np.array([uv[li].uv[:] for li in p.loop_indices]) * (w, h)
+        for i in range(1, len(pts) - 1):
+            tri = pts[[0, i, i + 1]]
+            x0, y0 = np.floor(tri.min(0)).astype(int) - 1
+            x1, y1 = np.ceil(tri.max(0)).astype(int) + 1
+            x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, w - 1), min(y1, h - 1)
+            gx, gy = np.meshgrid(np.arange(x0, x1 + 1) + 0.5, np.arange(y0, y1 + 1) + 0.5)
+            (ax_, ay_), (bx, by), (cx, cy) = tri
+            det = (by - cy) * (ax_ - cx) + (cx - bx) * (ay_ - cy)
+            if abs(det) < 1e-12:
+                continue
+            l1 = ((by - cy) * (gx - cx) + (cx - bx) * (gy - cy)) / det
+            l2 = ((cy - ay_) * (gx - cx) + (ax_ - cx) * (gy - cy)) / det
+            inside = (l1 >= -1e-6) & (l2 >= -1e-6) & (l1 + l2 <= 1 + 1e-6)
+            mask[y0:y1 + 1, x0:x1 + 1] |= inside
+    for _ in range(pad):                       # into the island margin, which the bake extended the same way
+        m = mask.copy()
+        m[1:, :] |= mask[:-1, :]
+        m[:-1, :] |= mask[1:, :]
+        m[:, 1:] |= mask[:, :-1]
+        m[:, :-1] |= mask[:, 1:]
+        mask = m
+    ao_old = np.clip((px["MAS"][..., 1][mask] - 0.35) / 0.65, 0.0, 1.0)
+    ao_new = float(np.percentile(ao_old, 90))
+    scale_ = (0.55 + 0.45 * ao_new) / (0.55 + 0.45 * ao_old)
+    bc = px["BC"][..., :3][mask] * scale_[:, None]
+    px["BC"][..., :3][mask] = np.clip(bc, 0.0, 1.0)
+    px["MAS"][..., 1][mask] = 0.35 + 0.65 * ao_new
+    for k in imgs:
+        bpy.data.images.remove(imgs[k])
+    save_png(px["BC"], paths["BC"], False)
+    save_png(px["MAS"], paths["MAS"], True)
+    me["gauntlet_ao_cleared"] = 1
+    log(f"gauntlet AO: {int(mask.sum())} texels of {len(faces)} cuff faces, the AO {ao_old.min():.2f}..{ao_old.max():.2f} set to {ao_new:.2f}")
+
+
+def tuck_stage():
+    """Only the gauntlet tuck (milestone 3 follow-up, P1-4) on the saved, baked diver, then the export: the rest of the
+    geometry, the bake and the clips are the saved ones. The cuffs' baked AO is cleared in the atlas. Exports only when a
+    mesh was tucked in this run. Env DIVER_HD_OUT exports elsewhere and leaves the .blend unsaved (a trial)."""
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(blib.BLEND_DIR, "DiverHD.blend"))
+    bpy.context.scene.render.fps = FPS
+    arm = bpy.data.objects["Diver_Armature"]
+    meshes = [o for o in bpy.data.objects if o.type == "MESH" and o.name.startswith("SK_DiverHD_")]
+    tucked = [o for o in meshes if not o.data.get("gauntlet_tucked")]
+    for o in meshes:
+        tuck_into_gauntlets(o, arm)
+    if not os.environ.get("DIVER_HD_OUT"):
+        clear_gauntlet_ao(bpy.data.objects["SK_DiverHD_LOD0"], arm)
+        blib.save_blend("DiverHD")
+    if not tucked:
+        log("nothing newly tucked: the FBX stands")
+        return
+    for a in list(bpy.data.actions):
+        if not a.get("runtime"):
+            bpy.data.actions.remove(a)
+    arm.animation_data.action = None
+    for pb in arm.pose.bones:
+        pb.matrix_basis.identity()
+    export_fbx(arm, meshes)
+
+
 def main():
     os.makedirs(PREVIEW, exist_ok=True)
     if STAGE == "anim":
         anim_stage()
+        return
+    if STAGE == "tuck":
+        tuck_stage()
         return
     arm, body, parts = build_all()
     if STAGE == "preview":
@@ -1686,6 +1922,8 @@ def main():
     bake_all(arm, diver)
     final_materials(diver)
     tuck_sleeve_ends(diver, arm)
+    tuck_into_gauntlets(diver, arm)
+    clear_gauntlet_ao(diver, arm)
     lods = make_lods(diver, arm)
     arms = make_fp_arms(diver, arm)
     bpy.data.objects.remove(body, do_unlink=True)
