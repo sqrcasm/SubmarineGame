@@ -244,7 +244,7 @@ over the phone.
 
 | Threat | Where | Rule | Built on |
 |---|---|---|---|
-| **The Congregation** | Chapel | Moves only when no lamp is on it. Your lamp is your gaze; flares buy time. | Built in milestone 4 ([log](Milestones/M4_Congregation.md)): the chapel's own hooded stone figures, three of them alive on a dive and nobody knows which; any helmet lamp's light or a burning flare holds one; unlit it walks 1.4 m/s for the nearest diver inside the chapel and takes one it reaches (milestone 3's blackout). Not the team's `GazeMonster`: it watched one camera, and the server can't see a camera (D-143, D-144) |
+| **The Congregation** | Chapel | Moves only when no lamp is on it. Your lamp is your gaze; flares buy time. | Built in milestone 4 ([log](Milestones/M4_Congregation.md)): the chapel's own hooded stone figures, three of them alive on a dive and nobody knows which; they wake when the time on site would make the Stir Uneasy (6.3 minutes on Diver), and the fallen bell tolls; any helmet lamp's light or a burning flare's holds one; unlit it walks 1.4 m/s for the nearest diver inside the chapel and takes one it reaches (milestone 3's blackout). Not the team's `GazeMonster`: it watched one camera, and the server can't see a camera (D-143, D-144) |
 | **The Stoker** | Foundry boiler rooms | Hunts by sound: walk slowly, don't drop heavy scrap. | Team's `RoamMonster` (patrol/chase NavMesh AI) |
 | **Limpets** | Outside, on the hull | Latch on at Stirred and bore breaches. Scrape them off from the airlock, pump, keep the doors shut. | New (Barotrauma's crawlers) |
 | **The thing in the dark** | Open water | At Awake it closes in, then rams. Kill the lamps and the engine and wait. | `ThreatDirector`'s silhouette passes |

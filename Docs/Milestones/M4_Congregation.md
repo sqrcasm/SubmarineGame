@@ -246,6 +246,37 @@ the diver for 4 s before it moves again. Milestone 7 makes the body cost.
   whose lit time is known and younger than its toss now plays both, whatever the sign of the estimate.
 - **The shell choked on a long heredoc** while writing this log (an unmatched quote somewhere in 90 lines); the log is
   written with the editor tool since.
+- **Pass 1, compile: a name used twice.** The bot's wake count (`woke`) clashed with a variable further down the same
+  scenario, and later its toll count (`heard`) with the grinding check's. Renamed (`tolls`, `tollsHeard`).
+- **Pass 1's sweep: three bot failures, all the bots' own.**
+  - The `congregation` scenario's wake check read the time on site right after `DebugMakeLive`, which starts it over:
+    "asleep 0 s after the anchor". It reads the clock the anchor started before making its figure live now, and
+    `DebugMakeLive` says it restarts the clock.
+  - The co-op part (`coop`, `cooplag`) still waited for the first version's wake (a diver stepping inside), so the figure
+    never woke and every check after it failed. It wakes them on the clock now (`DebugWakeNow`) and checks the bell's toll
+    reached the remote's machine: the figure raises `CongregationFigure.Tolled` on every peer as the toll plays, and the
+    client logs it (`BELL`). The solo scenario checks the toll played on the host and that its sound is wired
+    (`AudioDirector.CanPlay`).
+- **Pass 1's co-op reruns: the host had the remote diver 271 m from where they stood.** `coop` passed; in `cooplag` the
+  host had the crewmate the bot had put in the nave at (7.5, −60.7, 146.6), and the first failed `coop` run had the same
+  271.9 m. The height was the nave's, the rest 35 % of the way from the station: a slide that stopped. Netcode sends a
+  move as the axes that changed, and with interpolation and `SwitchTransformSpaceWhenParented` on (the diver's
+  settings) a peer fills the axes an update leaves out from where its own slide has got to
+  (`NetworkTransform.ApplyUpdatedState`: `m_PositionInterpolator.GetInterpolatedValue()`), not from the last position it
+  was sent. The jump went out as an ordinary move; the capsule settling onto the floor a tick later sent the height
+  alone, and the host froze the rest mid-slide, for as long as the crewmate stood still. The bot's teleport isn't the
+  game, but the revive is: a crewmate taken (or drowned) outside the boat wakes in the station by the same one jump, and
+  the host could keep them out at sea. **Fix:** after any jump (a revive, standing up from the helm, put back on the
+  deck, the debug teleports) the owner sends its whole transform as a teleport a quarter of a second later, as the first
+  version's fix does after a parent change (`DiverController.SendJumpSoon`). Only the diver's prefab has that pair of
+  settings. The co-op part now checks the host has the revived crewmate where their own machine does.
+- **A rerun of `coop` stopped a third of the way in: "play mode ended unexpectedly".** The bot runner's own script read
+  the editor's state file at the moment the editor was rewriting it, found no `isPlaying`, and stopped the session. The
+  script now stops only on an explicit `false`.
+- **Pass 1's PlayMode run: the new edge-case test failed 7 checks, all after its quit at sea.** The PlayMode suite runs
+  with persistence off, so a reload is a new expedition; the `chapelquit` scenario checks only the reset then, but the
+  edge scenario told the shared quit helper the session was saved, and checked the pouch's flares in the stores after
+  the reload. It works out whether the session is saved the same way now, and skips what a new expedition can't show.
 
 ## 5. Test runs
 
@@ -263,6 +294,17 @@ the diver for 4 s before it moves again. Milestone 7 makes the body cost.
 | First version | Bots `coop`, `cooplag` (the owner resends its transform after a parent change) | **1 / 1 failed** | The host had the remote at the helm within 0.5 s (boat-local −1.05, −0.76, 8.25). The new part: the remote's lamp held the figure 3 s, 8.5 m off (the server reading their replicated pitch); looked away from it came 8.5 → 6.0 m in 2.7 s; caught again it stopped; their flare held it 4 s while they looked away; unlit it took them in 3.5 s and their own machine said so; their machine drew it held while it saw a light on it and never drew it moving while it did, through the relay too (it drew it held 0.3 s before the host's copy stopped: the latency, hidden). The one failure: the flare's age on the remote's machine was −0.04 s (§4). |
 | First version | Player build, `-perfcapture` | **Built, captured** | A development build (0 errors, 3 warnings), then the 21 views on three tiers with no errors in the player's log (§6). |
 | First version | All 17 bots (the flare toss fixed) | **15 of 17 at 0 failed**, 0 errors | `coop`, `cooplag`, `congregation`, station, edge, ui, views, hero, doors, diver, helm, chapel, chapeledge, chapelquit, air, airedge, wrist. Every older scenario passes with the Congregation in the chapel (asleep, D-147). `coop` and `cooplag` failed one check each, the bot's own: it looked for the text "FLARE tossed=True" where the client logs "FLARE age=-0.04 holds=False tossed=True"; the client had tossed it. The check reads the client's flare line now. |
+| Pass 1 | Compile | **0 errors** | After a variable named twice in the bot (§4). |
+| Pass 1 | Art, builders, in place | **Done** | `build_chapel.py` (the screen's collider, the faces: the standing figure 772 triangles, the kneeler 956, the reacher 1,192), `make_audio.py` (`BellToll`, two takes, every earlier clip byte-identical), `ArtPipeline.ImportAll`, `DataAssetBuilder.Build`, `AudioAssets.RebuildLibrary`, `CongregationBuilder.Upgrade` (the mesh re-baked, 388 triangles; the bell's point in the crypt). |
+| Pass 1 | `ReportWalkingMesh` | **13 of 13** | The open screen changes nothing the figures can reach. |
+| Pass 1 | EditMode | **117/117** passed, 6 explicit | `run_124411_319`: the 114 before and three new (the shuffle, the reacher's hands, the wake). `Report_CongregationCost` alone: `run_124529_398` (§7). |
+| Pass 1 | All 18 bots | **15 of 18 at 0 failed**, 0 errors | The new `congregationedge` 0 failed. `congregation` failed 1, `coop` 11 and `cooplag` 12, all the bots' own (§4). |
+| Pass 1 | Bots `congregation`, `coop`, `cooplag` (the bots fixed) | **0 / 0 / 11 failed** | `cooplag`: the host had the crewmate the bot put in the nave at (7.5, −60.7, 146.6), 271 m from where their machine put them (§4). |
+| Pass 1 | Bots `cooplag`, `coop`, `helm`, `congregation` (`SendJumpSoon`, a fresh build) | **0 / — / 0 / 0 failed** | `cooplag`: the crewmate in the nave 0.0 m from where their machine put them; the toll reached their machine, 24.8 m from the bell; revived in the station, 0.02 m from where their machine had them. `coop` was stopped a third of the way in by the runner's script (§4); run again, **0 failed**, the same numbers, and it stood over the taken crewmate 4.0 s before coming for the host. |
+| Pass 1 | PlayMode | **17/18** | `run_143709_235`, 3,384 s. The edge-case test failed 7 checks after its quit, with persistence off (§4); fixed and run alone, **passed** (`run_153527_398`, 179 s). |
+| Pass 1 | EditMode, on the final code | **117/117** passed, 6 explicit | `run_153850_495`. |
+| Pass 1 | Bot `congregation` (the shots) | **0 failed**, 0 errors | Shots in `M4_Screenshots/pass_1`. |
+| Pass 1 | Player build, `-perfcapture` | **Built, captured** | The 21 views on three tiers, no errors in the player's log (§6). |
 
 ## 6. Performance
 
@@ -271,3 +313,50 @@ milestone 3's follow-up: frame times within 0.03 ms everywhere, draws within one
 quay", triangles within 0.2k, allocations per frame unchanged. The seven figures draw what the seven stone pieces drew; a
 figure's three poses show one at a time. None of the views has a diver in the chapel, so the figures are asleep in them;
 the light test's cost with divers inside is pass 1's (P1-3).
+
+**Pass 1** (PerfReport, "Milestone 4, pass 1"): frame times within 0.05 ms of the first version in every view; two or
+three fewer draws everywhere; SetPass in "Chapel from the quay" back to milestone 3's; up to 1.2k more triangles in the
+chapel views (the faces); allocations within a few bytes. The station views' GPU time read up to 0.09 ms higher on Low,
+in views pass 1 doesn't touch: the spread between captures. The capture still has no figure awake; pass 2 measures the
+server's step with all of them awake.
+
+## 7. Improvement passes
+
+### Pass 1
+
+The critique is [`M4_Pass_1_Critique.md`](M4_Pass_1_Critique.md): no BLOCKER, four MAJORs (three from the independent
+reviewer, †), nine MINORs and two POLISH groups. All fixed in this pass:
+
+- **R1-1 †** The rood screen collides as drawn (dado, posts, beam), so the light test sees through its tracery; a reaching
+  figure has a sample at its hands (D-152). The walking mesh re-baked: 388 triangles, every room reached.
+- **R1-2 †** A pouch that leaves puts its flares back in the stores; a top-up writes the pouch before it commits (D-153).
+- **R1-3 †** A held figure's agent stops driving it (`updatePosition` off, its simulated position pinned), so an unlit one
+  can't shove it.
+- **P1-1** The wake: the Stir's time on site to Uneasy, and the fallen bell's toll (D-149, a new `BellToll` sound).
+- **R1-4 †** A flare holds out to its light's range while it gives any light, in a deeper red (D-150).
+- **R1-5, R1-6 †** The look replicated whole and clamped; a figure held if the raw or the drawn beam lights it; the owner's
+  pitch set before the server's step (D-151).
+- **R1-7 †, P1-5** The pouch fills only dry and breathing freely, and says so (D-153).
+- **R1-8 †** The checks that couldn't fail: the 4 s pause in co-op with the host in the porch, a kneeler rising in the new
+  edge scenario, the watcher's own drawn-beam test, the co-op client measuring at the end of the frame.
+- **P1-2** A figure moving within 7 m of a diver, where nothing on their machine holds it, quickens their breathing
+  (`ThreatDirector.Startle`).
+- **P1-3** On every peer but the server a still statue is tested four times a second instead of every frame.
+- **P1-4** The hood's face is a dark oval set inside a raised rim (each figure about 190 triangles more).
+- **P1-6** `BalanceSimulation.Report_CongregationCost` (below).
+- **P1-7** Shot 03 from the side, above the pews.
+- **R1-9 †** The grind follows the stone's real speed; a flare tossed onto a pew lands on the floor; a spent flare stops
+  updating; the figure rides a kinematic Rigidbody; a spot that can't go live is replaced in the roll; a top-up at sea
+  saves on the worker; "(1 FLARE)".
+
+New: the `congregationedge` bot scenario (`PlaytestBot.CongregationEdge.cs`) and its PlayMode test; a clean leave for a
+co-op crewmate (`DiverController.DebugAct.Leave`) to test R1-2.
+
+**The economy (P1-6).** The figures wake 6.3 minutes into a 12.1-minute chapel dive, so only its second half is taxed. On
+`Report_CongregationCost`'s grid (a share of the time after the wake lost to holding figures, 0 to 30 %; a chance per
+diver per chapel dive of a take, 0 to 25 %; 2,000 crews a row):
+- the intended crew keeps every target: Q1 and Q2 100 %, Q3 with the foundry 100 %, Q4 79–81 %; at the worst corner a chapel
+  cycle sells 9 % less (Q1 median $2,422 against $2,653);
+- solo crews feel it most: Q1 still 100 % and Q2 98–100 %; the chapel-only Q3, 7 % without the Congregation, falls to
+  0–1 % (the target is at most 10 %); with the foundry refit, Q3 holds at 100 % until takes are frequent, and is 84 % at
+  the worst corner (takes on the first cycles' chapel dives cost tows and delay the refit).
