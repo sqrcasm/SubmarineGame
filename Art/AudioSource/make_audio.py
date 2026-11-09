@@ -860,6 +860,20 @@ def flare_burn(seconds):
     return underwater(mix(roar * 0.6, crackle * 0.35, stream), 3600)
 
 
+def bell_toll(i):
+    """The chapel's great bell, fallen into the crypt, struck once (milestone 4, pass 1: the Congregation wakes). A cracked
+    bronze bell under water: a low hum and strike tone with its partials beating against each other (the crack), a slow
+    decay, the strike's clank buried in it, everything muffled by the stone round it and the water."""
+    s = 7.0
+    f = 98.0 * (1.0 - 0.015 * i)
+    partials = [(0.5, 0.9, 3.6), (1.0, 1.0, 2.6), (1.03, 0.55, 2.4), (1.19, 0.45, 1.6), (1.5, 0.3, 1.2), (2.0, 0.28, 0.9),
+                (2.51, 0.14, 0.6), (2.67, 0.1, 0.5)]
+    x = sum(sine(f * r, s) * env_exp(s, d, 0.006) * g for r, g, d in partials)
+    clank = mix(metal_hit(2.6, 0.45, 0.35) * 0.35, thump(70, 0.4, 0.12) * 0.4)
+    x = mix(x * 0.7, clank)
+    return underwater(reverb(lowpass(x, 1800), 4.2, 900, 0.55, 0.03), 1100)
+
+
 def make_congregation():
     """Run last, on its own seed, so adding these left every earlier clip byte-identical (and "congregation" alone matches)."""
     global rng
@@ -868,6 +882,8 @@ def make_congregation():
     sfx("FlareStrike", 2, flare_strike, 0.8)
     make_loop("Loop_StoneGrind", 5.0, stone_grind, xfade=0.6, peak=0.75)
     make_loop("Loop_FlareBurn", 6.0, flare_burn, xfade=0.8, peak=0.7)
+    # Pass 1 (P1-1): last, so the clips above stay byte-identical.
+    sfx("BellToll", 2, bell_toll, 0.85)
 
 
 if __name__ == "__main__":

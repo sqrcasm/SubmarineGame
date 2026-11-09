@@ -44,6 +44,16 @@
   "seconds": 9.0,
   "short_term_db": -9.35
  },
+ "BellToll_00": {
+  "peak_db": -1.41,
+  "seconds": 8.451,
+  "short_term_db": -9.55
+ },
+ "BellToll_01": {
+  "peak_db": -1.41,
+  "seconds": 8.216,
+  "short_term_db": -10.7
+ },
  "BottleValve_00": {
   "peak_db": -1.94,
   "seconds": 0.639,

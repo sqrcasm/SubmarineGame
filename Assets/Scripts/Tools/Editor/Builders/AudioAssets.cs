@@ -107,6 +107,9 @@ namespace SubGame.EditorTools
             // flare is foley in the water, heard across a room.
             { SfxId.StoneTake, S(-12f, 1f, 1f, "Sfx", 0f, 0.03f, 1f) },
             { SfxId.FlareStrike, S(-17f, 1.5f, 18f, "Sfx", 1f, 0.05f, 0.3f) },
+            // The fallen bell tolls once when the Congregation wakes (pass 1, P1-1): heard round the ruin and at the quay,
+            // through the hull, like the other distant cues.
+            { SfxId.BellToll, S(-14f, 14f, 220f, "Ambience", 0.85f, 0.02f, 5f) },
         };
 
         private const string LoudnessPath = "Art/AudioSource/loudness.json";

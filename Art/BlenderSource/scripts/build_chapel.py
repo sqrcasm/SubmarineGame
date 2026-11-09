@@ -1226,8 +1226,13 @@ def SM_Chapel_RoodScreen():
     mb.box((-0.6, H - 0.12, 0.0), (4.0, 0.24, 0.22), WOOD, bevel=0.02)
     door = Opening(0.0, 1.5, 0.0, 2.1, 1.0, seg=6)
     mb.sweep([(-0.04, -0.05), (0.04, -0.05), (0.04, 0.05), (-0.04, 0.05)], [(px, py, 0.0) for px, py in door.outline()[2:]], WOOD, up=(0, 0, 1))
+    # Collides as it is drawn (milestone 4, pass 1, R1-1): the solid dado, which stops a diver and the figures' walking
+    # mesh, the posts and the beam. The tracery above the dado is open, so the Congregation's light test sees through it
+    # as the eye does (each bay used to collide as a solid box 3.1 m high).
     for (a, b) in standing:
-        col.box(((a + b) / 2, H / 2, 0.0), (b - a, H, 0.15), WOOD)
+        col.box(((a + b) / 2, (dado + 0.08) / 2, 0.0), (b - a, dado + 0.08, 0.15), WOOD)
+        for x in (a, b):
+            col.box((x, H / 2, 0.0), (0.12, H, 0.15), WOOD)
     col.box((-0.6, H - 0.12, 0.0), (4.0, 0.24, 0.22), WOOD)
     return [mb.build(), col.build(weighted=False)]
 
@@ -1302,9 +1307,12 @@ def figure(mb, kneel, hood_tilt=12.0, reach=False):
         cowl(mb, (0.0, 1.56, -0.14), (0.0, 1.26, -0.2))
     hm = trs(head, (hood_tilt, 0, 0))
     mb.lathe([(0.0, -0.14), (0.17, -0.12), (0.2, 0.0), (0.17, 0.12), (0.1, 0.2), (0.0, 0.23)], SLATE, segments=14, m=hm)
-    # The face's hollow stands just proud of the hood's front (inside it, the hood showed through as a grey hexagon).
-    mb.box((0.0, -0.01, 0.2), (0.18, 0.22, 0.04), BLACK, m=hm)
-    mb.box((0.0, -0.02, 0.21), (0.24, 0.28, 0.03), SLATE, m=hm, faces=("+x", "-x", "+y", "-y"))
+    # The face: a dark oval set back inside the hood's raised rim (milestone 4, pass 1, P1-4: a black box standing proud of
+    # the hood read as a screen close up). The dark oval's front is just proud of the hood (inside it, the hood would hide
+    # it); the thick oval rim stands 4-5 cm further out, so the face reads as a hollow in the cowl.
+    face = hm @ trs((0.0, -0.02, 0.17), (0, 0, 0), (0.9, 1.5, 1.0))
+    mb.cylinder((0, 0, 0), (0, 0, 0.035), 0.084, BLACK, segments=18, m=face)
+    mb.ring((0, 0, 0.045), (0, 0, 1), 0.104, 0.08, 0.05, SLATE, segments=18, m=face)
 
 
 @asset

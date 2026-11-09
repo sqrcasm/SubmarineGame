@@ -79,5 +79,6 @@ namespace SubGame
         // the Congregation (milestone 4): stone taking a diver, a flare struck under water
         StoneTake = 109,
         FlareStrike = 110,
+        BellToll = 111,
     }
 }

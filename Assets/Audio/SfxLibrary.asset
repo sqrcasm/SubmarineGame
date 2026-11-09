@@ -677,3 +677,14 @@ MonoBehaviour:
     maxDistance: 18
     cooldown: 0.3
     group: {fileID: -351834663766760445, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
+  - id: 111
+    clips:
+    - {fileID: 8300000, guid: 31b54da79ccbdf4498d375ac4f581806, type: 3}
+    - {fileID: 8300000, guid: a5022bc0a0999044c9a5322cdda0557a, type: 3}
+    volume: 0.6401032
+    pitch: {x: 0.98, y: 1.02}
+    spatialBlend: 0.85
+    minDistance: 14
+    maxDistance: 220
+    cooldown: 5
+    group: {fileID: -2165759693528628272, guid: 76efe92c54e7cb84d923aa28dbff2db5, type: 2}
