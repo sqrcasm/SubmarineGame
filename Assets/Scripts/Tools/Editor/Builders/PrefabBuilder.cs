@@ -37,10 +37,14 @@ namespace SubGame.EditorTools
             if (FxBuilder.Beam == null || FxBuilder.HeadCone == null) FxBuilder.Build();
             Dictionary<string, GameObject> scrap = BuildScrap();
             DataAssetBuilder.LinkPrefabs(scrap);
+            // Milestone 4: the flare and the Congregation's figure, and the player's flare pouch.
+            GameObject flare = CongregationBuilder.BuildFlarePrefab();
+            GameObject figure = CongregationBuilder.BuildFigurePrefab();
             GameObject player = BuildPlayer();
+            CongregationBuilder.UpgradePlayer(flare.GetComponent<Flare>());
             GameObject sub = BuildSubmarine();
             GameObject session = BuildSession(sub, scrap.Count > 0 ? scrap[DataAssetBuilder.ScrapMeshes[0].id] : null);
-            BuildPrefabList(player, sub, session, scrap.Values);
+            BuildPrefabList(player, sub, session, scrap.Values.Concat(new[] { flare, figure }));
             BuildPanelSettings();
             AssetDatabase.SaveAssets();
         }
