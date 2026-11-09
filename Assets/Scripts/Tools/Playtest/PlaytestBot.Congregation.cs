@@ -29,6 +29,8 @@ namespace SubGame.Playtest
         private int heldMoves;
         private float heldMoveMax;
         private int heldPoseChanges;
+        private int drawnMoves;
+        private float drawnMoveMax;
         private bool watching;
 
         private IEnumerator CongregationScenario()
@@ -85,18 +87,41 @@ namespace SubGame.Playtest
             yield return LockOutOntoTheQuay(sub, d, airlock, valve, s => doorstep = s);
             if (!Check(d.CurrentInterior == null && d.IsWeighted, "out of the hatch onto the quay")) yield break;
 
-            // The bot's figure: the one by the fallen truss, live and alone, so it knows where to look.
+            // The bot's figure: the one by the fallen truss, live and alone, so it knows where to look. (Making it live starts
+            // the time on site over, so read the clock the anchor started first.)
+            float sinceAnchor = congregation.SiteSeconds;
             int truss = IndexOfSpot(congregation, "FigureSpot_NaveTruss");
             congregation.DebugMakeLive(truss);
             CongregationFigure fig = truss >= 0 ? congregation.Figures[truss] : null;
             if (!Check(fig != null && fig.Live && congregation.LiveCount == 1, "the figure by the fallen truss is the one live figure")) yield break;
             StartCoroutine(WatchHeldFigures(congregation));
 
-            // ---- 4. the path, the porch: stepping in wakes the Congregation
+            // ---- 4. the wake: the Stir's time on site to Uneasy (pass 1, P1-1), the bell's toll; then the path, the porch
+            float wakeAt = 60f * CongregationRules.WakeMinutes(config.StirUneasy, config.StirPerMinute, chapel.ThreatLevel,
+                session.Difficulty != null ? session.Difficulty.MonsterAggression : 1f);
+            Check(Mathf.Abs(congregation.WakeSeconds - wakeAt) < 1f && sinceAnchor > 0f && !congregation.Awake,
+                $"asleep {sinceAnchor:0} s after the anchor; they wake at {congregation.WakeSeconds / 60f:0.0} minutes on site ({wakeAt / 60f:0.0} by §6.2)");
+            int tolls = 0, tollsHeard = 0;
+            float bellOff = -1f;
+            System.Action onWoke = () => tolls++;
+            System.Action<Vector3> onTolled = at =>
+            {
+                tollsHeard++;
+                bellOff = Vector3.Distance(d.Position, at);
+            };
+            ChapelCongregation.Woke += onWoke;
+            CongregationFigure.Tolled += onTolled;
+            congregation.DebugAdvanceSite(congregation.WakeSeconds - congregation.SiteSeconds - 1.5f);
+            yield return Wait(0.5f);
+            Check(!congregation.Awake && tolls == 0 && tollsHeard == 0, "a second and a half short of it, still asleep");
+            yield return Wait(2f);
+            ChapelCongregation.Woke -= onWoke;
+            CongregationFigure.Tolled -= onTolled;
+            Check(congregation.Awake && tolls == 1 && tollsHeard == 1 && AudioDirector.CanPlay(SfxId.BellToll),
+                $"at {congregation.SiteSeconds / 60f:0.00} minutes on site the figures wake, and the fallen bell tolls once ({bellOff:0} m from the diver on the quay)");
             yield return WalkPath(new[] { C(0.3f, -21f), C(0.2f, -17.4f), C(0f, -12f), C(0f, -6f), C(0f, -4.6f) }, 0.5f);
-            Check(!congregation.Awake, "on the path, outside the chapel, still asleep");
             yield return WalkPath(new[] { C(0f, -1.8f), C(0f, 0.45f), C(0.25f, 3f) }, 0.5f);
-            Check(congregation.Awake, "stepping into the porch woke it");
+            Check(congregation.Inside(d.Position), "into the nave");
 
             // ---- 5. the lamp holds it
             yield return LookAtPoint(Chest(fig));
@@ -156,8 +181,11 @@ namespace SubGame.Playtest
             yield return Wait(5f);
             Check(fig.HeldLastStep && Vector3.Distance(fig.transform.position, caught) < 0.01f,
                 $"its back to the figure, the diver is safe in the flare's light ({Vector3.Distance(fig.transform.position, caught) * 100f:0.0} cm in 5 s)");
-            yield return M4Free("03_a_flare_holds_it", d.Position + (d.Position - fig.transform.position).normalized * 2.4f + Vector3.up * 2.2f + d.transform.right * 1.2f,
-                (fig.transform.position + (flare != null ? flare.transform.position : d.Position)) * 0.5f + Vector3.up * 0.8f);
+            // From the side and above the pews (pass 1, P1-7: from behind, the diver hid the flare).
+            Vector3 flareAt = flare != null ? flare.transform.position : d.Position;
+            Vector3 mid = (fig.transform.position + flareAt) * 0.5f;
+            Vector3 across = Vector3.Cross(Vector3.up, Vector3.ProjectOnPlane(fig.transform.position - flareAt, Vector3.up).normalized);
+            yield return M4Free("03_a_flare_holds_it", mid + across * 2.6f + Vector3.up * 2.5f, mid + Vector3.up * 0.6f);
 
             // ---- 9. the flare buys the time to walk out: outside the chapel the diver is nobody's quarry
             yield return WalkPath(new[] { C(0f, 0.45f), C(0f, -1.8f), C(0f, -4.6f), C(0f, -7f) }, 0.5f);
@@ -178,7 +206,6 @@ namespace SubGame.Playtest
             yield return LookAtPoint(C(0f, -12f, 1.5f));
             for (t = 0f; t < 25f && !d.IsDead; t += Time.deltaTime) yield return null;
             Check(d.IsDead && toasts.Any(m => m.StartsWith("Stone hands")), $"its back to the figure, the diver is taken ({t:0.0} s): \"{toasts.LastOrDefault(m => m.StartsWith("Stone"))}\"");
-            Check(!fig.IsMoving, "it stands over the diver");
             yield return Wait(1.5f);
             float woke = 0f;
             while (woke < 60f && d.IsDead)
@@ -203,6 +230,7 @@ namespace SubGame.Playtest
             yield return null;
             Check(heldMoves == 0 && heldPoseChanges == 0,
                 $"no figure moved or changed its pose with a light on it, all dive ({heldMoves} frames moved, at most {heldMoveMax * 1000f:0.0} mm; {heldPoseChanges} pose changes)");
+            Check(drawnMoves == 0, $"and none moved in a beam as this machine draws it, tested on its own here ({drawnMoves} frames, at most {drawnMoveMax * 1000f:0.0} mm)");
         }
 
         // ------------------------------------------------------------------ the Congregation with a remote crewmate
@@ -231,13 +259,23 @@ namespace SubGame.Playtest
             CongregationFigure fig = truss >= 0 ? congregation.Figures[truss] : null;
             if (!Check(fig != null && fig.Live && congregation.LiveCount == 1, "coop: the figure by the fallen truss is the one live figure")) yield break;
 
-            // The remote diver in the nave, its lamp on the figure; the host's is out at the helm.
+            // The remote diver in the nave, its lamp on the figure; the host's is out at the helm. Then the bell's time comes
+            // (pass 1, P1-1: they wake on the time on site, not when someone steps in), and its toll plays on both machines.
             int mark = CoopMark();
             Vector3 stand = C(0.25f, 3f);
             remote.DebugPlaceRemote(false, stand, Chest(fig));
             float t;
-            for (t = 0f; t < 8f && !(congregation.Awake && fig.HeldLastStep); t += Time.deltaTime) yield return null;
-            Check(congregation.Awake, $"the remote diver stepping into the nave woke it: the server sees them inside ({t:0.0} s)");
+            for (t = 0f; t < 4f && !congregation.Inside(remote.transform.position); t += Time.deltaTime) yield return null;
+            Vector3 seenAt = remote.transform.position;
+            Check(congregation.Inside(seenAt), $"the server has the remote diver in the nave ({t:0.0} s; at ({seenAt.x:0.0},{seenAt.y:0.0},{seenAt.z:0.0}), " +
+                                                $"{Vector3.Distance(seenAt, stand):0.0} m from where their machine put them)");
+            congregation.DebugWakeNow();
+            for (t = 0f; t < 4f && !(congregation.Awake && fig.HeldLastStep); t += Time.deltaTime) yield return null;
+            Check(congregation.Awake, $"the bell's time comes and the figures wake ({t:0.0} s)");
+            yield return CoopAwait(mark, "BELL ", 4f);
+            string bell = CoopSince(mark).Split('\n').FirstOrDefault(l => l.Contains("BELL ")) ?? string.Empty;
+            int bellAt = bell.IndexOf("BELL ", System.StringComparison.Ordinal);
+            Check(coopSeen, $"the toll reached the remote's machine{(bellAt >= 0 ? ": " + bell.Substring(bellAt).Trim() : string.Empty)}");
             Check(!d.LampLit && d.IsSeated, "the host is at the helm, dry, its lamp out");
             Vector3 caught = fig.transform.position;
             yield return Wait(3f);
@@ -281,11 +319,25 @@ namespace SubGame.Playtest
             Check(fig.HeldLastStep && Vector3.Distance(fig.transform.position, caught) < 0.01f,
                 $"the remote's flare holds it while they look away ({Vector3.Distance(fig.transform.position, caught) * 100f:0.0} cm in 4 s)");
 
-            // The take: the flare put out (test setup: its burn is the congregation scenario's), the remote's back turned.
+            // The take: the flare put out (test setup: its burn is the congregation scenario's), the remote's back turned. The
+            // host waits in the porch, its back to the nave too, so the figure has another quarry once it has taken the remote:
+            // it must stand over them for its 4 s first (D-146; pass 1, R1-8: solo, nobody was left for it to want).
+            d.DebugTeleportWorld(C(0f, -1.4f), C(0f, -12f, 1.5f));
+            yield return Wait(0.5f);
             if (flare != null && flare.IsSpawned) flare.NetworkObject.Despawn(true);
             int takeMark = CoopMark();
             for (t = 0f; t < 25f && !remote.IsDead; t += Time.deltaTime) yield return null;
             Check(remote.IsDead, $"unlit, the figure takes the remote diver ({t:0.0} s)");
+            Vector3 overBody = fig.transform.position;
+            float stood = 0f;
+            for (; stood < 6f && Vector3.Distance(fig.transform.position, overBody) < 0.02f; stood += Time.deltaTime) yield return null;
+            Check(stood > 3.6f && stood < 5.5f, $"it stands over the taken diver {stood:0.0} s, then comes for the host in the porch (4 s, D-146)");
+            yield return LookAtPoint(Chest(fig));
+            for (t = 0f; t < 2f && !fig.HeldLastStep; t += Time.deltaTime) yield return null;
+            Check(fig.HeldLastStep, "the host turns and the lamp holds it");
+            d.DebugTeleportIntoSubmarine(new Vector3(0.6f, -0.8f, 6.9f));
+            yield return Wait(0.5f);
+            yield return TrySit("coop C sit");
             yield return CoopAwait(takeMark, "TOAST Stone hands", 6f);
             Check(coopSeen, "on the remote's own machine: taken, and told");
             string seen = CoopSince(mark);
@@ -306,8 +358,32 @@ namespace SubGame.Playtest
             for (t = 0f; t < 30f && remote.IsDead; t += Time.deltaTime) yield return null;
             yield return CoopAwait(wakeMark, "dead=False", 5f);
             Check(!remote.IsDead && coopSeen, $"the remote crewmate wakes in the station ({t:0} s)");
+            // Taken outside the boat, they were revived with one jump from the nave to the station: the host must have them
+            // where their machine does (pass 1: a jump's slide could freeze part way on the host, DiverController.SendJumpSoon).
+            Vector3 theirs = Vector3.zero;
+            bool known = false;
+            float off = float.PositiveInfinity;
+            for (t = 0f; t < 3f; t += Time.deltaTime)
+            {
+                known = CoopWorldPosition(wakeMark, out theirs);
+                off = known ? Vector3.Distance(remote.transform.position, theirs) : float.PositiveInfinity;
+                if (known && off < 0.3f) break;
+                yield return null;
+            }
+
+            Check(known && off < 0.3f, $"the host has the revived crewmate where their machine has them ({off:0.00} m apart, {t:0.0} s; theirs " +
+                                       $"({theirs.x:0.0},{theirs.y:0.0},{theirs.z:0.0}))");
             Check(congregation.LiveCount == 0 && congregation.Figures.All(f => f != null && !f.Live && (f.transform.position - f.Home).sqrMagnitude < 0.0025f),
                 "coop: home, every figure is stone again on its own spot");
+
+            // The crewmate leaves with flares in their pouch: they go back in the stores (pass 1, R1-2).
+            int carried = remotePouch != null ? remotePouch.Pouch : 0;
+            int kept = GameSession.Instance.State.GetStoreCount(FlareModel.ItemId);
+            remote.DebugActRemote(DiverController.DebugAct.Leave);
+            for (t = 0f; t < 30f && remote != null && remote.IsSpawned; t += Time.unscaledDeltaTime) yield return null;
+            StopCoopClient();
+            int now = GameSession.Instance.State.GetStoreCount(FlareModel.ItemId);
+            Check(carried > 0 && now == kept + carried, $"the crewmate left with {carried} flares in their pouch: they are back in the stores ({kept} -> {now})");
         }
 
         // ------------------------------------------------------------------ helpers
@@ -330,13 +406,19 @@ namespace SubGame.Playtest
             return s != null && s.isPlaying;
         }
 
-        /// <summary>Every frame while it runs: a figure the server held on the last frame and still holds must not have moved
-        /// or changed its pose in between (the rule, measured; the server's root is what every peer is sent).</summary>
+        /// <summary>
+        /// Every frame while it runs: a figure the server held on the last frame and still holds must not have moved or
+        /// changed its pose in between (the rule, measured; the server's root is what every peer is sent). And on its own,
+        /// without the game's light test (pass 1, R1-8: it only re-checked the server's decision): a figure that any lamp as
+        /// drawn here, or any burning flare, lit on both frames must not have moved.
+        /// </summary>
         private IEnumerator WatchHeldFigures(ChapelCongregation c)
         {
             watching = true;
-            heldMoves = heldPoseChanges = 0;
-            heldMoveMax = 0f;
+            heldMoves = heldPoseChanges = drawnMoves = 0;
+            heldMoveMax = drawnMoveMax = 0f;
+            GameConfig config = GameSession.ActiveConfig;
+            var lastDrawnLit = new bool[c.Figures.Count];
             int n = c.Figures.Count;
             var lastPos = new Vector3[n];
             var lastPose = new FigurePose[n];
@@ -368,11 +450,56 @@ namespace SubGame.Playtest
                         if (f.Pose != lastPose[i]) heldPoseChanges++;
                     }
 
+                    bool drawnLit = f.Live && LitAsDrawn(f, config);
+                    if (drawnLit && lastDrawnLit[i])
+                    {
+                        float m = Vector3.Distance(f.transform.position, lastPos[i]);
+                        if (m > 0.002f)
+                        {
+                            drawnMoves++;
+                            drawnMoveMax = Mathf.Max(drawnMoveMax, m);
+                        }
+                    }
+
+                    lastDrawnLit[i] = drawnLit;
                     lastHeld[i] = held;
                     lastPos[i] = f.transform.position;
                     lastPose[i] = f.Pose;
                 }
             }
+        }
+
+        /// <summary>The watcher's own light test: every diver's lamp as this machine draws it and every burning flare, by the
+        /// lamp's own light and the flare's, with nothing in between. Written apart from the game's.</summary>
+        private static bool LitAsDrawn(CongregationFigure f, GameConfig config)
+        {
+            Vector3 at = f.transform.position, forward = f.transform.forward;
+            int n = CongregationRules.SampleCount(f.Pose);
+            foreach (DiverController d in DiverController.All)
+            {
+                if (d == null || !d.LampLit) continue;
+                d.LampRayDrawn(out Vector3 o, out Vector3 axis);
+                d.LampReach(out float range, out float half);
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 s = CongregationRules.SamplePoint(f.Pose, i, at, forward);
+                    if (Vector3.Distance(o, s) <= range && Vector3.Angle(axis, s - o) <= half &&
+                        !Physics.Linecast(o, s, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)) return true;
+                }
+            }
+
+            foreach (Flare flare in Flare.All)
+            {
+                if (flare == null || !flare.Holds) continue;
+                for (int i = 0; i < n; i++)
+                {
+                    Vector3 s = CongregationRules.SamplePoint(f.Pose, i, at, forward);
+                    if (Vector3.Distance(flare.LightPosition, s) <= flare.HoldRadius &&
+                        !Physics.Linecast(flare.LightPosition, s, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)) return true;
+                }
+            }
+
+            return false;
         }
 
         private string M4Dir()

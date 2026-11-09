@@ -101,6 +101,40 @@ namespace SubGame.Tests
         }
 
         [Test]
+        public void Roll_ShuffleIsAnOrderOfEverySpot()
+        {
+            var order = new List<int>();
+            CongregationRules.Shuffle(6, new System.Random(3), order);
+            var sorted = new List<int>(order);
+            sorted.Sort();
+            CollectionAssert.AreEqual(new[] { 0, 1, 2, 3, 4, 5 }, sorted, "every spot once, in a roll's order of preference");
+        }
+
+        [Test]
+        public void Samples_AReachersHandsAreOutInFront()
+        {
+            Assert.AreEqual(3, CongregationRules.SampleCount(FigurePose.Standing));
+            Assert.AreEqual(3, CongregationRules.SampleCount(FigurePose.Kneeling));
+            Assert.AreEqual(4, CongregationRules.SampleCount(FigurePose.Reaching), "the hands too (pass 1, R1-1)");
+            Vector3 at = new Vector3(5f, -60f, 10f);
+            Vector3 hands = CongregationRules.SamplePoint(FigurePose.Reaching, 3, at, Vector3.right);
+            Assert.AreEqual(0.75f, hands.x - at.x, 1e-4f, "out in front, where the model's hands are");
+            Assert.AreEqual(1.22f, hands.y - at.y, 1e-4f);
+            Assert.AreEqual(at + Vector3.up * 1.6f, CongregationRules.SamplePoint(FigurePose.Standing, 0, at, Vector3.right), "the hood");
+        }
+
+        [Test]
+        public void Wake_IsTheStirsTimeOnSiteToUneasy()
+        {
+            // GameplayLoop §6.2: +2 a minute × threat × aggression, Uneasy at 25 (pass 1, P1-1).
+            Assert.AreEqual(6.25f, CongregationRules.WakeMinutes(25f, 2f, 2, 1f), 1e-3f, "the chapel on Diver");
+            Assert.AreEqual(10.42f, CongregationRules.WakeMinutes(25f, 2f, 2, 0.6f), 0.01f, "on Salvager");
+            Assert.AreEqual(3.91f, CongregationRules.WakeMinutes(25f, 2f, 2, 1.6f), 0.01f, "on Abyssal");
+            Assert.AreEqual(4.17f, CongregationRules.WakeMinutes(25f, 2f, 3, 1f), 0.01f, "a threat-3 ruin on Diver");
+            Assert.Greater(CongregationRules.WakeMinutes(25f, 2f, 2, 0f), 0f, "no aggression is a very long wait, not a crash");
+        }
+
+        [Test]
         public void Pose_AtRestItsOwn_ThenStanding_ThenReachingWhenClose()
         {
             Assert.AreEqual(FigurePose.Kneeling, CongregationRules.PoseFor(FigurePose.Kneeling, false, 1f, 3f), "a kneeler that hasn't moved kneels");
@@ -129,10 +163,13 @@ namespace SubGame.Tests
             float late = FlareModel.Brightness(58f, 60f);
             Assert.That(late, Is.InRange(0.5f, 0.75f), "failing two seconds from the end");
             Assert.AreEqual(0f, FlareModel.Brightness(60f, 60f), "out");
-            Assert.IsFalse(FlareModel.Holds(0.05f, 60f), "not yet caught");
-            Assert.IsTrue(FlareModel.Holds(1f, 60f));
-            Assert.IsTrue(FlareModel.Holds(58.5f, 60f), "still holding as it fails");
-            Assert.IsFalse(FlareModel.Holds(59.5f, 60f), "not in its last second");
+            // It holds while it gives any light (pass 1, R1-4: it used to stop a second early, still 45 % bright).
+            Assert.IsFalse(FlareModel.Holds(0.0005f, 60f), "not before it has caught");
+            Assert.IsTrue(FlareModel.Holds(0.05f, 60f), "caught at once");
+            Assert.IsTrue(FlareModel.Holds(30f, 60f));
+            Assert.IsTrue(FlareModel.Holds(59.5f, 60f), "still holding as it fails, while it gives light");
+            Assert.IsTrue(FlareModel.Holds(59.98f, 60f), "its last glimmer");
+            Assert.IsFalse(FlareModel.Holds(60f, 60f), "out");
         }
 
         [Test]

@@ -120,6 +120,12 @@ namespace SubGame.Tests
         [UnityTest, Timeout(1200000)]
         public IEnumerator Congregation_LampAndFlareHoldTheFigures_ATakeAndTheTow_ThroughRealInput() => Run("congregation", 900f);
 
+        /// <summary>Milestone 4's edge cases (improvement pass 1): the pouch's refusals, pace and refills, the wake and its bell,
+        /// a kneeler rising, a figure behind the rood screen lit through its tracery, two figures (a held one can't be
+        /// shoved), a flare's reach and its last light, and the pouch's flares over a quit at sea (about 6 minutes).</summary>
+        [UnityTest, Timeout(1200000)]
+        public IEnumerator Congregation_EdgeCases_PouchWakeScreenShoveFlareAndQuit_ThroughRealInput() => Run("congregationedge", 900f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

@@ -37,17 +37,26 @@ namespace SubGame.Playtest
             Directory.CreateDirectory(Path.GetDirectoryName(path) ?? ".");
             log = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
             Toast.Shown += OnToast;
+            CongregationFigure.Tolled += OnTolled;
             Write($"client up, Unity {Application.unityVersion}");
         }
 
         private void OnDestroy()
         {
             Toast.Shown -= OnToast;
+            CongregationFigure.Tolled -= OnTolled;
             log?.Dispose();
             log = null;
         }
 
         private void OnToast(string message, float seconds) => Write("TOAST " + message);
+
+        /// <summary>The fallen bell's toll as it plays here (milestone 4, pass 2), and how far this machine's diver is from it.</summary>
+        private void OnTolled(Vector3 at)
+        {
+            DiverController d = DiverController.Local;
+            Write($"BELL {(d != null ? Vector3.Distance(d.transform.position, at) : -1f):0.0} m from the diver");
+        }
 
         // Milestone 4: what this machine draws of the Congregation and the flares, checked every frame.
         private readonly System.Collections.Generic.Dictionary<CongregationFigure, (Vector3 drawn, bool held, string state)> figures =
@@ -91,9 +100,20 @@ namespace SubGame.Playtest
             }
         }
 
+        /// <summary>The Congregation as this machine shows it: measured at the end of the frame, after every figure has pinned
+        /// its drawing (pass 1, R1-8: measured in Update it read the drawing before LateUpdate pinned it).</summary>
+        private System.Collections.IEnumerator Start()
+        {
+            var end = new WaitForEndOfFrame();
+            while (true)
+            {
+                yield return end;
+                WatchCongregation();
+            }
+        }
+
         private void Update()
         {
-            WatchCongregation();
             if (Time.unscaledTime < nextState) return;
             nextState = Time.unscaledTime + 0.2f;
             DiverController d = DiverController.Local;

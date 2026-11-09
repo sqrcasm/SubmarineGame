@@ -161,6 +161,7 @@ namespace SubGame.Playtest
                 "coop" => CoopScenario(false),
                 "cooplag" => CoopScenario(true),
                 "congregation" => CongregationScenario(),
+                "congregationedge" => CongregationEdgeScenario(),
                 _ => Unknown()
             };
             while (true)

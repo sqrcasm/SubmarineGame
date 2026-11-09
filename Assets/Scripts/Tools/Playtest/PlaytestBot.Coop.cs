@@ -82,6 +82,26 @@ namespace SubGame.Playtest
             return mark < all.Length ? all.Substring(mark) : string.Empty;
         }
 
+        /// <summary>Where the client's newest STATE line since <paramref name="mark"/> has its own diver, when it stands
+        /// unparented in the world there (milestone 4: the host compares its own copy; the line is to the decimetre).</summary>
+        private bool CoopWorldPosition(int mark, out Vector3 at)
+        {
+            at = Vector3.zero;
+            string since = CoopSince(mark);
+            int i = since.LastIndexOf("STATE ", System.StringComparison.Ordinal);
+            if (i < 0) return false;
+            string line = since.Substring(i).Split('\n')[0];
+            int w = line.IndexOf(" world (", System.StringComparison.Ordinal);
+            if (w < 0) return false;
+            string[] xyz = line.Substring(w + 8).Trim().TrimEnd(')').Split(',');
+            if (xyz.Length != 3) return false;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            const System.Globalization.NumberStyles f = System.Globalization.NumberStyles.Float;
+            if (!float.TryParse(xyz[0], f, inv, out float x) || !float.TryParse(xyz[1], f, inv, out float y) || !float.TryParse(xyz[2], f, inv, out float z)) return false;
+            at = new Vector3(x, y, z);
+            return true;
+        }
+
         /// <summary>Waits for the client's log to show <paramref name="text"/> after <paramref name="mark"/>; sets coopSeen.</summary>
         private IEnumerator CoopAwait(int mark, string text, float timeout)
         {
@@ -297,13 +317,14 @@ namespace SubGame.Playtest
             yield return CoopAwait(mark, "dead=False", 5f);
             Check(!remote.IsDead && coopSeen, $"the remote pilot wakes in the station ({t:0} s)");
 
-            // ---- 6. the Congregation with a remote crewmate (milestone 4)
+            // ---- 6. the Congregation with a remote crewmate (milestone 4); it ends with the crewmate leaving
+            ulong remoteId = remote.OwnerClientId;
             yield return CoopCongregation(remote);
 
             Log("  the client's log:\n" + CoopLog());
             if (coopRelay != null)
                 Log($"  the relay forwarded {coopRelay.Forwarded} datagrams and dropped {coopRelay.Dropped}; the round trip now " +
-                    $"{(transport != null ? transport.GetCurrentRtt(remote.OwnerClientId) : 0)} ms");
+                    $"{(transport != null ? transport.GetCurrentRtt(remoteId) : 0)} ms");
             StopCoopClient();
         }
     }
