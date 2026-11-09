@@ -1,6 +1,6 @@
 # Milestone 1, Pass 1 Critique
 
-Review of the first version of the quota cycle (commits `2445b43`…`1df6195`). It is written assuming the first
+Review of the first version of the quota cycle (commits `8f4aea8`…`e0c6985`). It is written assuming the first
 version is worse than it looks.
 
 **Evidence used:**

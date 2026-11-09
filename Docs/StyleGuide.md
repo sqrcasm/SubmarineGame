@@ -2,7 +2,7 @@
 
 The visual and audio rules for every asset in the game. Rewritten in the playtest pass (Pass D) for the brief's
 target: **realistic, physically based, oppressive**. It supersedes "Brass & Abyss", the semi-realistic steampunk
-guide from the previous session (still in git history, commit `9448136`, see D-10). Research behind it:
+guide from the previous session (still in git history, commit `abd8d07`, see D-10). Research behind it:
 [`GraphicsResearch.md`](Playtest/GraphicsResearch.md), [`WaterTechDecision.md`](Playtest/WaterTechDecision.md),
 [`UIRedesign.md`](Playtest/UIRedesign.md).
 

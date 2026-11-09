@@ -1,6 +1,6 @@
 # Milestone 3, Pass 1 Critique
 
-The first review of the air banks, after the first version (commits `5a1ef79`…`74cb8fa`) and the owner's three decisions
+The first review of the air banks, after the first version (commits `407cd92`…`523e2b9`) and the owner's three decisions
 (D-134 to D-136). There was no separate brief for this milestone (M3_AirBanks.md, "Scope"), so the edge cases come from
 the scope: the recall horn with and without divers out; zero in every place a diver can be (the water, the airlock
 mid-cycle, the cabin, the helm, the station's pool); the bottle and the stale cabin; blackouts in the airlock, at the
@@ -10,7 +10,7 @@ warning and the checklist; and multiplayer trust. Then the feel, the look, perfo
 **Four sources of evidence:**
 - **My own read** of what the milestone changed, and of the first version's shots, zoomed in where something looked
   wrong.
-- **An independent reviewer**, given the scope, GameplayLoop §6.1 and §6.6 and `git diff 4f97b6a..74cb8fa` of the code,
+- **An independent reviewer**, given the scope, GameplayLoop §6.1 and §6.6 and `git diff 9a32477..523e2b9` of the code,
   asked for failing scenarios with a file:line each. It made no edits. Its findings are marked †, and I checked each one
   against the code before accepting it. It found the one MAJOR, which I had reached from the other side while tracing
   the hatch.

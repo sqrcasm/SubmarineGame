@@ -1,6 +1,6 @@
 # Milestone 2, Pass 1 Critique
 
-The first review of the chapel dive, after the first version (commits `e9dbd74`…`a917c65`). The brief asks each pass
+The first review of the chapel dive, after the first version (commits `df67e6b`…`ebf638b`). The brief asks each pass
 to cover a list of edge cases (airlock spam, the hatch while unmoored or under way, lifting the anchor with a diver
 outside, the shelf edge or leaving sight of the boat, getting stuck on geometry or in the hatch, dropping scrap outside,
 quit and reload in each state, docking with loot left in the ruin) and the feel, the look and mood, the animation,
@@ -8,7 +8,7 @@ performance, level design, the economy, multiplayer safety and the code.
 
 **Four sources of evidence:**
 - **My own read** of what the milestone changed, against the brief's list.
-- **A separate reviewer**, given only the brief and `git diff b5e64b3..a917c65`, asked for failing scenarios with a
+- **A separate reviewer**, given only the brief and `git diff 31a39f2..ebf638b`, asked for failing scenarios with a
   file:line each. It made no edits. Its findings are marked †, and I checked each one against the code before
   accepting it. It found two of the three MAJORs.
 - **A new bot scenario, `chapeledge`** (`PlaytestBot.ChapelEdge.cs`), which plays the edge cases on real input. The

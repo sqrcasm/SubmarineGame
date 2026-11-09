@@ -1,13 +1,13 @@
 # Milestone 1, Pass 3 Critique
 
-The third review of the quota cycle, after pass 2 (commits `f238d3c`…`551d212`). The brief asks for a third pass if
+The third review of the quota cycle, after pass 2 (commits `6d80b54`…`e96f947`). The brief asks for a third pass if
 anything MAJOR is still open after pass 2. No MAJOR *defect* was open, but B-3 (a MAJOR balance finding) was, and the
 pass 2 fixes themselves had not been reviewed by anyone but me. So this pass reviews them.
 
 **Three sources of evidence:**
 - **My own re-read** of everything pass 2 changed, with the save points and the tow's timing traced through
   `SubmarineVessel` and `GameSession`.
-- **A separate reviewer** given only the brief and `git diff 8d23b5b..551d212`, asked for failing scenarios with a
+- **A separate reviewer** given only the brief and `git diff d348fd3..e96f947`, asked for failing scenarios with a
   file:line each. It made no edits. Its findings are marked †, and I checked each against the code before accepting
   it. It found my two bugs independently, plus seven more (one MINOR, two pre-existing MINOR, four POLISH). It also
   showed that one of pass 2's decisions rested on a false premise (R3-1).

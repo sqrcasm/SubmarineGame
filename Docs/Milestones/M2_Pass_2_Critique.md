@@ -1,12 +1,12 @@
 # Milestone 2, Pass 2 Critique
 
-The second review of the chapel dive, after pass 1 (commits `bda7b2c`…`2022619`). It covers the same ground as pass 1
+The second review of the chapel dive, after pass 1 (commits `bea5dab`…`0bbd9ba`). It covers the same ground as pass 1
 (the brief's edge cases, then the feel, the look and mood, the animation, performance, level design, the economy,
 multiplayer safety and the code), with fresh eyes on what pass 1 changed.
 
 **Four sources of evidence:**
 - **My own look at pass 1's hero shots and frame strips**, frame by frame, zoomed in where something looked wrong.
-- **A second independent reviewer**, given only the brief and `git diff a917c65..2022619`. It was asked for
+- **A second independent reviewer**, given only the brief and `git diff ebf638b..0bbd9ba`. It was asked for
   regressions in pass 1's own changes and for anything still open in the milestone's runtime code. It made no edits.
   Its findings are marked †, and I checked each against the code before accepting it. It found no BLOCKER or MAJOR.
 - **A new bot scenario, `chapelquit`**, for the one edge case pass 1 covered only by reading: quit and reload.

@@ -1,11 +1,11 @@
 # Milestone 1, Pass 2 Critique
 
-The second review of the quota cycle, after pass 1 (commits `abda8ad`…`8d23b5b`). As before, it assumes the work is
+The second review of the quota cycle, after pass 1 (commits `bbd8f04`…`d348fd3`). As before, it assumes the work is
 worse than it looks.
 
 **Two independent sources of evidence:**
 - **My own re-read** of everything pass 1 changed, with the pass 1 screenshots, test timings and the bot logs.
-- **A separate reviewer** given only the brief and `git diff e729b43..HEAD`, asked to hunt for correctness,
+- **A separate reviewer** given only the brief and `git diff 39340dc..HEAD`, asked to hunt for correctness,
   multiplayer and runtime problems with a file:line and a failing scenario for each. It made no edits. Its findings
   are marked †, and I checked each against the code before accepting it.
 

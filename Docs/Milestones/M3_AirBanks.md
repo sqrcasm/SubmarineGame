@@ -2,7 +2,7 @@
 
 Running log for milestone 3 of [`GameplayLoop.md`](../GameplayLoop.md) §14: the boat's air banks as the dive's clock,
 the recall horn at the reserve line, what happens at zero, and air on the pre-dive checklist. Written as the work
-happened, newest entries at the bottom of each section. Branch `feature/air-banks`, from `feature/chapel-dive@4f97b6a`.
+happened, newest entries at the bottom of each section. Branch `feature/air-banks`, from `feature/chapel-dive@9a32477`.
 Decisions are D-123 to D-136 in [`DecisionLog.md`](../Playtest/DecisionLog.md); the improvement passes' fixes are
 FixLog rows 135–154. **Done** 2026-11-06, after two improvement passes (§9). The follow-up of 2026-11-09 fixed what the
 passes had recorded ([`M3_FollowUp.md`](M3_FollowUp.md): D-137 to D-142, FixLog rows 155–162).
@@ -366,7 +366,7 @@ brings her home for free:
 
 | When | Suite | Result | Notes |
 |---|---|---|---|
-| Baseline | EditMode, PlayMode, bots | Milestone 2's final runs | Not re-run: the first core edits went in before a baseline was taken, and nothing had changed since milestone 2's final runs at `4f97b6a` (EditMode 79/79 plus 4 explicit, PlayMode 14/14, all ten bots 0 failed). |
+| Baseline | EditMode, PlayMode, bots | Milestone 2's final runs | Not re-run: the first core edits went in before a baseline was taken, and nothing had changed since milestone 2's final runs at `9a32477` (EditMode 79/79 plus 4 explicit, PlayMode 14/14, all ten bots 0 failed). |
 | First version, the rules | Compile | 0 errors, 2 warnings | Both warnings predate this milestone (`MonsterSpawner` obsolete call, `Player.mass` unused). |
 | First version, the rules | EditMode | **92/92 + 4 explicit** | `run_234623_779`, 57.5 s: the 13 new `AirTests` and the version 1 migration's new checks. |
 | First version | `air` bot, run 1 | 2 failed, 0 errors | 741 s, two dives. Everything on the clock passed, on the first version's stretched model:<br>- the transit draw 4.99 m³/min (model 5.00) and 5.97 with a diver out at 100 m (5.99);<br>- the horn 9.6 s after 51 bar, and again 60 s later;<br>- the bottle at empty, and the stale cabin after lock-in, its harm from 90 s and the blackout at 210 s;<br>- the boat sailing at empty, the tow ($102), waking 9 s after docking, the dive counted;<br>- dive 2's bottle lasting 60 s and drowning blacking out 15 s after.<br>The failures were the pump's cut-off BANKS row and the raised wrist gauge sitting out of view (§4). |
@@ -449,7 +449,7 @@ The new runtime work is small:
 
 What the capture shows:
 - **Geometry.** The sub's model is 1,542 triangles larger (the dial and its bezel, the needle, the jewel) and the
-  checklist board 641 (counted per object against `4f97b6a`'s models). The wrist gauge's 962 are drawn only while
+  checklist board 641 (counted per object against `9a32477`'s models). The wrist gauge's 962 are drawn only while
   the arms are.
   - On Low the station's views draw 1.9–2.4k more triangles, and the open-water view 5.9k; SetPass calls are within
     two of milestone 2's everywhere.

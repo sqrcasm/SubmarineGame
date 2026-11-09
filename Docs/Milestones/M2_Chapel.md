@@ -2,7 +2,7 @@
 
 Running log for milestone 2 of [`GameplayLoop.md`](../GameplayLoop.md) §14: a full solo dive from the station to a
 real ruin and back. Written as the work happened, newest entries at the bottom of each section. Branch
-`feature/chapel-dive`, from `feature/quota-cycle@b5e64b3`. Decisions are D-107 onward in
+`feature/chapel-dive`, from `feature/quota-cycle@31a39f2`. Decisions are D-107 onward in
 [`DecisionLog.md`](../Playtest/DecisionLog.md); fixes from the improvement passes are FixLog rows 114 onward.
 
 **Scope** (from the owner's brief, 2026-10-25): mooring at the chapel's collar (capture window, guide lamp, dash

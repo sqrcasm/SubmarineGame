@@ -1,13 +1,13 @@
 # Milestone 3, Pass 2 Critique
 
-The second review of the air banks, after pass 1 (commits `1c02c5b`…`0875e60`). It covers the same ground as pass 1
+The second review of the air banks, after pass 1 (commits `abfca9a`…`db4ff7d`). It covers the same ground as pass 1
 (the scope's edge cases, then the feel, the look, performance, the economy, multiplayer safety and the code), with fresh
 eyes on what pass 1 and the owner's decisions changed.
 
 **Four sources of evidence:**
 - **My own look at pass 1's shots**, zoomed in where something looked wrong, and the wrist gauge as everyone else sees
   it: pass 1 had judged the strap only in first person.
-- **A second independent reviewer**, given the scope, the pass 1 critique and `git diff 74cb8fa` of pass 1's code (the
+- **A second independent reviewer**, given the scope, the pass 1 critique and `git diff 523e2b9` of pass 1's code (the
   working tree, before it was committed). It was asked for regressions in pass 1's own changes and for anything still
   open in the milestone's runtime code. It made no edits. Its findings are marked †, and I checked each against the code
   before accepting it. It found no BLOCKER or MAJOR.

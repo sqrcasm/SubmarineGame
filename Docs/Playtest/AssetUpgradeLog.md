@@ -32,7 +32,7 @@ Every asset replaced or refined in the playtest passes, with before and after nu
 |---|---|
 | **Maps** | Each set is repacked at 1024² into three maps: base colour, OpenGL normal, and a mask (metallic, occlusion, height, smoothness). Some sets are re-hued. |
 | **Materials** | `MaterialLibraryBuilder` wires the sets into the station, sub and prop materials. |
-| **Commit** | `9bb30e9` |
+| **Commit** | `4c30b46` |
 
 ## 2. Player diver
 
@@ -88,7 +88,7 @@ Every asset replaced or refined in the playtest passes, with before and after nu
 
 ### Original and remaining work
 
-- The generated sub from before this run is kept at `Assets/Legacy/Submarine/SM_Sub_Explorer_Original.fbx` (from `9448136`). The Orthoceras source is untouched.
+- The generated sub from before this run is kept at `Assets/Legacy/Submarine/SM_Sub_Explorer_Original.fbx` (from `abd8d07`). The Orthoceras source is untouched.
 - Still to do: marine growth on the lower hull and tanks, a lit work-light bar so the hull reads underwater, more grime on the upper hull.
 
 ## 4. Station props

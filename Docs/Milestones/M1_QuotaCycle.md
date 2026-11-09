@@ -2,7 +2,7 @@
 
 Running log for milestone 1 of [`GameplayLoop.md`](../GameplayLoop.md) §14: quota, dives left, Marta's cut, the
 audit, overtime, firing and the board display. Written as the work happened, newest entries at the bottom of each
-section. Branch `feature/quota-cycle`, from `fix/playtest-pass@7b5fa4f`. Decisions are D-73 onward in
+section. Branch `feature/quota-cycle`, from `fix/playtest-pass@e72ebd7`. Decisions are D-73 onward in
 [`DecisionLog.md`](../Playtest/DecisionLog.md); fixes from the improvement passes are FixLog rows 78 onward.
 
 **Scope** (from the owner's brief, 2026-10-09): quota state in `ExpeditionState` with a save migration; data-driven
@@ -17,7 +17,7 @@ conditions, the wanted list, the Crews board.
 
 - **Working tree.** `git status` showed `Docs/DevLog.md` modified (the proposal's DevLog entry) and
   `Docs/GameplayLoop.md` untracked. As the owner asked, I didn't touch them and asked first. The owner chose
-  "commit them for me, separately", so they went in as `e729b43 Docs: gameplay loop proposal` on the new branch,
+  "commit them for me, separately", so they went in as `39340dc Docs: gameplay loop proposal` on the new branch,
   before any milestone work.
 - **Editor.** Unity 6000.5.9f1 was open on the project (project lock), so everything ran through the `AgentBridge`
   (`Temp/AgentBridge`), not batch mode.
