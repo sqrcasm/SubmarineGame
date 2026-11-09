@@ -379,7 +379,11 @@ The opt-in Assist mirror shows all of these as plain text.
    pocket's column (D-109), at the clips' own pace so the feet stay planted. Hose drag is milestone 3's.
 3. **Flooding inside the moving boat. Partly resolved (milestone 2):** the airlock's water renders in the boat's
    space and puts the diver in lead boots in the interior proxy. Compartment flooding from breaches is milestone 5's.
-4. **Co-op is untested on two machines** (PlaytestReport). The tender role means nothing until it is tested.
+4. **Co-op is untested on two machines** (PlaytestReport). The tender role means nothing until it is tested. Partly
+   resolved (milestone 3's follow-up, D-142): two processes on one machine are tested by the `coop` bots, on loopback
+   and through a relay with a home connection's latency and loss. The editor hosts and the development build joins as
+   the second diver; a remote diver's blackout, its seat, where it breathes, the recall's reach and the server's sender
+   checks all pass. Two real machines with players, and the tender, are milestone 6's.
 5. **Voice.** Vivox is installed but not wired. The phone and helmet-to-helmet rules need voice routed per channel.
 6. **Hose physics.** Start with a length check plus a cosmetic rope. Snagging comes later.
 
@@ -391,7 +395,7 @@ Prove the fun solo on the chapel before widening.
 |---|---|---|
 | 1 | **Quota cycle:** quota, dives left, Marta's cut, audit, overtime, firing, board display | EditMode tests cover every rule; the board shows the quota. **Done** 2026-10-09 ([log](Milestones/M1_QuotaCycle.md)). |
 | 2 | **The chapel, solo:** lockout at sea, seabed walking, a small hand-built chapel, scrap spawns, carry back, sell | A playtest-bot scenario completes a dive on real input. **Done** 2026-10-25 ([log](Milestones/M2_Chapel.md)). |
-| 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. **Done** 2026-11-06 ([log](Milestones/M3_AirBanks.md)). |
+| 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. **Done** 2026-11-06 ([log](Milestones/M3_AirBanks.md)); its recorded issues fixed 2026-11-09 ([follow-up](Milestones/M3_FollowUp.md)). |
 | 4 | **The Congregation** | It moves only outside lamp cones; flares hold it; a PlayMode test covers it. |
 | 5 | **Breaches, flooding, the Stir, limpets** | The Stir bands trigger; a breach floods and can be patched and pumped. |
 | 6 | **Hoses and phone, then co-op** | A real two-machine session completes a dive with a tender. |

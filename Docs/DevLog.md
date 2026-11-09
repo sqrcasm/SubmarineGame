@@ -502,3 +502,32 @@ a critique beside it.
     process resumes from the last save).
   - Small: the cabin's release lever launches without the fuel or air warning; the first-person sleeve's dark tears; the
     strap's ends at the forearm's flanks.
+
+## 2026-11-09 — Milestone 3 follow-up: the recorded issues (`feature/air-banks`)
+
+- **Request.** "Fix the issues": what milestone 3's two passes had recorded instead of fixing.
+- **Fixed.**
+  - **The release lever.** The cabin's red release lever asks the helm's fuel and air confirmations (R1-10).
+  - **A killed process.** It resumes from a save written every 10 s at sea; the file is written on a worker thread, 0.03 ms
+    of the main thread (R1-4).
+  - **Where a diver breathes.** The server works it out from the diver's position, the hull, the airlock's water and the
+    sea, instead of the client's lead-boots flag (R1-5).
+  - **The sleeve's dark tears.** They were the glove's rubber gauntlet: the sleeve sat at the cone's own radius over its 13
+    cm, half in and half out. `build_diver_hd.py`'s new `tuck` stage draws the sleeve in under the cone on every mesh, and
+    clears the bake's occlusion from the gauntlet's texels (P1-4).
+  - **The wrist strap.** It goes round the round gauntlet now, 0.8–0.9 mm off it all round. The gauge rides the forearm
+    bone, centred on the cone's axis from the bind poses, and the dial sits 20° round the forearm (P2-1).
+  - **Co-op.** Tested on two processes: the editor hosts the new `coop` bot, and the development build joins as the second
+    diver. Every remote-diver path of the milestone passed: a body in the doorway, a remote pilot's release of the helm,
+    the server's classing, the sender checks, the recall's reach, the tow with the host at home (P1-6, R2-5). It found
+    Netcode's transport reading `-ip` as the port on every co-op client, fixed.
+- **Records.** `Milestones/M3_FollowUp.md`, FixLog 155–162, DecisionLog D-137–D-142, `M3_Screenshots/followup`,
+  PerfReport ("Milestone 3, follow-up"), GameplayLoop §13 risk 4 and §14.
+- **Verification.**
+  - Compile 0 errors. EditMode 103/103 plus 5 explicit sweeps. PlayMode 16/16.
+  - All 16 bots pass with 0 failures and 0 errors on the final code, among them the two new co-op runs: `coop` over
+    loopback and `cooplag` through a relay holding 40 ms each way with jitter and 2% loss (a 77–91 ms round trip).
+  - Perf: SetPass calls and draws within one of the milestone's final capture in every view; 272 B/frame, nothing from
+    project code. The save at sea costs 0.03 ms of the main thread every 10 s.
+- **Open.** Two real machines with players (milestone 6); the server checking the positions its classing now relies on;
+  LOD2's decimated gauntlet sits 1–3 mm off the strap at a distance.

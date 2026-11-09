@@ -4,7 +4,8 @@ Running log for milestone 3 of [`GameplayLoop.md`](../GameplayLoop.md) §14: the
 the recall horn at the reserve line, what happens at zero, and air on the pre-dive checklist. Written as the work
 happened, newest entries at the bottom of each section. Branch `feature/air-banks`, from `feature/chapel-dive@4f97b6a`.
 Decisions are D-123 to D-136 in [`DecisionLog.md`](../Playtest/DecisionLog.md); the improvement passes' fixes are
-FixLog rows 135–154. **Done** 2026-11-06, after two improvement passes (§9).
+FixLog rows 135–154. **Done** 2026-11-06, after two improvement passes (§9). The follow-up of 2026-11-09 fixed what the
+passes had recorded ([`M3_FollowUp.md`](M3_FollowUp.md): D-137 to D-142, FixLog rows 155–162).
 
 **Scope.** There was no separate brief for this milestone. The owner's request was "read the documents and start on the
 next milestone", so the scope comes from the documents:
@@ -400,6 +401,15 @@ brings her home for free:
 | Pass 2 | `airedge` bot | **0 failed, 0 errors** | The stale clock across the dip (26 s before, 37 after); launched at 40 bar, the three blasts once she was out and not again; the word at empty once. |
 | Pass 2 | `chapelquit` bot | **0 failed, 0 errors** | Five states now: the three trips home ("Sailed home: 66 L of fuel and 16 bar of air"), the cradle's grip ("Back in the cradle", 200 L and 83.2 m³ before and after), and 198 s into a stale cabin with 12 s of air left ("The air gave out on the way home: towed, fee $60", 8.5 L of the 66 burned). |
 | Pass 2 | PlayMode | **16/16** | `run_100618_490`, 2,991 s: every test, the contract test on its sized hold and the two air tests included. |
+| Follow-up | EditMode | **103/103 + 5 explicit** | `run_003328_667`, 59 s: the new `Source_…` test (the server's classing). |
+| Follow-up | `airedge` bot | **0 failed, 0 errors** | The sixth step launches from the red lever: "Air 40 bar, need 97. Pull the lever again to launch." on the first pull, the launch on the second. Every step on the server's own classing. |
+| Follow-up | `chapelquit` bot | 1 failed, then **0 failed, 0 errors** | The sixth state, a killed process. The first run's check waited 22 s at sea, too little for the save to hold clearly less air than the launch's. At 41 s the save written 7 s before held 116.00 m³ (115.32 at the kill), and the resume read it: 106.67 = 116.00 − 9.33. The save: 0.03 ms on the main thread, 8.7 ms on its worker. |
+| Follow-up | `coop` bot, three runs | 6, 1, then **0 failed** | The new two-process scenario. Run 1 placed the remote diver on the doorstep, past the entry zone, so its own game put it back in the cabin and the doorway's checks failed; the run also found the transport's `-ip` error. Run 2 placed it in the zone's outer half, and the lead boots walked it out onto the sill. Run 3, just inside the hull: 0 failed. |
+| Follow-up | `wrist` bot, five runs | **0 failed, 0 errors** | After the tuck: the strap 0.8–1.0 mm off the gauntlet all round, but light patches on the bare rubber (the bake's occlusion), then cleared; the dial 46° off the eye on the forearm, then 24° with the 20° roll. The follow-up's shots. |
+| Follow-up | Player build, `-perfcapture` | **Built, captured** | A development build in 35 s (0 errors), then the 21 views (§7). |
+| Follow-up | EditMode | **103/103 + 5 explicit** | `run_012210_676`, 59 s, on the final code. |
+| Follow-up | PlayMode | **16/16** | `run_012325_464`, 2,990 s, on the final code. |
+| Follow-up | All 16 bots | **0 failed, 0 errors** | On the final code, each first time: `cooplag` (a 77–91 ms round trip through the relay, 62 of 2,793 datagrams dropped), `coop`, station, edge, ui, views, hero, doors, diver, helm, chapel, chapeledge, `chapelquit` (six states), air, `airedge` and `wrist`. The owner's save was restored after every run (same SHA-1). |
 
 The milestone's shots, in [`M3_Screenshots/first_version`](M3_Screenshots/first_version):
 - `01_recall_at_the_quay`: the recall subtitle at the reserve line, at the moored boat's open hatch (`air`);
@@ -417,6 +427,8 @@ The passes' shots:
   (`02`) and in the station (`02b`, `wrist`);
 - [`M3_Screenshots/pass_2`](M3_Screenshots/pass_2): the wrist gauge as everyone else sees it, raised from in front
   (`02c`), arm down face on (`02d`) and along the forearm (`02e`), and the first-person shot again (`02b`, `wrist`).
+- [`M3_Screenshots/followup`](M3_Screenshots/followup): the same four after the follow-up, with the sleeve tucked inside
+  the rubber gauntlet and the strap round it (`wrist`).
 
 ## 7. Performance
 
@@ -459,6 +471,13 @@ What the capture shows:
   High), draws are within one, and triangles within 0.3k on Low and High (0.6k on Medium). The times are inside the
   machine's spread.
 - Allocations on Low in the dock view: 267 B/frame, as in the first version; nothing from project code.
+
+**The follow-up's capture** (PerfReport, "Milestone 3, follow-up"), the same views on a fresh development build:
+- SetPass calls and draws match the final capture in every view (within one), triangles within 0.4k (the tucked
+  diver and the refitted gauge have the triangles they had). The times are inside the machine's spread.
+- 272 B/frame on Low in the dock view: Unity's `EventSystem` (224) and the dash page (20), as before.
+- The save written every 10 s at sea costs 0.03 ms on the main thread; the file is written on a worker (8.7 ms there),
+  measured in `chapelquit`.
 
 ## 8. Balance
 
@@ -619,6 +638,20 @@ there is no third pass. It drew on:
 - six EditMode tests;
 - FixLog 147–154.
 
+### Follow-up (2026-11-09)
+
+The owner asked for the recorded issues to be fixed. [`M3_FollowUp.md`](M3_FollowUp.md) has each one, its fix and its
+evidence:
+- **the release lever** asks the helm's fuel and air confirmations (R1-10);
+- **a killed process** resumes from a save written every 10 s at sea, on a worker thread (R1-4);
+- **where a diver breathes** is worked out by the server from the diver's position (R1-5);
+- **the sleeve's dark tears** were the glove's rubber gauntlet showing through: the sleeve is tucked inside it, and the
+  gauntlet's baked occlusion cleared (P1-4);
+- **the strap** goes round the round gauntlet, the gauge on the forearm bone, centred on its axis (P2-1);
+- **co-op** is tested on two processes, on loopback and with a home connection's latency and loss: the editor hosts and
+  the development build joins as the second diver. Every remote-diver path passed, and the test found a Netcode
+  transport error on every co-op client, fixed (P1-6, R2-5).
+
 ## 10. Open for later milestones
 
 - **Milestone 5 (breaches, the Stir):**
@@ -629,15 +662,14 @@ there is no third pass. It drew on:
   - the hose's reach and the reels' payout counters;
   - the tender's air panel by the airlock (§10's repeat of the gauge);
   - spare bottles at the supply locker (D-126);
-  - the co-op checks, untested on two machines: the tow counting only the crew at sea, the recall subtitle's reach, a
-    remote diver's blackout seen by the server (pass 1, R1-1);
-  - the server classing where each diver breathes itself, instead of trusting the owner's flags (pass 1, R1-5).
+  - co-op on two machines: the follow-up tested every co-op path of this milestone on two processes, over loopback and
+    through a relay with a home connection's latency and loss (D-142);
+  - the server checking the position each diver reports (its classing of where they breathe now rests on it, D-137).
 - **Milestone 7 (death and loss):**
   - bodies, suit fees, spectating and the hold's forfeit, after D-127's blackout;
   - what a crew aboard should see while a crewmate lies down at sea;
-  - what a quit at sea costs beyond D-134's trip home: the crew's stale time isn't saved, and a killed process resumes
-    from the last save's fuel and air (pass 1, R1-4).
-- **Small, recorded:** the cabin's release lever launches without the fuel or air warning (since milestone 1); the
-  first-person sleeve's dark tears (an art pass on the arms).
+  - what a quit at sea costs beyond D-134's trip home. (The crew's stale time is saved since pass 2, and a killed
+    process loses at most 10 s since the follow-up.)
+- **Small, recorded:** LOD2's decimated gauntlet is 1–3 mm off the strap (the far LOD only).
 - **The foundry (milestone 8):** its own ruin and haul timings. Today the simulation's foundry dive is the chapel's at
   2.25×, with the chapel's time on site.
