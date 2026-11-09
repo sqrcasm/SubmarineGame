@@ -1,0 +1,24 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 0dbf39ff328a80241b1949b999653eb3, type: 3}
+  m_Name: scrap_idol
+  m_EditorClassIdentifier: SubGame.Core::SubGame.Core.ItemDefinition
+  id: scrap_idol
+  displayName: Verdigris Idol
+  description: Many-eyed and faintly warm. The buyers ask no questions.
+  category: 0
+  valueRange: {x: 150, y: 260}
+  buyPrice: 0
+  weightKg: 5
+  twoHanded: 0
+  icon: {fileID: 0}
+  worldPrefab: {fileID: 4793223867915259478, guid: 032c935547e91244db8f8af9499443a4, type: 3}

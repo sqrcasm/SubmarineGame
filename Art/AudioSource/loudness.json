@@ -1,0 +1,802 @@
+{
+ "AirCutOff_00": {
+  "peak_db": -1.94,
+  "seconds": 1.374,
+  "short_term_db": -18.4
+ },
+ "AirCutOff_01": {
+  "peak_db": -1.94,
+  "seconds": 1.35,
+  "short_term_db": -20.22
+ },
+ "AirlockEqualize_00": {
+  "peak_db": -1.41,
+  "seconds": 5.535,
+  "short_term_db": -9.55
+ },
+ "AirlockEqualize_01": {
+  "peak_db": -1.41,
+  "seconds": 5.633,
+  "short_term_db": -9.86
+ },
+ "Alarm_00": {
+  "peak_db": -6.02,
+  "seconds": 1.8,
+  "short_term_db": -6.82
+ },
+ "Amb_Deep": {
+  "peak_db": -3.1,
+  "seconds": 24.0,
+  "short_term_db": -14.84
+ },
+ "Amb_Station": {
+  "peak_db": -3.1,
+  "seconds": 24.0,
+  "short_term_db": -14.21
+ },
+ "AnchorChain_00": {
+  "peak_db": -1.41,
+  "seconds": 9.0,
+  "short_term_db": -12.43
+ },
+ "AnchorChain_01": {
+  "peak_db": -1.41,
+  "seconds": 9.0,
+  "short_term_db": -9.35
+ },
+ "BottleValve_00": {
+  "peak_db": -1.94,
+  "seconds": 0.639,
+  "short_term_db": -19.86
+ },
+ "BottleValve_01": {
+  "peak_db": -1.94,
+  "seconds": 0.67,
+  "short_term_db": -20.58
+ },
+ "Bubbles_00": {
+  "peak_db": -1.01,
+  "seconds": 1.157,
+  "short_term_db": -16.39
+ },
+ "Bubbles_01": {
+  "peak_db": -1.01,
+  "seconds": 1.19,
+  "short_term_db": -18.35
+ },
+ "Bubbles_02": {
+  "peak_db": -1.01,
+  "seconds": 1.205,
+  "short_term_db": -17.48
+ },
+ "ClampsEngage_00": {
+  "peak_db": -1.01,
+  "seconds": 5.0,
+  "short_term_db": -7.42
+ },
+ "ClampsRelease_00": {
+  "peak_db": -1.01,
+  "seconds": 6.0,
+  "short_term_db": -10.09
+ },
+ "CollarLatch_00": {
+  "peak_db": -1.41,
+  "seconds": 9.0,
+  "short_term_db": -9.83
+ },
+ "CollarLatch_01": {
+  "peak_db": -1.41,
+  "seconds": 9.0,
+  "short_term_db": -10.79
+ },
+ "DistantKnock_00": {
+  "peak_db": -3.1,
+  "seconds": 9.0,
+  "short_term_db": -10.4
+ },
+ "DistantKnock_01": {
+  "peak_db": -3.1,
+  "seconds": 9.0,
+  "short_term_db": -10.05
+ },
+ "DistantKnock_02": {
+  "peak_db": -3.1,
+  "seconds": 8.851,
+  "short_term_db": -9.67
+ },
+ "DistantMoan_00": {
+  "peak_db": -1.94,
+  "seconds": 9.0,
+  "short_term_db": -10.32
+ },
+ "DistantMoan_01": {
+  "peak_db": -1.94,
+  "seconds": 8.451,
+  "short_term_db": -10.46
+ },
+ "DistantMoan_02": {
+  "peak_db": -1.94,
+  "seconds": 8.907,
+  "short_term_db": -11.03
+ },
+ "DistantMoan_03": {
+  "peak_db": -1.94,
+  "seconds": 8.026,
+  "short_term_db": -9.17
+ },
+ "DoorSlideClose_00": {
+  "peak_db": -1.01,
+  "seconds": 3.0,
+  "short_term_db": -11.72
+ },
+ "DoorSlideClose_01": {
+  "peak_db": -1.01,
+  "seconds": 3.0,
+  "short_term_db": -9.82
+ },
+ "DoorSlideOpen_00": {
+  "peak_db": -1.01,
+  "seconds": 3.0,
+  "short_term_db": -9.54
+ },
+ "DoorSlideOpen_01": {
+  "peak_db": -1.01,
+  "seconds": 3.0,
+  "short_term_db": -9.12
+ },
+ "Drip_00": {
+  "peak_db": -3.1,
+  "seconds": 1.41,
+  "short_term_db": -20.07
+ },
+ "Drip_01": {
+  "peak_db": -3.1,
+  "seconds": 1.402,
+  "short_term_db": -17.41
+ },
+ "Drip_02": {
+  "peak_db": -3.1,
+  "seconds": 1.186,
+  "short_term_db": -16.91
+ },
+ "Drip_03": {
+  "peak_db": -3.1,
+  "seconds": 1.426,
+  "short_term_db": -17.32
+ },
+ "Drip_04": {
+  "peak_db": -3.1,
+  "seconds": 1.206,
+  "short_term_db": -17.5
+ },
+ "Drop_00": {
+  "peak_db": -1.01,
+  "seconds": 1.262,
+  "short_term_db": -13.33
+ },
+ "Drop_01": {
+  "peak_db": -1.01,
+  "seconds": 1.153,
+  "short_term_db": -13.83
+ },
+ "Drop_02": {
+  "peak_db": -1.01,
+  "seconds": 1.38,
+  "short_term_db": -14.58
+ },
+ "EchoTick_00": {
+  "peak_db": -3.1,
+  "seconds": 0.184,
+  "short_term_db": -23.02
+ },
+ "EchoTick_01": {
+  "peak_db": -3.1,
+  "seconds": 0.256,
+  "short_term_db": -23.26
+ },
+ "EchoTick_02": {
+  "peak_db": -3.1,
+  "seconds": 0.254,
+  "short_term_db": -25.22
+ },
+ "EngineStart_00": {
+  "peak_db": -1.01,
+  "seconds": 2.4,
+  "short_term_db": -8.61
+ },
+ "EngineStop_00": {
+  "peak_db": -1.01,
+  "seconds": 2.6,
+  "short_term_db": -9.97
+ },
+ "FootstepGrate_00": {
+  "peak_db": -1.01,
+  "seconds": 0.886,
+  "short_term_db": -12.96
+ },
+ "FootstepGrate_01": {
+  "peak_db": -1.01,
+  "seconds": 0.901,
+  "short_term_db": -14.29
+ },
+ "FootstepGrate_02": {
+  "peak_db": -1.01,
+  "seconds": 0.872,
+  "short_term_db": -13.97
+ },
+ "FootstepGrate_03": {
+  "peak_db": -1.01,
+  "seconds": 1.083,
+  "short_term_db": -14.29
+ },
+ "FootstepGrate_04": {
+  "peak_db": -1.01,
+  "seconds": 1.054,
+  "short_term_db": -13.27
+ },
+ "FootstepGrate_05": {
+  "peak_db": -1.01,
+  "seconds": 0.855,
+  "short_term_db": -14.98
+ },
+ "FootstepMetal_00": {
+  "peak_db": -1.01,
+  "seconds": 0.956,
+  "short_term_db": -15.62
+ },
+ "FootstepMetal_01": {
+  "peak_db": -1.01,
+  "seconds": 0.844,
+  "short_term_db": -11.35
+ },
+ "FootstepMetal_02": {
+  "peak_db": -1.01,
+  "seconds": 0.854,
+  "short_term_db": -13.25
+ },
+ "FootstepMetal_03": {
+  "peak_db": -1.01,
+  "seconds": 0.937,
+  "short_term_db": -15.1
+ },
+ "FootstepMetal_04": {
+  "peak_db": -1.01,
+  "seconds": 0.988,
+  "short_term_db": -12.77
+ },
+ "FootstepMetal_05": {
+  "peak_db": -1.01,
+  "seconds": 1.077,
+  "short_term_db": -13.34
+ },
+ "FootstepSilt_00": {
+  "peak_db": -1.94,
+  "seconds": 0.3,
+  "short_term_db": -16.65
+ },
+ "FootstepSilt_01": {
+  "peak_db": -1.94,
+  "seconds": 0.3,
+  "short_term_db": -16.47
+ },
+ "FootstepSilt_02": {
+  "peak_db": -1.94,
+  "seconds": 0.3,
+  "short_term_db": -16.96
+ },
+ "FootstepSilt_03": {
+  "peak_db": -1.94,
+  "seconds": 0.3,
+  "short_term_db": -17.01
+ },
+ "FootstepSilt_04": {
+  "peak_db": -1.94,
+  "seconds": 0.3,
+  "short_term_db": -16.65
+ },
+ "FootstepSilt_05": {
+  "peak_db": -1.94,
+  "seconds": 0.3,
+  "short_term_db": -17.01
+ },
+ "FootstepStone_00": {
+  "peak_db": -1.41,
+  "seconds": 0.806,
+  "short_term_db": -19.58
+ },
+ "FootstepStone_01": {
+  "peak_db": -1.41,
+  "seconds": 0.677,
+  "short_term_db": -18.29
+ },
+ "FootstepStone_02": {
+  "peak_db": -1.41,
+  "seconds": 0.67,
+  "short_term_db": -19.3
+ },
+ "FootstepStone_03": {
+  "peak_db": -1.41,
+  "seconds": 0.803,
+  "short_term_db": -17.25
+ },
+ "FootstepStone_04": {
+  "peak_db": -1.41,
+  "seconds": 0.802,
+  "short_term_db": -18.62
+ },
+ "FootstepStone_05": {
+  "peak_db": -1.41,
+  "seconds": 0.645,
+  "short_term_db": -18.52
+ },
+ "FuelPump_00": {
+  "peak_db": -1.01,
+  "seconds": 3.022,
+  "short_term_db": -13.73
+ },
+ "HatchClose_00": {
+  "peak_db": -1.01,
+  "seconds": 4.0,
+  "short_term_db": -11.83
+ },
+ "HatchClose_01": {
+  "peak_db": -1.01,
+  "seconds": 4.0,
+  "short_term_db": -9.56
+ },
+ "HatchOpen_00": {
+  "peak_db": -1.01,
+  "seconds": 4.0,
+  "short_term_db": -8.56
+ },
+ "HatchOpen_01": {
+  "peak_db": -1.01,
+  "seconds": 4.0,
+  "short_term_db": -9.15
+ },
+ "HomingBell_00": {
+  "peak_db": -1.94,
+  "seconds": 4.317,
+  "short_term_db": -12.99
+ },
+ "HomingBell_01": {
+  "peak_db": -1.94,
+  "seconds": 4.281,
+  "short_term_db": -11.97
+ },
+ "HullImpactHeavy_00": {
+  "peak_db": -1.01,
+  "seconds": 7.0,
+  "short_term_db": -9.74
+ },
+ "HullImpactHeavy_01": {
+  "peak_db": -1.01,
+  "seconds": 7.0,
+  "short_term_db": -7.21
+ },
+ "HullImpactHeavy_02": {
+  "peak_db": -1.01,
+  "seconds": 7.0,
+  "short_term_db": -9.16
+ },
+ "HullImpactLight_00": {
+  "peak_db": -1.01,
+  "seconds": 3.5,
+  "short_term_db": -10.35
+ },
+ "HullImpactLight_01": {
+  "peak_db": -1.01,
+  "seconds": 3.5,
+  "short_term_db": -10.62
+ },
+ "HullImpactLight_02": {
+  "peak_db": -1.01,
+  "seconds": 3.5,
+  "short_term_db": -10.68
+ },
+ "HullImpactLight_03": {
+  "peak_db": -1.01,
+  "seconds": 3.5,
+  "short_term_db": -10.86
+ },
+ "Jump_00": {
+  "peak_db": -1.01,
+  "seconds": 0.249,
+  "short_term_db": -13.63
+ },
+ "Jump_01": {
+  "peak_db": -1.01,
+  "seconds": 0.249,
+  "short_term_db": -12.49
+ },
+ "Jump_02": {
+  "peak_db": -1.01,
+  "seconds": 0.249,
+  "short_term_db": -14.62
+ },
+ "LandHeavy_00": {
+  "peak_db": -1.01,
+  "seconds": 1.8,
+  "short_term_db": -12.67
+ },
+ "LandHeavy_01": {
+  "peak_db": -1.01,
+  "seconds": 1.8,
+  "short_term_db": -11.37
+ },
+ "LandHeavy_02": {
+  "peak_db": -1.01,
+  "seconds": 1.8,
+  "short_term_db": -12.96
+ },
+ "LeverClunk_00": {
+  "peak_db": -1.01,
+  "seconds": 1.165,
+  "short_term_db": -14.67
+ },
+ "LeverClunk_01": {
+  "peak_db": -1.01,
+  "seconds": 0.91,
+  "short_term_db": -13.56
+ },
+ "LeverClunk_02": {
+  "peak_db": -1.01,
+  "seconds": 1.025,
+  "short_term_db": -13.72
+ },
+ "Loop_AirlockFlood": {
+  "peak_db": -2.5,
+  "seconds": 8.0,
+  "short_term_db": -15.28
+ },
+ "Loop_AirlockPump": {
+  "peak_db": -3.1,
+  "seconds": 6.0,
+  "short_term_db": -12.62
+ },
+ "Loop_BreathBottle": {
+  "peak_db": -3.1,
+  "seconds": 15.0,
+  "short_term_db": -15.64
+ },
+ "Loop_BreathCalm": {
+  "peak_db": -3.1,
+  "seconds": 17.143,
+  "short_term_db": -15.16
+ },
+ "Loop_BreathExert": {
+  "peak_db": -3.1,
+  "seconds": 13.846,
+  "short_term_db": -15.77
+ },
+ "Loop_BreathFear": {
+  "peak_db": -3.1,
+  "seconds": 15.0,
+  "short_term_db": -18.41
+ },
+ "Loop_BreathLabored": {
+  "peak_db": -3.1,
+  "seconds": 16.0,
+  "short_term_db": -16.74
+ },
+ "Loop_Engine": {
+  "peak_db": -1.94,
+  "seconds": 8.0,
+  "short_term_db": -11.13
+ },
+ "Loop_Flow": {
+  "peak_db": -1.94,
+  "seconds": 8.0,
+  "short_term_db": -14.57
+ },
+ "Loop_Hum": {
+  "peak_db": -4.44,
+  "seconds": 6.0,
+  "short_term_db": -10.04
+ },
+ "Loop_Prop": {
+  "peak_db": -1.94,
+  "seconds": 8.0,
+  "short_term_db": -14.95
+ },
+ "MetalCreak_00": {
+  "peak_db": -1.94,
+  "seconds": 3.926,
+  "short_term_db": -10.83
+ },
+ "MetalCreak_01": {
+  "peak_db": -1.94,
+  "seconds": 3.403,
+  "short_term_db": -10.86
+ },
+ "MetalCreak_02": {
+  "peak_db": -1.94,
+  "seconds": 3.856,
+  "short_term_db": -11.41
+ },
+ "MetalCreak_03": {
+  "peak_db": -1.94,
+  "seconds": 3.076,
+  "short_term_db": -13.9
+ },
+ "MetalCreak_04": {
+  "peak_db": -1.94,
+  "seconds": 3.323,
+  "short_term_db": -13.2
+ },
+ "MetalCreak_05": {
+  "peak_db": -1.94,
+  "seconds": 3.864,
+  "short_term_db": -11.52
+ },
+ "MetalGroan_00": {
+  "peak_db": -1.41,
+  "seconds": 5.223,
+  "short_term_db": -8.71
+ },
+ "MetalGroan_01": {
+  "peak_db": -1.41,
+  "seconds": 5.939,
+  "short_term_db": -8.99
+ },
+ "MetalGroan_02": {
+  "peak_db": -1.41,
+  "seconds": 4.347,
+  "short_term_db": -9.56
+ },
+ "MetalGroan_03": {
+  "peak_db": -1.41,
+  "seconds": 4.902,
+  "short_term_db": -9.42
+ },
+ "PickUp_00": {
+  "peak_db": -1.01,
+  "seconds": 0.35,
+  "short_term_db": -16.56
+ },
+ "PickUp_01": {
+  "peak_db": -1.01,
+  "seconds": 0.373,
+  "short_term_db": -19.13
+ },
+ "PickUp_02": {
+  "peak_db": -1.01,
+  "seconds": 0.358,
+  "short_term_db": -17.0
+ },
+ "PickUp_03": {
+  "peak_db": -1.01,
+  "seconds": 0.263,
+  "short_term_db": -18.92
+ },
+ "RecallHorn_00": {
+  "peak_db": -1.41,
+  "seconds": 4.889,
+  "short_term_db": -11.37
+ },
+ "RecallHorn_01": {
+  "peak_db": -1.41,
+  "seconds": 4.714,
+  "short_term_db": -9.05
+ },
+ "Register_00": {
+  "peak_db": -1.01,
+  "seconds": 1.12,
+  "short_term_db": -13.78
+ },
+ "Repair_00": {
+  "peak_db": -1.01,
+  "seconds": 2.466,
+  "short_term_db": -11.2
+ },
+ "SeatCreak_00": {
+  "peak_db": -1.01,
+  "seconds": 1.067,
+  "short_term_db": -11.94
+ },
+ "SeatCreak_01": {
+  "peak_db": -1.01,
+  "seconds": 1.166,
+  "short_term_db": -12.16
+ },
+ "SeatCreak_02": {
+  "peak_db": -1.01,
+  "seconds": 1.067,
+  "short_term_db": -10.39
+ },
+ "SonarPing_00": {
+  "peak_db": -1.01,
+  "seconds": 2.979,
+  "short_term_db": -9.86
+ },
+ "SonarPing_01": {
+  "peak_db": -1.01,
+  "seconds": 3.166,
+  "short_term_db": -7.77
+ },
+ "Spark_00": {
+  "peak_db": -1.01,
+  "seconds": 0.347,
+  "short_term_db": -28.93
+ },
+ "Spark_01": {
+  "peak_db": -1.01,
+  "seconds": 0.348,
+  "short_term_db": -28.27
+ },
+ "Spark_02": {
+  "peak_db": -1.01,
+  "seconds": 0.348,
+  "short_term_db": -30.19
+ },
+ "Splash_00": {
+  "peak_db": -1.01,
+  "seconds": 1.199,
+  "short_term_db": -14.08
+ },
+ "Splash_01": {
+  "peak_db": -1.01,
+  "seconds": 1.2,
+  "short_term_db": -14.99
+ },
+ "Splash_02": {
+  "peak_db": -1.01,
+  "seconds": 1.2,
+  "short_term_db": -15.12
+ },
+ "SwimStroke_00": {
+  "peak_db": -1.01,
+  "seconds": 0.698,
+  "short_term_db": -12.0
+ },
+ "SwimStroke_01": {
+  "peak_db": -1.01,
+  "seconds": 0.698,
+  "short_term_db": -12.12
+ },
+ "SwimStroke_02": {
+  "peak_db": -1.01,
+  "seconds": 0.696,
+  "short_term_db": -12.45
+ },
+ "SwimStroke_03": {
+  "peak_db": -1.01,
+  "seconds": 0.698,
+  "short_term_db": -13.23
+ },
+ "SwitchClick_00": {
+  "peak_db": -1.01,
+  "seconds": 0.063,
+  "short_term_db": -16.19
+ },
+ "SwitchClick_01": {
+  "peak_db": -1.01,
+  "seconds": 0.061,
+  "short_term_db": -16.43
+ },
+ "SwitchClick_02": {
+  "peak_db": -1.01,
+  "seconds": 0.063,
+  "short_term_db": -18.65
+ },
+ "TransponderPing_00": {
+  "peak_db": -1.94,
+  "seconds": 4.06,
+  "short_term_db": -10.66
+ },
+ "TransponderPing_01": {
+  "peak_db": -1.94,
+  "seconds": 3.866,
+  "short_term_db": -11.05
+ },
+ "UiBack_00": {
+  "peak_db": -1.01,
+  "seconds": 0.08,
+  "short_term_db": -11.76
+ },
+ "UiBack_01": {
+  "peak_db": -1.01,
+  "seconds": 0.08,
+  "short_term_db": -11.76
+ },
+ "UiBuy_00": {
+  "peak_db": -1.01,
+  "seconds": 1.673,
+  "short_term_db": -10.03
+ },
+ "UiBuy_01": {
+  "peak_db": -1.01,
+  "seconds": 1.788,
+  "short_term_db": -10.87
+ },
+ "UiClick_00": {
+  "peak_db": -1.01,
+  "seconds": 0.05,
+  "short_term_db": -15.83
+ },
+ "UiClick_01": {
+  "peak_db": -1.01,
+  "seconds": 0.05,
+  "short_term_db": -15.25
+ },
+ "UiClick_02": {
+  "peak_db": -1.01,
+  "seconds": 0.05,
+  "short_term_db": -15.53
+ },
+ "UiClose_00": {
+  "peak_db": -1.01,
+  "seconds": 0.226,
+  "short_term_db": -18.03
+ },
+ "UiDeny_00": {
+  "peak_db": -6.94,
+  "seconds": 0.22,
+  "short_term_db": -8.59
+ },
+ "UiDeny_01": {
+  "peak_db": -6.94,
+  "seconds": 0.22,
+  "short_term_db": -8.59
+ },
+ "UiHover_00": {
+  "peak_db": -1.01,
+  "seconds": 0.03,
+  "short_term_db": -12.96
+ },
+ "UiHover_01": {
+  "peak_db": -1.01,
+  "seconds": 0.03,
+  "short_term_db": -12.87
+ },
+ "UiOpen_00": {
+  "peak_db": -1.01,
+  "seconds": 0.249,
+  "short_term_db": -18.98
+ },
+ "UiSell_00": {
+  "peak_db": -1.01,
+  "seconds": 1.571,
+  "short_term_db": -15.67
+ },
+ "UiSell_01": {
+  "peak_db": -1.01,
+  "seconds": 1.605,
+  "short_term_db": -11.28
+ },
+ "UpgradeInstall_00": {
+  "peak_db": -1.01,
+  "seconds": 3.0,
+  "short_term_db": -11.78
+ },
+ "ValveTurn_00": {
+  "peak_db": -1.94,
+  "seconds": 1.49,
+  "short_term_db": -13.86
+ },
+ "ValveTurn_01": {
+  "peak_db": -1.94,
+  "seconds": 1.554,
+  "short_term_db": -14.73
+ },
+ "ValveTurn_02": {
+  "peak_db": -1.94,
+  "seconds": 1.542,
+  "short_term_db": -13.38
+ },
+ "WhaleCall_00": {
+  "peak_db": -2.5,
+  "seconds": 8.957,
+  "short_term_db": -12.26
+ },
+ "WhaleCall_01": {
+  "peak_db": -2.5,
+  "seconds": 9.0,
+  "short_term_db": -13.07
+ },
+ "WhaleCall_02": {
+  "peak_db": -2.5,
+  "seconds": 9.0,
+  "short_term_db": -13.16
+ }
+}

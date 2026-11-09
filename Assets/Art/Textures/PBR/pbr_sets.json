@@ -1,0 +1,394 @@
+{
+  "IronPlate": {
+    "size_m": 2.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'metal_plate_02' by Rob Tuytel, CC0, https://polyhaven.com/a/metal_plate_02",
+    "alpha": false,
+    "albedo_mean": [
+      0.334,
+      0.284,
+      0.243
+    ],
+    "rough_mean": 0.659,
+    "metal_mean": 0.91,
+    "notes": "station walls, bulkheads, interior plating"
+  },
+  "SubHull": {
+    "size_m": 2.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'rusty_metal_04' by Amal Kumar, CC0, https://polyhaven.com/a/rusty_metal_04",
+    "alpha": false,
+    "albedo_mean": [
+      0.342,
+      0.261,
+      0.208
+    ],
+    "rough_mean": 0.703,
+    "metal_mean": 0.213,
+    "notes": "submarine exterior steel"
+  },
+  "TreadPlate": {
+    "size_m": 0.5,
+    "resolution": 2048,
+    "source": "Poly Haven 'metal_plate' by Rob Tuytel, CC0, https://polyhaven.com/a/metal_plate",
+    "alpha": false,
+    "albedo_mean": [
+      0.242,
+      0.197,
+      0.111
+    ],
+    "rough_mean": 0.589,
+    "metal_mean": 0.386,
+    "notes": "diamond tread decks"
+  },
+  "TreadRusty": {
+    "size_m": 0.5,
+    "resolution": 2048,
+    "source": "Poly Haven 'metal_grate_rusty' by Rob Tuytel, Dimitrios Savva, CC0, https://polyhaven.com/a/metal_grate_rusty",
+    "alpha": false,
+    "albedo_mean": [
+      0.509,
+      0.328,
+      0.197
+    ],
+    "rough_mean": 0.723,
+    "metal_mean": 0.086,
+    "notes": "wet rusty tread around the moon pool"
+  },
+  "Grate": {
+    "size_m": 1.0,
+    "resolution": 2048,
+    "source": "ambientCG 'MetalWalkway010', CC0, https://ambientcg.com/view?id=MetalWalkway010",
+    "alpha": true,
+    "albedo_mean": [
+      0.188,
+      0.184,
+      0.214
+    ],
+    "rough_mean": 0.474,
+    "metal_mean": 0.01,
+    "notes": "walkway grating (alpha-tested)"
+  },
+  "PaintGreen": {
+    "size_m": 1.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'green_metal_rust' by Rob Tuytel, CC0, https://polyhaven.com/a/green_metal_rust",
+    "alpha": false,
+    "albedo_mean": [
+      0.248,
+      0.302,
+      0.201
+    ],
+    "rough_mean": 0.504,
+    "metal_mean": 0.004,
+    "notes": "painted machinery green"
+  },
+  "PaintOchre": {
+    "size_m": 1.35,
+    "resolution": 1024,
+    "source": "Poly Haven 'rusty_metal_03' by Amal Kumar, CC0, https://polyhaven.com/a/rusty_metal_03",
+    "alpha": false,
+    "albedo_mean": [
+      0.516,
+      0.329,
+      0.08
+    ],
+    "rough_mean": 0.811,
+    "metal_mean": 0.002,
+    "notes": "yellow-ochre safety paint"
+  },
+  "PaintCream": {
+    "size_m": 1.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'rusty_metal_02' by Rob Tuytel, CC0, https://polyhaven.com/a/rusty_metal_02",
+    "alpha": false,
+    "albedo_mean": [
+      0.673,
+      0.563,
+      0.354
+    ],
+    "rough_mean": 0.423,
+    "metal_mean": 0.005,
+    "notes": "off-white enamel"
+  },
+  "PaintRed": {
+    "size_m": 1.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'green_metal_rust' by Rob Tuytel, CC0, https://polyhaven.com/a/green_metal_rust",
+    "alpha": false,
+    "albedo_mean": [
+      0.398,
+      0.07,
+      0.05
+    ],
+    "rough_mean": 0.503,
+    "metal_mean": 0.004,
+    "notes": "oxide-red paint (valves, wheels)"
+  },
+  "PaintBlack": {
+    "size_m": 1.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'green_metal_rust' by Rob Tuytel, CC0, https://polyhaven.com/a/green_metal_rust",
+    "alpha": false,
+    "albedo_mean": [
+      0.055,
+      0.055,
+      0.05
+    ],
+    "rough_mean": 0.503,
+    "metal_mean": 0.004,
+    "notes": "black enamel"
+  },
+  "Hazard": {
+    "size_m": 1.35,
+    "resolution": 1024,
+    "source": "Poly Haven 'rusty_metal_03' by Amal Kumar, CC0, https://polyhaven.com/a/rusty_metal_03",
+    "alpha": false,
+    "albedo_mean": [
+      0.278,
+      0.183,
+      0.058
+    ],
+    "rough_mean": 0.811,
+    "metal_mean": 0.002,
+    "notes": "worn hazard chevrons"
+  },
+  "Brass": {
+    "size_m": 2.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'rusty_metal_sheet' by Amal Kumar, CC0, https://polyhaven.com/a/rusty_metal_sheet",
+    "alpha": false,
+    "albedo_mean": [
+      0.645,
+      0.469,
+      0.214
+    ],
+    "rough_mean": 0.706,
+    "metal_mean": 0.999,
+    "notes": "aged brass"
+  },
+  "Verdigris": {
+    "size_m": 1.0,
+    "resolution": 1024,
+    "source": "ambientCG 'Metal047A', CC0, https://ambientcg.com/view?id=Metal047A",
+    "alpha": false,
+    "albedo_mean": [
+      0.325,
+      0.406,
+      0.348
+    ],
+    "rough_mean": 0.767,
+    "metal_mean": 0.135,
+    "notes": "copper with verdigris"
+  },
+  "Wood": {
+    "size_m": 1.4,
+    "resolution": 1024,
+    "source": "Poly Haven 'worn_planks' by Dimitrios Savva, CC0, https://polyhaven.com/a/worn_planks",
+    "alpha": false,
+    "albedo_mean": [
+      0.449,
+      0.371,
+      0.307
+    ],
+    "rough_mean": 0.666,
+    "metal_mean": 0.009,
+    "notes": "worn planking"
+  },
+  "Rubber": {
+    "size_m": 1.0,
+    "resolution": 1024,
+    "source": "ambientCG 'Rubber004', CC0, https://ambientcg.com/view?id=Rubber004",
+    "alpha": false,
+    "albedo_mean": [
+      0.164,
+      0.171,
+      0.195
+    ],
+    "rough_mean": 0.591,
+    "metal_mean": 0.0,
+    "notes": "black rubber"
+  },
+  "Leather": {
+    "size_m": 0.4,
+    "resolution": 1024,
+    "source": "Poly Haven 'brown_leather' by Rob Tuytel, CC0, https://polyhaven.com/a/brown_leather",
+    "alpha": false,
+    "albedo_mean": [
+      0.318,
+      0.179,
+      0.062
+    ],
+    "rough_mean": 0.662,
+    "metal_mean": 0.022,
+    "notes": "seat leather"
+  },
+  "Canvas": {
+    "size_m": 0.269,
+    "resolution": 1024,
+    "source": "Poly Haven 'hessian_230' by colormass, Rico Cilliers, CC0, https://polyhaven.com/a/hessian_230",
+    "alpha": false,
+    "albedo_mean": [
+      0.55,
+      0.471,
+      0.35
+    ],
+    "rough_mean": 0.584,
+    "metal_mean": 0.248,
+    "notes": "canvas (diving suit)"
+  },
+  "Rust": {
+    "size_m": 2.2,
+    "resolution": 1024,
+    "source": "Poly Haven 'rust_coarse_01' by Dimitrios Savva, Rico Cilliers, CC0, https://polyhaven.com/a/rust_coarse_01",
+    "alpha": false,
+    "albedo_mean": [
+      0.386,
+      0.225,
+      0.125
+    ],
+    "rough_mean": 0.777,
+    "metal_mean": 0.006,
+    "notes": "heavy rust / encrustation"
+  },
+  "MarineGrowth": {
+    "size_m": 3.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'concrete_moss' by Rob Tuytel, CC0, https://polyhaven.com/a/concrete_moss",
+    "alpha": false,
+    "albedo_mean": [
+      0.345,
+      0.343,
+      0.118
+    ],
+    "rough_mean": 0.935,
+    "metal_mean": 0.002,
+    "notes": "marine growth on submerged surfaces"
+  },
+  "Silt": {
+    "size_m": 2.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'coral_mud_01' by Rob Tuytel, CC0, https://polyhaven.com/a/coral_mud_01",
+    "alpha": false,
+    "albedo_mean": [
+      0.66,
+      0.558,
+      0.434
+    ],
+    "rough_mean": 0.867,
+    "metal_mean": 0.013,
+    "notes": "seabed silt"
+  },
+  "Rock": {
+    "size_m": 2.421,
+    "resolution": 1024,
+    "source": "Poly Haven 'dark_rock' by Amal Kumar, CC0, https://polyhaven.com/a/dark_rock",
+    "alpha": false,
+    "albedo_mean": [
+      0.13,
+      0.111,
+      0.092
+    ],
+    "rough_mean": 0.797,
+    "metal_mean": 0.003,
+    "notes": "seabed rock"
+  },
+  "RockGrowth": {
+    "size_m": 2.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'lichen_rock' by Rico Cilliers, CC0, https://polyhaven.com/a/lichen_rock",
+    "alpha": false,
+    "albedo_mean": [
+      0.267,
+      0.222,
+      0.18
+    ],
+    "rough_mean": 0.801,
+    "metal_mean": 0.005,
+    "notes": "rock with growth"
+  },
+  "SubPaintGrey": {
+    "size_m": 1.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'green_metal_rust' by Rob Tuytel, CC0, https://polyhaven.com/a/green_metal_rust",
+    "alpha": false,
+    "albedo_mean": [
+      0.234,
+      0.242,
+      0.239
+    ],
+    "rough_mean": 0.504,
+    "metal_mean": 0.004,
+    "notes": "submarine hull paint, dark steel grey"
+  },
+  "SubPaintOrange": {
+    "size_m": 1.0,
+    "resolution": 1024,
+    "source": "Poly Haven 'green_metal_rust' by Rob Tuytel, CC0, https://polyhaven.com/a/green_metal_rust",
+    "alpha": false,
+    "albedo_mean": [
+      0.498,
+      0.309,
+      0.209
+    ],
+    "rough_mean": 0.503,
+    "metal_mean": 0.004,
+    "notes": "submarine sail and planes, faded international orange"
+  },
+  "ChapelAshlar": {
+    "size_m": 2.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'medieval_blocks_05' by Rob Tuytel, CC0, https://polyhaven.com/a/medieval_blocks_05",
+    "alpha": false,
+    "albedo_mean": [
+      0.467,
+      0.444,
+      0.396
+    ],
+    "rough_mean": 0.899,
+    "metal_mean": 0.005,
+    "notes": "chapel walls, coursed ashlar"
+  },
+  "ChapelSlate": {
+    "size_m": 2.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'castle_wall_varriation' by Rob Tuytel, CC0, https://polyhaven.com/a/castle_wall_varriation",
+    "alpha": false,
+    "albedo_mean": [
+      0.387,
+      0.376,
+      0.339
+    ],
+    "rough_mean": 0.812,
+    "metal_mean": 0.009,
+    "notes": "chapel quay, footings, crypt"
+  },
+  "ChapelFlagstone": {
+    "size_m": 3.0,
+    "resolution": 2048,
+    "source": "Poly Haven 'large_grey_tiles' by Rob Tuytel, CC0, https://polyhaven.com/a/large_grey_tiles",
+    "alpha": false,
+    "albedo_mean": [
+      0.469,
+      0.459,
+      0.43
+    ],
+    "rough_mean": 0.815,
+    "metal_mean": 0.008,
+    "notes": "nave and chancel floor flagstones"
+  },
+  "ChapelPaving": {
+    "size_m": 1.8,
+    "resolution": 1024,
+    "source": "Poly Haven 'monastery_stone_floor' by Amal Kumar, CC0, https://polyhaven.com/a/monastery_stone_floor",
+    "alpha": false,
+    "albedo_mean": [
+      0.376,
+      0.357,
+      0.327
+    ],
+    "rough_mean": 0.854,
+    "metal_mean": 0.003,
+    "notes": "cloister walks and porch paving"
+  }
+}

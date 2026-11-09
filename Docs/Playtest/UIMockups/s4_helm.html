@@ -1,0 +1,32 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>S4 Helm: the dashboard is the HUD</title><link rel="stylesheet" href="mockup.css">
+<style>
+  /* --s: one 1920-wide capture pixel on screen (the capture is cover-fitted). */
+  :root { --s: calc(100vh / 1080); }
+  .dash.crt { --h: calc(258 * var(--s)); position: absolute; width: calc(350 * var(--s)); height: var(--h); border-radius: calc(10 * var(--s));
+              left: calc(50vw + (var(--x) - 0.5) * 100vh * 16 / 9); top: calc(var(--y) * 100vh); }
+  .dash .rows { font-size: calc(26 * var(--s)); }
+  .dash .row { width: calc(318 * var(--s)); height: calc(28 * var(--s)); line-height: calc(28 * var(--s)); }
+  .lamp, .placard, .gyro { --u: var(--s); }
+</style></head>
+<body>
+<img class="bg" src="../Screenshots/ui_src/helm_seated.jpg" alt="">
+<div class="dash crt on-image" style="--x: 0.4104; --y: 0.5185;"><div class="rows">
+<div class="row inv"> LAUNCH CHECKLIST    </div>
+<div class="row"> </div>
+<div class="row ok"> [X] COURSE    CHAPEL</div>
+<div class="row ok"> [X] FUEL      140 L</div>
+<div class="row"> [ ] HATCH SECURED</div>
+<div class="row"> [ ] CLAMPS  HOLD C</div>
+<div class="row"> [ ] CLEAR OF POOL</div>
+<div class="row"> </div>
+</div></div>
+<div class="lamp lit on-image" style="--x: 0.139; --y: 0.519; color: var(--caution);"><div class="lens tri" style="background: var(--caution);"></div><div class="label">CLAMPED</div></div>
+<div class="lamp on-image" style="--x: 0.179; --y: 0.519; color: var(--ok);"><div class="lens circ" style="background: var(--ok);"></div><div class="label">CLEAR</div></div>
+<div class="lamp on-image" style="--x: 0.839; --y: 0.519; color: var(--danger);"><div class="lens" style="background: var(--danger);"></div><div class="label">HULL</div></div>
+<div class="placard on-image" style="--x: 0.5; --y: 0.837;">THROTTLE W / S &nbsp;&nbsp; RUDDER A / D &nbsp;&nbsp; PLANES R / F<br>BALLAST SPACE / CTRL &nbsp;&nbsp; LAMPS L &nbsp;&nbsp; SONAR Q &nbsp;&nbsp; CLAMPS HOLD C</div>
+<div class="gyro on-image" style="--x: 0.5; --y: 0.037;"><div class="card">
+<span style="left: 50%; top: 14%;">N</span><span style="left: 86%; top: 50%;">E</span><span style="left: 50%; top: 86%;">S</span><span style="left: 14%; top: 50%;">W</span>
+</div><div class="lubber"></div><div class="bug" style="left: calc(50% + 30.7 * var(--s)); top: calc(50% - 49.2 * var(--s));"></div></div>
+<div class="note">S4. No screen HUD at the helm. Gauges carry the values, annunciators the state, the dash CRT the launch checklist (then the sonar scope); a stamped placard replaces the key list; the gyro bug points at the plotted ruin.</div>
+</body></html>

@@ -13,11 +13,11 @@ TagManager:
   - UI
   - Player
   - Submarine
-  - 
-  - 
-  - 
-  - 
-  - 
+  - Monster
+  - InteriorProxy
+  - PlayerProxy
+  - Interactable
+  - SubWalk
   - 
   - 
   - 

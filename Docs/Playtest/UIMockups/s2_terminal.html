@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>S2 Terminal: camera locked on the CRT</title><link rel="stylesheet" href="mockup.css">
+<style>
+  /* The camera eases until the CRT is 71% of the screen height (image scale 0.214 vh per capture pixel). */
+  .zoom { position: absolute; width: 342.4vh; height: 192.6vh; left: calc(50vw - 172.4vh); top: -28.05vh; }
+  .crt { --h: 71.1vh; --w: 73.15vh; --top: 12.4vh; }
+</style></head>
+<body>
+<img class="zoom" src="../Screenshots/ui_src/terminal_supplies.jpg" alt="">
+<div class="crt"><div class="rows">
+<div class="row inv"> HADAL REST STATION   FUEL PUMP No.2   </div>
+<div class="row"> </div>
+<div class="row"> TANK  [##############--------] 098/140</div>
+<div class="row"> RATE  1.20 /L   HAZARD SURCHARGE 4%</div>
+<div class="row"> FUNDS 0600.00</div>
+<div class="row"> </div>
+<div class="row">  1  ADD  025 L .............. 031.20</div>
+<div class="row">  2  ADD  050 L .............. 062.40</div>
+<div class="row inv">&gt; 3  ADD  100 L .............. 124.80</div>
+<div class="row">  4  FILL TANK  042 L ........ 052.42</div>
+<div class="row"> </div>
+<div class="row"> PUMP READY. HOSE SEATED.</div>
+<div class="row"> AWAITING SELECTION_</div>
+<div class="row"> </div>
+<div class="row"> </div>
+<div class="row dim"> [W/S] SELECT  [E] CONFIRM  [ESC] EXIT</div>
+</div></div>
+<div class="note">S2. Using a terminal eases the camera onto its CRT in 0.4 s. 40 x 16 text mode in VT323, amber phosphor, inverse selection. Keys 1-4, W/S + E, the mouse or the pad drive it; Esc or B hangs up.</div>
+</body></html>

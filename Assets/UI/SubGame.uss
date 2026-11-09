@@ -1,0 +1,336 @@
+/* SubGame UI (playtest pass C): Company machines and stamped iron. Tokens from UIResearch.md section 8.
+   Barlow Condensed for what people made, VT323 (on the CRT render textures, not here) for what machines print.
+   Sizes are 1080p pixels: the panel scales with screen height (match = 1). No gradients, blur glass, rounded cards
+   or cyan line art; corners are real bevels of at most 2 px. */
+
+.sg-vars {
+    --abyss: rgb(11, 15, 16);
+    --iron: rgb(26, 22, 20);
+    --bone: rgb(217, 210, 193);
+    --phosphor: rgb(255, 192, 122);
+    --caution: rgb(224, 160, 48);
+    --danger: rgb(229, 83, 61);
+    --ok: rgb(127, 168, 138);
+    --dim: rgb(138, 130, 114);
+    --brass: rgb(156, 122, 60);
+}
+
+.sg-root {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    color: var(--bone);
+    font-size: 26px;
+    -unity-font-definition: resource("Fonts/BarlowCondensed-Medium SDF");
+}
+
+.sg-layer {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+}
+
+.sg-hidden { display: none; }
+
+/* ------------------------------------------------------------------ the one always-on element */
+
+.reticle {
+    position: absolute;
+    left: 50%; top: 50%;
+    width: 4px; height: 4px;
+    margin-left: -2px; margin-top: -2px;
+    border-top-left-radius: 2px; border-top-right-radius: 2px; border-bottom-left-radius: 2px; border-bottom-right-radius: 2px;
+    background-color: var(--bone);
+    opacity: 0.5;
+}
+
+.reticle--active { opacity: 1; }
+
+/* ------------------------------------------------------------------ label-tape interaction tag */
+
+.tag {
+    position: absolute;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 18px 8px 10px;
+    background-color: var(--iron);
+    border-width: 1px;
+    border-color: rgba(217, 210, 193, 0.16);
+    border-top-color: rgba(217, 210, 193, 0.26);
+    border-top-left-radius: 2px; border-top-right-radius: 2px; border-bottom-left-radius: 2px; border-bottom-right-radius: 2px;
+    opacity: 0;
+}
+
+.tag__key {
+    min-width: 36px;
+    height: 36px;
+    padding: 0 6px;
+    margin-right: 14px;
+    border-width: 2px;
+    border-color: var(--bone);
+    border-top-left-radius: 2px; border-top-right-radius: 2px; border-bottom-left-radius: 2px; border-bottom-right-radius: 2px;
+    background-color: rgba(11, 15, 16, 0.55);
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 24px;
+    -unity-text-align: middle-center;
+    color: var(--bone);
+}
+
+.tag__label {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 28px;
+    letter-spacing: 1.7px;
+    color: var(--bone);
+    white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ subtitle line (crew messages, device feedback) */
+
+.subtitle {
+    position: absolute;
+    left: 0; right: 0;
+    bottom: 11%;
+    flex-direction: row;
+    justify-content: center;
+}
+
+.subtitle__text {
+    max-width: 1100px;
+    padding: 6px 18px;
+    background-color: rgba(26, 22, 20, 0.88);
+    -unity-font-definition: resource("Fonts/BarlowCondensed-Medium SDF");
+    font-size: 28px;
+    letter-spacing: 0.6px;
+    color: var(--bone);
+    white-space: normal;
+    -unity-text-align: middle-center;
+}
+
+.subtitle__text--warn { color: var(--caution); }
+
+/* ------------------------------------------------------------------ assist mirror (accessibility, off by default) */
+
+.assist {
+    position: absolute;
+    left: 48px; bottom: 48px;
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 22px 8px 18px;
+    background-color: var(--iron);
+    border-width: 1px;
+    border-color: var(--dim);
+}
+
+.assist__key {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 26px;
+    letter-spacing: 1.6px;
+    color: var(--dim);
+    margin-right: 10px;
+}
+
+.assist__value {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 26px;
+    letter-spacing: 1.6px;
+    color: var(--bone);
+    margin-right: 28px;
+}
+
+.assist__value--caution { color: var(--caution); }
+.assist__value--danger { color: var(--danger); }
+
+/* ------------------------------------------------------------------ stamped iron plates (pause, settings) */
+
+.shade {
+    position: absolute;
+    left: 0; top: 0; right: 0; bottom: 0;
+    background-color: rgba(11, 15, 16, 0.72);
+    justify-content: center;
+    align-items: center;
+}
+
+.plate {
+    padding: 48px 56px 44px 56px;
+    background-color: var(--iron);
+    border-width: 3px;
+    border-color: var(--abyss);
+    border-top-color: rgb(46, 42, 38);
+}
+
+.rivet {
+    position: absolute;
+    width: 12px; height: 12px;
+    border-top-left-radius: 6px; border-top-right-radius: 6px; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px;
+    background-color: var(--dim);
+    border-width: 2px;
+    border-color: var(--abyss);
+}
+
+.rivet--tl { left: 14px; top: 14px; }
+.rivet--tr { right: 14px; top: 14px; }
+.rivet--bl { left: 14px; bottom: 14px; }
+.rivet--br { right: 14px; bottom: 14px; }
+
+.eyebrow {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 24px;
+    letter-spacing: 3.4px;
+    color: var(--dim);
+    margin-bottom: 6px;
+}
+
+.title {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-Bold SDF");
+    font-size: 64px;
+    letter-spacing: 2.6px;
+    color: var(--bone);
+    margin-bottom: 10px;
+}
+
+.rule {
+    height: 2px;
+    background-color: var(--dim);
+    opacity: 0.5;
+    margin-top: 10px;
+    margin-bottom: 12px;
+}
+
+.item {
+    flex-direction: row;
+    align-items: center;
+    padding: 8px 24px 8px 18px;
+    margin-bottom: 4px;
+}
+
+.item__bar {
+    width: 4px; height: 30px;
+    margin-right: 16px;
+    background-color: rgba(0, 0, 0, 0);
+}
+
+.item__label {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 34px;
+    letter-spacing: 2px;
+    color: rgba(217, 210, 193, 0.6);
+}
+
+.item--focus { background-color: rgba(217, 210, 193, 0.07); }
+.item--focus > .item__bar { background-color: var(--bone); }
+.item--focus > .item__label { color: var(--bone); }
+.item--disabled > .item__label { color: rgba(138, 130, 114, 0.5); }
+
+.hint {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-Medium SDF");
+    font-size: 24px;
+    letter-spacing: 0.5px;
+    color: var(--dim);
+    margin-top: 6px;
+}
+
+.body {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-Medium SDF");
+    font-size: 26px;
+    letter-spacing: 0.5px;
+    color: var(--bone);
+    white-space: normal;
+}
+
+.tabs {
+    flex-direction: row;
+    margin-bottom: 4px;
+}
+
+.tab {
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 34px;
+    letter-spacing: 2px;
+    color: var(--dim);
+    padding-bottom: 6px;
+    margin-right: 36px;
+    border-bottom-width: 3px;
+    border-bottom-color: rgba(0, 0, 0, 0);
+}
+
+.tab--on {
+    color: var(--bone);
+    border-bottom-color: var(--bone);
+}
+
+.setting {
+    flex-direction: row;
+    align-items: center;
+    height: 56px;
+    padding: 0 22px;
+    margin-bottom: 4px;
+    border-width: 2px;
+    border-color: rgba(0, 0, 0, 0);
+}
+
+.setting--focus { border-color: var(--bone); }
+
+.setting__name {
+    width: 300px;
+    -unity-font-definition: resource("Fonts/BarlowCondensed-Medium SDF");
+    font-size: 26px;
+    letter-spacing: 0.5px;
+    color: var(--bone);
+}
+
+.groove {
+    width: 300px; height: 32px;
+    margin-right: 24px;
+}
+
+.groove__track {
+    position: absolute;
+    left: 0; right: 0; top: 12px;
+    height: 8px;
+    background-color: var(--abyss);
+    border-width: 1px;
+    border-color: rgba(217, 210, 193, 0.2);
+}
+
+.groove__tick {
+    position: absolute;
+    width: 2px; height: 6px;
+    top: 3px;
+    background-color: var(--dim);
+}
+
+.groove__tick--major { height: 10px; top: 0; }
+
+.groove__knob {
+    position: absolute;
+    top: 1px;
+    width: 14px; height: 30px;
+    margin-left: -7px;
+    background-color: var(--brass);
+    border-width: 1px;
+    border-color: var(--abyss);
+}
+
+.value {
+    min-width: 110px;
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 28px;
+    letter-spacing: 1px;
+    color: var(--bone);
+}
+
+.switch { flex-direction: row; }
+
+.switch__seg {
+    padding: 4px 16px;
+    border-width: 1px;
+    border-color: rgba(217, 210, 193, 0.45);
+    -unity-font-definition: resource("Fonts/BarlowCondensed-SemiBold SDF");
+    font-size: 28px;
+    color: var(--dim);
+}
+
+.switch__seg--on {
+    background-color: var(--bone);
+    color: var(--iron);
+}
+
+.choices { flex-direction: row; }

@@ -1,0 +1,84 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 18712a26b58df14469f7def3c662ef4f, type: 3}
+  m_Name: GameConfig
+  m_EditorClassIdentifier: SubGame.Core::SubGame.Core.GameConfig
+  startingMoney: 600
+  startingFuelFraction: 0.7
+  startingHullFraction: 1
+  fuelPricePerLiter: 1.5
+  repairPricePerHullPoint: 4
+  towFeeFraction: 0.25
+  towFeeMinimum: 60
+  breachPatchFraction: 0.1
+  currencySymbol: $
+  carrySlots: 4
+  carrySlowPerKg: 0.012
+  carryMinSpeed: 0.5
+  firstQuota: 1000
+  quotaGrowth: 1.8
+  quotaStep: 50
+  divesPerCycle: 3
+  crewQuotaMultipliers:
+  - 0.65
+  - 0.65
+  - 1
+  brokerRate: 0.65
+  companyRate: 1
+  overtimeRate: 0.2
+  startingAirFraction: 1
+  airPricePerCubicMetre: 0.85
+  airBoatDraw: 6
+  airDiverDraw: 0.029
+  airDepthScale: 10
+  airReserveFraction: 0.25
+  recallRepeatSeconds: 60
+  bottleSeconds: 60
+  bottleRefillSeconds: 10
+  staleGraceSeconds: 90
+  staleHarmSeconds: 120
+  drownSeconds: 15
+  distressRecoverSeconds: 20
+  submarineStats: {fileID: 11400000, guid: a678b2572058fcc4caac3d1e228a8689, type: 2}
+  items:
+  - {fileID: 11400000, guid: 8bada106d027a1a49a8b75521405e7a1, type: 2}
+  - {fileID: 11400000, guid: 2c7772b63e8a73b489208b029d035123, type: 2}
+  - {fileID: 11400000, guid: f0f2be56f9c4baa4ab959429983fd4ad, type: 2}
+  - {fileID: 11400000, guid: a60f1b984ac120c4e912a0dcc2907979, type: 2}
+  - {fileID: 11400000, guid: e391a6b74d925544f88df77d40f95d81, type: 2}
+  - {fileID: 11400000, guid: a17bf50b0cbcc674596d079e6f80d183, type: 2}
+  - {fileID: 11400000, guid: f4a6e9b852d37d44d83999a08f90e862, type: 2}
+  - {fileID: 11400000, guid: 910c19ebff0e4cb4d842cb30e8bfc239, type: 2}
+  - {fileID: 11400000, guid: 1e2ec5c3e79a2f746bba829424e8d0e9, type: 2}
+  - {fileID: 11400000, guid: c8b237c840e49894da69c3dcf498093e, type: 2}
+  - {fileID: 11400000, guid: e21d8cda3d6fb174eb2fdc17af8a2338, type: 2}
+  - {fileID: 11400000, guid: 5da6e8608447bce4da49107f57b8f514, type: 2}
+  - {fileID: 11400000, guid: 3ed79f99f0d2c904292b7647c659a265, type: 2}
+  storeStock:
+  - {fileID: 11400000, guid: c8b237c840e49894da69c3dcf498093e, type: 2}
+  upgrades:
+  - {fileID: 11400000, guid: cc15318e0bd19c24ebcc09eebfd3c4ef, type: 2}
+  - {fileID: 11400000, guid: a2904f609b3350443ad72a11b4aff0ed, type: 2}
+  - {fileID: 11400000, guid: 0dd12bbfce01c9b45957a05964fe2582, type: 2}
+  - {fileID: 11400000, guid: ad4935dae3265cc45855f612637997b5, type: 2}
+  - {fileID: 11400000, guid: bece57a4794c9c3499534cd0b7358d16, type: 2}
+  - {fileID: 11400000, guid: c0728a69e08b3ee4f8d6a03c84423c0e, type: 2}
+  maps:
+  - {fileID: 11400000, guid: 9a5180484de5d3942925c79db4968653, type: 2}
+  - {fileID: 11400000, guid: 6f471157e13869f4987bee21e938d148, type: 2}
+  - {fileID: 11400000, guid: 0832a82c4fce9314b8118b0b4449362b, type: 2}
+  difficulties:
+  - {fileID: 11400000, guid: 6b64f891a90e6a649ae70ead59858c71, type: 2}
+  - {fileID: 11400000, guid: 14308cfbb4bf7fe40a108d0ffd37f9f9, type: 2}
+  - {fileID: 11400000, guid: e0e0f981c0b70a8479c67430f6525c3f, type: 2}
+  defaultDifficulty: {fileID: 11400000, guid: 14308cfbb4bf7fe40a108d0ffd37f9f9, type: 2}
+  defaultMap: {fileID: 11400000, guid: 9a5180484de5d3942925c79db4968653, type: 2}

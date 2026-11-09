@@ -1,0 +1,37 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: dc22be83678b1d44a88876def6ba9f48, type: 3}
+  m_Name: upg_lamps
+  m_EditorClassIdentifier: SubGame.Core::SubGame.Core.UpgradeDefinition
+  id: upg_lamps
+  displayName: Arc-Lamp Headlights
+  description: Carbon-arc lamps behind thicker lenses. See it before it sees you.
+  icon: {fileID: 0}
+  tiers:
+  - cost: 250
+    summary: +12 m reach, +30% output
+    modifiers:
+    - stat: 2
+      op: 0
+      value: 12
+    - stat: 3
+      op: 1
+      value: 0.3
+  - cost: 600
+    summary: +24 m reach, +60% output
+    modifiers:
+    - stat: 2
+      op: 0
+      value: 24
+    - stat: 3
+      op: 1
+      value: 0.6
