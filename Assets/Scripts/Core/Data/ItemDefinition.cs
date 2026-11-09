@@ -25,6 +25,10 @@ namespace SubGame.Core
         [SerializeField] private float weightKg = 1f;
         [Tooltip("A heavy piece: it takes both hands and every carry slot (GameplayLoop §6.5).")]
         [SerializeField] private bool twoHanded;
+        [Tooltip("A supply bought as a pack: each purchase puts this many in the stores (a bundle of six flares).")]
+        [SerializeField, Min(1)] private int unitsPerPurchase = 1;
+        [Tooltip("What one of those is called on the requisition page (\"flares\"); empty counts purchases.")]
+        [SerializeField] private string unitLabel;
         [SerializeField] private Sprite icon;
         [SerializeField] private GameObject worldPrefab;
 
@@ -36,6 +40,8 @@ namespace SubGame.Core
         public int BuyPrice => buyPrice;
         public float WeightKg => weightKg;
         public bool TwoHanded => twoHanded;
+        public int UnitsPerPurchase => Mathf.Max(1, unitsPerPurchase);
+        public string UnitLabel => unitLabel;
         public Sprite Icon => icon;
         public GameObject WorldPrefab => worldPrefab;
 
@@ -61,6 +67,12 @@ namespace SubGame.Core
         }
 
         public void EditorSetTwoHanded(bool heavy) => twoHanded = heavy;
+
+        public void EditorSetUnits(int units, string label)
+        {
+            unitsPerPurchase = Mathf.Max(1, units);
+            unitLabel = label;
+        }
 
         public void EditorSetPrefab(GameObject prefab) => worldPrefab = prefab;
 #endif

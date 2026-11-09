@@ -79,6 +79,19 @@ namespace SubGame.Core
         [SerializeField, Min(1f)] private float distressRecoverSeconds = 20f;
 
         [Header("Registries")]
+        [Header("The Congregation (GameplayLoop §7, milestone 4)")]
+        [Tooltip("A live figure's pace while nothing lights it (m/s). The lead boots manage 0.62 on the bottom.")]
+        [SerializeField, Min(0.1f)] private float figureSpeed = 1.4f;
+        [Tooltip("An unlit figure this close across the floor takes the diver (m).")]
+        [SerializeField, Min(0.1f)] private float figureTakeReach = 0.9f;
+        [Tooltip("Within this of the diver it is after, a figure reaches out (m); the pose changes only while nothing lights it.")]
+        [SerializeField, Min(0f)] private float figureReachPose = 3f;
+        [Tooltip("A burning flare holds every figure it lights this close (m).")]
+        [SerializeField, Min(0.5f)] private float flareHoldRadius = 6f;
+        [SerializeField, Min(5f)] private float flareBurnSeconds = 60f;
+        [Tooltip("Flares a diver's pouch holds, filled from the boat's stores whenever the diver is dry in good air.")]
+        [SerializeField, Min(0)] private int flarePouch = 4;
+
         [SerializeField] private SubmarineStatsDefinition submarineStats;
         [SerializeField] private List<ItemDefinition> items = new List<ItemDefinition>();
         [SerializeField] private List<ItemDefinition> storeStock = new List<ItemDefinition>();
@@ -121,6 +134,12 @@ namespace SubGame.Core
         public float StaleHarmSeconds => staleHarmSeconds;
         public float DrownSeconds => drownSeconds;
         public float DistressRecoverSeconds => distressRecoverSeconds;
+        public float FigureSpeed => figureSpeed;
+        public float FigureTakeReach => figureTakeReach;
+        public float FigureReachPose => figureReachPose;
+        public float FlareHoldRadius => flareHoldRadius;
+        public float FlareBurnSeconds => flareBurnSeconds;
+        public int FlarePouch => flarePouch;
         public SubmarineStatsDefinition SubmarineStats => submarineStats;
         public IReadOnlyList<ItemDefinition> Items => items;
         public IReadOnlyList<ItemDefinition> StoreStock => storeStock;
@@ -205,6 +224,16 @@ namespace SubGame.Core
             staleHarmSeconds = staleHarm;
             drownSeconds = drown;
             distressRecoverSeconds = recover;
+        }
+
+        public void EditorSetupCongregation(float speed, float takeReach, float reachPose, float flareRadius, float flareBurn, int pouch)
+        {
+            figureSpeed = speed;
+            figureTakeReach = takeReach;
+            figureReachPose = reachPose;
+            flareHoldRadius = flareRadius;
+            flareBurnSeconds = flareBurn;
+            flarePouch = pouch;
         }
 
         public void EditorSetupContract(int quota, float growth, int step, int dives, float[] crewMultipliers, float broker,

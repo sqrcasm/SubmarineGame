@@ -52,6 +52,11 @@ namespace SubGame.Core
         [Tooltip("One of each lies in the ruin on every dive, at a point that takes a heavy piece (the two-handed ones).")]
         [SerializeField] private List<ItemDefinition> guaranteedLoot = new List<ItemDefinition>();
 
+        [Header("Threats (GameplayLoop §7, §12: the monster roster)")]
+        [Tooltip("How many of the ruin's stone figures are the Congregation on a dive (milestone 4): picked at random every "
+                 + "launch, so a crew never knows which.")]
+        [SerializeField, Min(0)] private int congregation;
+
         public string Id => id;
         public string DisplayName => displayName;
         public string Description => description;
@@ -66,6 +71,7 @@ namespace SubGame.Core
         public Vector2Int LootCount => lootCount;
         public IReadOnlyList<LootEntry> Loot => loot;
         public IReadOnlyList<ItemDefinition> GuaranteedLoot => guaranteedLoot;
+        public int Congregation => congregation;
 
 #if UNITY_EDITOR
         public void EditorSetup(string newId, string newName, string newDescription, string newScene, float distance,
@@ -89,6 +95,8 @@ namespace SubGame.Core
             loot = table;
             guaranteedLoot = guaranteed;
         }
+
+        public void EditorSetupRoster(int congregationFigures) => congregation = congregationFigures;
 #endif
     }
 }

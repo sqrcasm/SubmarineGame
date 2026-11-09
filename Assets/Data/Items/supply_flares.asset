@@ -14,11 +14,14 @@ MonoBehaviour:
   m_EditorClassIdentifier: SubGame.Core::SubGame.Core.ItemDefinition
   id: supply_flares
   displayName: Flare Bundle
-  description: Six magnesium flares. The dark is very large.
+  description: Six magnesium flares. Each diver's pouch takes four from the stores.
+    Stone does not move in their light.
   category: 1
   valueRange: {x: 0, y: 0}
   buyPrice: 35
   weightKg: 2
   twoHanded: 0
+  unitsPerPurchase: 6
+  unitLabel: flares
   icon: {fileID: 0}
   worldPrefab: {fileID: 0}
