@@ -74,6 +74,20 @@ namespace SubGame
         [SerializeField] private bool persist = true;
         [SerializeField] private string saveSlot = SaveSystem.DefaultSlot;
         private float saveRetryAt = -1f;
+        // While a dive is under way the save is written this often, so a session that ends without a quit (a crash, a killed
+        // process) resumes from where the boat was, not from the launch's save (milestone 3 follow-up, R1-4: the resume
+        // sailed her home on the fuel and air she launched with).
+        private const float SeaSaveSeconds = 10f;
+        private float seaSaveAt = -1f;
+
+        /// <summary>Playtest (the chapelquit bot): the next shutdown writes no save, as a killed process doesn't. Consumed
+        /// by that shutdown.</summary>
+        public static bool DebugSkipClosingSave { get; set; }
+
+        /// <summary>How long the last save took to write (ms), for the playtest bot's log.</summary>
+        public float LastSaveMilliseconds { get; private set; }
+        /// <summary>When the last save was written (unscaled seconds), for the playtest bot.</summary>
+        public float LastSaveAt { get; private set; } = -1f;
         [SerializeField] private GameObject submarinePrefab;
         [SerializeField] private GameObject genericScrapPrefab;
         [SerializeField] private float stowReach = 4f;
@@ -136,6 +150,7 @@ namespace SubGame
         private static void ResetStatics()
         {
             Instance = null;
+            DebugSkipClosingSave = false;
             StateChanged = null;
             TransactionCompleted = null;
             AuditClosed = null;
@@ -209,7 +224,10 @@ namespace SubGame
         {
             if (IsServer)
             {
-                Save();
+                bool killed = DebugSkipClosingSave;
+                DebugSkipClosingSave = false;
+                if (killed) Debug.Log("[Save] closing save skipped (playtest: a killed process)");
+                else Save();
                 if (NetworkManager != null)
                 {
                     NetworkManager.OnClientConnectedCallback -= OnClientConnected;
@@ -222,7 +240,7 @@ namespace SubGame
 
         private void OnApplicationQuit()
         {
-            if (IsServer) Save();
+            if (IsServer && !DebugSkipClosingSave) Save();
         }
 
         /// <summary>Players in the session, the host included (server only). The quota is sized for it until the
@@ -374,12 +392,32 @@ namespace SubGame
 
         /// <summary>Writes the save. A failed write (a locked file, a full disk) never throws into the transaction that
         /// asked for it (CR-16): it is retried every few seconds until it lands.</summary>
-        private void Save()
+        private void Save() => Save(false);
+
+        /// <summary>
+        /// Writes the save, now or in the background. In the background (the save at sea every few seconds, R1-4) only the
+        /// serializing is done on the main thread and the file is written on a worker (milestone 3 follow-up: the whole write
+        /// took ~8 ms of a frame). Every save takes a number, and a write never lands over a later one, so a background write
+        /// still on its way can't put back an older state than a transaction's save made after it.
+        /// </summary>
+        private void Save(bool background)
         {
             if (saves == null || state == null) return;
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            string json = saves.Serialize(state);
+            long sequence = ++saveSequence;
+            LastSaveAt = Time.unscaledTime;
+            if (background)
+            {
+                LastSaveMilliseconds = MillisecondsSince(started);
+                System.Threading.Tasks.Task.Run(() => WriteSave(json, sequence, false));
+                return;
+            }
+
             try
             {
-                saves.Save(state, saveSlot);
+                WriteSave(json, sequence, true);
+                LastSaveMilliseconds = MillisecondsSince(started);
                 if (saveRetryAt > 0f) Debug.Log("[Save] write recovered");
                 saveRetryAt = -1f;
             }
@@ -390,9 +428,63 @@ namespace SubGame
             }
         }
 
+        private readonly object saveWriteLock = new object();
+        private long saveSequence, savedSequence;
+        private volatile string backgroundSaveError;
+
+        /// <summary>How long the last background write took on its worker (ms), for the playtest bot's log.</summary>
+        public float LastBackgroundWriteMilliseconds { get; private set; }
+
+        /// <summary>Any thread. Skips a save older than one already written.</summary>
+        private void WriteSave(string json, long sequence, bool rethrow)
+        {
+            long started = System.Diagnostics.Stopwatch.GetTimestamp();
+            try
+            {
+                lock (saveWriteLock)
+                {
+                    if (sequence <= savedSequence) return;
+                    saves.Write(json, saveSlot);
+                    savedSequence = sequence;
+                }
+
+                if (!rethrow) LastBackgroundWriteMilliseconds = MillisecondsSince(started);
+            }
+            catch (Exception e) when (!rethrow && (e is System.IO.IOException || e is UnauthorizedAccessException))
+            {
+                backgroundSaveError = e.Message;   // the main thread retries (Update)
+            }
+        }
+
+        private static float MillisecondsSince(long timestamp) =>
+            (float)((System.Diagnostics.Stopwatch.GetTimestamp() - timestamp) * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
+
         private void Update()
         {
-            if (saveRetryAt > 0f && Time.unscaledTime >= saveRetryAt && IsServer) Save();
+            if (!IsServer) return;
+            string failed = backgroundSaveError;
+            if (failed != null)
+            {
+                backgroundSaveError = null;
+                if (saveRetryAt < 0f) Debug.LogWarning("[Save] write failed, retrying: " + failed);
+                saveRetryAt = Time.unscaledTime + 3f;
+            }
+
+            if (saveRetryAt > 0f && Time.unscaledTime >= saveRetryAt) Save();
+            // At sea: the tank, the banks and the crew's breathing written every few seconds (R1-4). The launch saved already.
+            if (state == null || !state.expeditionStarted)
+            {
+                seaSaveAt = -1f;
+            }
+            else if (seaSaveAt < 0f)
+            {
+                seaSaveAt = Time.unscaledTime + SeaSaveSeconds;
+            }
+            else if (Time.unscaledTime >= seaSaveAt)
+            {
+                seaSaveAt = Time.unscaledTime + SeaSaveSeconds;
+                Save(true);
+            }
         }
 
         private void RaiseChanged()

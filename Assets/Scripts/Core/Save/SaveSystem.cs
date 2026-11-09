@@ -92,11 +92,19 @@ namespace SubGame.Core
 
         public bool HasSave(string slot = DefaultSlot) => storage.Exists(slot);
 
-        public void Save(ExpeditionState state, string slot = DefaultSlot)
+        public void Save(ExpeditionState state, string slot = DefaultSlot) => Write(Serialize(state), slot);
+
+        /// <summary>The state as the save file holds it, stamped with the current version (main thread: the state is the
+        /// game's).</summary>
+        public string Serialize(ExpeditionState state)
         {
             state.version = ExpeditionState.CurrentVersion;
-            storage.Write(slot, JsonUtility.ToJson(state, true));
+            return JsonUtility.ToJson(state, true);
         }
+
+        /// <summary>Writes a serialized save. Safe on a worker thread: it touches only the storage, whose file write is
+        /// atomic.</summary>
+        public void Write(string json, string slot = DefaultSlot) => storage.Write(slot, json);
 
         public bool TryLoad(out ExpeditionState state, string slot = DefaultSlot) => Load(out state, slot) == LoadResult.Loaded;
 

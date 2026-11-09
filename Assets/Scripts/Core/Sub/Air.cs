@@ -64,6 +64,19 @@ namespace SubGame.Core
         /// <summary>Cubic metres a minute the boat draws for her own air: only while she is away from the cradle.</summary>
         public static float BoatDraw(GameConfig config, bool away) => config == null || !away ? 0f : config.AirBoatDraw;
 
+        /// <summary>
+        /// Where a diver breathes (D-125), from what the server sees itself (milestone 3 follow-up, R1-5: it was the owner's
+        /// lead-boots flag). With the boat in the cradle everyone is on the station's air. Aboard, the boat's own air, unless
+        /// the flooded airlock covers the chest. Anywhere else, the sea where the chest is under water outside the station's
+        /// swim column, and the station's air where it isn't.
+        /// </summary>
+        public static BreathSource Source(bool boatAway, bool aboard, bool chestInAirlockWater, bool chestInOpenWater)
+        {
+            if (!boatAway) return BreathSource.Station;
+            if (aboard) return chestInAirlockWater ? BreathSource.Water : BreathSource.Cabin;
+            return chestInOpenWater ? BreathSource.Water : BreathSource.Station;
+        }
+
         /// <summary>The air left after drawing <paramref name="perMinute"/> for <paramref name="seconds"/> (never below zero).</summary>
         public static float Draw(float air, float perMinute, float seconds) => Math.Max(0f, air - Math.Max(0f, perMinute) * Math.Max(0f, seconds) / 60f);
 

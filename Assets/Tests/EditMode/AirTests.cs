@@ -49,6 +49,17 @@ namespace SubGame.Tests
         }
 
         [Test]
+        public void Source_IsWorkedOutFromWhereTheDiverIs_NotFromTheirOwnClaim()
+        {
+            // The milestone 3 follow-up (R1-5): the server classes each diver from the hull, the airlock's water and the sea.
+            Assert.AreEqual(BreathSource.Station, AirModel.Source(false, true, true, true), "the boat in the cradle: the station's air, wherever the diver is");
+            Assert.AreEqual(BreathSource.Cabin, AirModel.Source(true, true, false, true), "aboard and dry: the boat's air (the sea outside doesn't count)");
+            Assert.AreEqual(BreathSource.Water, AirModel.Source(true, true, true, false), "aboard, the flooded airlock over the chest: the water");
+            Assert.AreEqual(BreathSource.Water, AirModel.Source(true, false, false, true), "outside, the chest under water: the sea");
+            Assert.AreEqual(BreathSource.Station, AirModel.Source(true, false, true, false), "outside and out of the sea (the station, its pool): the station's air");
+        }
+
+        [Test]
         public void Banks_CrossingTheReserveLine_SoundsOnce_ThenEmptyOnce()
         {
             const float reserve = 30f;

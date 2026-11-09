@@ -235,14 +235,34 @@ namespace SubGame
                 if (d != null && d.IsSpawned && d.ServerBreath.BlackedOut) d.ServerRevive(ReviveMessage());
         }
 
-        /// <summary>Where a diver breathes (D-125). The flags are the owner's, replicated: weighted means lead boots, in the
-        /// water outside the station's swim column (open water, or the flooded airlock).</summary>
+        /// <summary>
+        /// Where a diver breathes (D-125), worked out on the server from the diver's position and what the server owns: the
+        /// hull, the airlock's water and the sea (milestone 3 follow-up, R1-5: it was the owner's lead-boots flag, so a modified
+        /// client could claim the station's air at the ruin). The tests are the owner's own (DiverController.MoveWorld and
+        /// MoveInterior), so the two agree. The position is still the owner's, as all movement is.
+        /// </summary>
         private BreathSource SourceOf(DiverController d, bool away)
         {
             if (!away) return BreathSource.Station;
-            bool wet = (d.NetFlags & DiverController.FlagWeighted) != 0;
-            if (d.transform.IsChildOf(transform)) return wet ? BreathSource.Water : BreathSource.Cabin;
-            return wet ? BreathSource.Water : BreathSource.Station;
+            float chest = d.ChestHeight;
+            bool aboard = false, inAirlockWater = false, inOpenWater = false;
+            if (interior != null && d.transform.IsChildOf(transform))
+            {
+                Vector3 local = interior.WorldToLocal(d.transform.position);
+                // Parented to the boat but nowhere in her hull or doorways is a claim the server doesn't take: the sea decides.
+                aboard = !interior.ShouldExit(local + Vector3.up * 0.9f);
+                SubAirlock airlock = interior.Airlock;
+                inAirlockWater = aboard && airlock != null && airlock.SubmergesLocal(local + Vector3.up * chest);
+            }
+
+            if (!aboard)
+            {
+                WaterWorld water = WaterWorld.Instance;
+                Vector3 at = d.transform.position + Vector3.up * chest;
+                inOpenWater = water != null && water.IsUnderwater(at) && !water.InSwimColumn(at);
+            }
+
+            return AirModel.Source(true, aboard, inAirlockWater, inOpenWater);
         }
 
         private static float DiverDepth(DiverController d)

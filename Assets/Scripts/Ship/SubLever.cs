@@ -58,19 +58,27 @@ namespace SubGame
             switch (kind)
             {
                 case Kind.Clamps:
-                    if (vessel.CanUndock(out string reason))
-                    {
-                        // The hands do the work (first-person arms show for it): a heavy pull on the clamp lever.
-                        if (diver.Animation != null) diver.Animation.PlayAction(DiverAction.InteractHeavy);
-                        vessel.RequestUndock();
-                        AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
-                    }
-                    else
+                    if (!vessel.CanUndock(out string reason))
                     {
                         Toast.Show(reason);
                         AudioDirector.PlayUI(SfxId.UiDeny);
+                        break;
                     }
 
+                    // The helm's second confirmations hold here too (milestone 3 follow-up, R1-10: the lever launched short of
+                    // fuel or air without a word): the first pull warns, the next one inside 8 s launches.
+                    string caution = vessel.LaunchCaution("Pull the lever again to launch.");
+                    if (caution != null)
+                    {
+                        Toast.Show(caution, 4f);
+                        AudioDirector.PlayUI(SfxId.UiDeny);
+                        break;
+                    }
+
+                    // The hands do the work (first-person arms show for it): a heavy pull on the clamp lever.
+                    if (diver.Animation != null) diver.Animation.PlayAction(DiverAction.InteractHeavy);
+                    vessel.RequestUndock();
+                    AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
                     break;
                 case Kind.Lights:
                     if (diver.Animation != null) diver.Animation.PlayAction(DiverAction.Interact);

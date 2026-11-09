@@ -43,7 +43,10 @@ namespace SubGame
                     // Nobody else connects to a solo session, so its port only has to be free: if another program (or
                     // another copy of the game) holds the configured one, take the next free one instead of failing.
                     if (!client && !coopHost && port == null) p = FreeLoopbackPort(p);
-                    transport.SetConnectionData(ip ?? transport.ConnectionData.Address, p, client ? null : listen);
+                    // Forced: these are the command line's -ip and -port already. Unforced, the transport reads them again
+                    // when it starts, and Netcode's own reader takes -ip's value for the port ("The port (127.0.0.1) is not a
+                    // valid unsigned short value!" on every co-op client; found by the milestone 3 follow-up's two-process run).
+                    transport.SetConnectionData(true, ip ?? transport.ConnectionData.Address, p, client ? null : listen);
                 }
 
                 bool ok = client ? nm.StartClient() : nm.StartHost();

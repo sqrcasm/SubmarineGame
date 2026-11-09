@@ -34,10 +34,8 @@ namespace SubGame
         private HoldLatch release;
         private float nextClampNag;
         // A warning that asks for a second hold stands for this long (pass 1: an old warning let a later hold launch short
-        // of fuel, or leave divers outside, without a word).
-        private const float AcknowledgeSeconds = 8f;
-        private float lowFuelWarnedAt = -100f;
-        private float lowAirWarnedAt = -100f;
+        // of fuel, or leave divers outside, without a word). The launch's own warnings live on the vessel (LaunchCaution).
+        private const float AcknowledgeSeconds = SubmarineVessel.LaunchAcknowledgeSeconds;
         private float leaveWarnedAt = -100f;
 
         /// <summary>0..1 progress of the held release-clamps control (drawn on the dash CRT).</summary>
@@ -125,9 +123,21 @@ namespace SubGame
         private void SitRpc(RpcParams rpcParams = default)
         {
             ulong sender = rpcParams.Receive.SenderClientId;
-            if (IsOccupied || !DiverController.TryGet(sender, out DiverController diver) || diver.IsDead) return;
+            bool known = DiverController.TryGet(sender, out DiverController diver);
+            if (IsOccupied || !known || diver.IsDead)
+            {
+                Debug.Log($"[Helm] seat refused for {sender}: occupied by {(IsOccupied ? occupant.Value.ToString() : "nobody")}, diver {(!known ? "unknown" : diver.IsDead ? "down" : "up")}");
+                return;
+            }
+
             // CR-14: a client takes the helm only from beside it (latency slack included); the host is trusted.
-            if (sender != NetworkManager.ServerClientId && (diver.transform.position - transform.position).sqrMagnitude > SitReach * SitReach) return;
+            float distance = Vector3.Distance(diver.transform.position, transform.position);
+            if (sender != NetworkManager.ServerClientId && distance > SitReach)
+            {
+                Debug.Log($"[Helm] seat refused for {sender}: {distance:0.0} m from the helm");
+                return;
+            }
+
             occupant.Value = sender;
         }
 
@@ -227,23 +237,20 @@ namespace SubGame
                 {
                     Warn(reason);
                 }
-                else if (vessel.LowFuelForTrip && Time.time - lowFuelWarnedAt > AcknowledgeSeconds)
-                {
-                    // Two-step launch when the tank can't make the round trip: warn first, release on the next hold.
-                    lowFuelWarnedAt = Time.time;
-                    Warn($"Fuel {vessel.Fuel:0} L, trip {vessel.RoundTripFuel:0} L. Hold {ReleaseGlyph(controls)} again to launch.");
-                }
-                else if (vessel.LowAirForDive && Time.time - lowAirWarnedAt > AcknowledgeSeconds)
-                {
-                    // Milestone 3: the same for banks that can't give the divers a few minutes on site and the reserve home.
-                    lowAirWarnedAt = Time.time;
-                    // Short enough for the dash's two rows of 26 with three-digit readings (pass 1, R1-9: "...HOLD C AGAIN TO").
-                    Warn($"Air {vessel.AirBar:0} bar, need {vessel.DiveAirNeedBar:0}. Hold {ReleaseGlyph(controls)} again to launch.");
-                }
                 else
                 {
-                    vessel.RequestUndock();
-                    AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
+                    // Two-step launch short of fuel for the round trip or air for the dive: warn first, release on the next
+                    // hold (the vessel keeps the warnings, shared with the cabin's release lever).
+                    string caution = vessel.LaunchCaution($"Hold {ReleaseGlyph(controls)} again to launch.");
+                    if (caution != null)
+                    {
+                        Warn(caution);
+                    }
+                    else
+                    {
+                        vessel.RequestUndock();
+                        AudioDirector.PlayOneShot(SfxId.LeverClunk, transform.position, 1f, transform);
+                    }
                 }
             }
 

@@ -231,6 +231,36 @@ namespace SubGame
         /// <summary>True when the tank holds less than the round trip: the helm asks for a second confirmation.</summary>
         public bool LowFuelForTrip => RoundTripFuel > 0f && fuel.Value < RoundTripFuel;
 
+        /// <summary>How long a launch warning stands: a second try inside it launches.</summary>
+        public const float LaunchAcknowledgeSeconds = 8f;
+        private float lowFuelWarnedAt = -100f, lowAirWarnedAt = -100f;
+
+        /// <summary>
+        /// The launch's second confirmations, on this machine: a tank short of the round trip (milestone 1) or banks short of
+        /// the dive (milestone 3) warn on the first try and launch on the next one inside <see cref="LaunchAcknowledgeSeconds"/>.
+        /// The helm's held control and the cabin's red release lever both ask here, so a warning at one is acknowledged at the
+        /// other (milestone 3 follow-up, R1-10: the lever launched short without a word). Returns the warning to show, or null
+        /// to launch. <paramref name="again"/> says how to try again ("Hold C again to launch.").
+        /// </summary>
+        public string LaunchCaution(string again)
+        {
+            float now = Time.time;
+            if (LowFuelForTrip && now - lowFuelWarnedAt > LaunchAcknowledgeSeconds)
+            {
+                lowFuelWarnedAt = now;
+                return $"Fuel {Fuel:0} L, trip {RoundTripFuel:0} L. {again}";
+            }
+
+            if (LowAirForDive && now - lowAirWarnedAt > LaunchAcknowledgeSeconds)
+            {
+                lowAirWarnedAt = now;
+                // Short enough for the dash's two rows of 26 with three-digit readings (pass 1, R1-9: "...HOLD C AGAIN TO").
+                return $"Air {AirBar:0} bar, need {DiveAirNeedBar:0}. {again}";
+            }
+
+            return null;
+        }
+
         public bool CanUndock(out string reason)
         {
             reason = null;

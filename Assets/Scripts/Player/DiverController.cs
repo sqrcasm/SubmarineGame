@@ -153,6 +153,9 @@ namespace SubGame
         /// (pass 1: only the owner's machine ever knew, so on the host a remote diver lying in the hatchway held the hatch open).</summary>
         public bool IsDead => dead || (!IsOwner && IsSpawned && (netFlags.Value & FlagDead) != 0) || (IsServer && serverBreathReady && serverBreath.BlackedOut);
         public bool IsSprinting => sprinting;
+        /// <summary>The chest's height above the feet: under water there, the diver is in the water (every peer; the server
+        /// classes where each diver breathes from it).</summary>
+        public float ChestHeight => chestHeight;
         public SubmarineInterior CurrentInterior => interior;
         public Transform CameraTransform => playerCamera != null ? playerCamera.transform : transform;
         public Camera PlayerCamera => playerCamera;
@@ -199,6 +202,78 @@ namespace SubGame
         }
 
         public void DebugSetMoveInput(Vector2 move) => input.OverrideMove = move;
+
+        // The co-op playtest's stand-in for a modified client (milestone 3 follow-up, R1-5): the owner leaves the lead-boots
+        // flag out of what it publishes. Never set outside the playtest.
+        private bool debugClaimDry = false;
+
+#if UNITY_EDITOR || DEVELOPMENT_BUILD
+        // ------------------------------------------------------------------ the co-op playtest (milestone 3 follow-up, P1-6)
+
+        /// <summary>What the host's co-op playtest asks a remote diver to do. The owner does it: the movement is theirs.</summary>
+        public enum DebugAct : byte
+        {
+            Sit,
+            StandUp,
+            ClaimDry,
+            ClaimHonest,
+            TryLiftAnchor,
+            TryReleaseClamps,
+        }
+
+        /// <summary>Server (the playtest bot): puts this diver aboard at a boat-local point, or at a world point looking at
+        /// another, on its owner's machine.</summary>
+        public void DebugPlaceRemote(bool aboard, Vector3 at, Vector3 lookAt)
+        {
+            if (IsServer) DebugPlaceRpc(aboard, at, lookAt);
+        }
+
+        /// <summary>Server (the playtest bot): has this diver's owner do something, through the game's own requests.</summary>
+        public void DebugActRemote(DebugAct act)
+        {
+            if (IsServer) DebugActRpc((byte)act);
+        }
+
+        [Rpc(SendTo.Owner)]
+        private void DebugPlaceRpc(bool aboard, Vector3 at, Vector3 lookAt, RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId) return;
+            if (aboard) DebugTeleportIntoSubmarine(at);
+            else DebugTeleportWorld(at, lookAt);
+            Debug.Log($"[Coop] diver {OwnerClientId} placed {(aboard ? "aboard at" : "at")} {at}");
+        }
+
+        [Rpc(SendTo.Owner)]
+        private void DebugActRpc(byte act, RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId) return;
+            SubmarineVessel sub = SubmarineVessel.Main;
+            PilotSeat helm = sub != null ? sub.Seat : null;
+            switch ((DebugAct)act)
+            {
+                case DebugAct.Sit:
+                    if (helm != null && seat == null) helm.Interact(this);
+                    break;
+                case DebugAct.StandUp:
+                    if (seat != null) seat.RequestStandUp();
+                    break;
+                case DebugAct.ClaimDry:
+                    debugClaimDry = true;
+                    break;
+                case DebugAct.ClaimHonest:
+                    debugClaimDry = false;
+                    break;
+                case DebugAct.TryLiftAnchor:
+                    if (sub != null) sub.RequestLiftAnchor();
+                    break;
+                case DebugAct.TryReleaseClamps:
+                    if (sub != null) sub.RequestUndock();
+                    break;
+            }
+
+            Debug.Log($"[Coop] diver {OwnerClientId}: {(DebugAct)act}");
+        }
+#endif
 
         /// <summary>Test/demo helper: put the diver on foot at a world position, looking at a point.</summary>
         public void DebugTeleportWorld(Vector3 position, Vector3 lookAt)
@@ -866,7 +941,7 @@ namespace SubGame
             if (seat != null) flags |= FlagSeated;
             if (dead) flags |= FlagDead;
             if (sprinting) flags |= FlagSprinting;
-            if (weighted) flags |= FlagWeighted;
+            if (weighted && !debugClaimDry) flags |= FlagWeighted;
             if (WristRaised) flags |= FlagWrist;
             if (netFlags.Value != flags) netFlags.Value = flags;
             Vector2 mv = LocalPlanarVelocity;
