@@ -25,6 +25,9 @@ namespace SubGame.Playtest
     /// Sealing; down, the hatch shuts and the anchor comes up. Home, the crewmate wakes in the station.</item>
     /// <item>A remote pilot's blackout lets go of the helm (R2-5); with the host home in the station the whole crew at sea is
     /// down, so the station's tow brings her in (D-127). The banks' word reaches the pilot, not the host at home.</item>
+    /// <item>Milestone 4: a remote diver's lamp holds a live figure (the server reads their beam from the replicated pitch)
+    /// and their own machine never draws it moving in that beam; a flare they strike reaches them lit with its spawn and
+    /// holds it; unlit, the figure takes them (<see cref="CoopCongregation"/>).</item>
     /// </list>
     /// Two processes on one machine, not two machines: the transport, the replication and every sender check are the real
     /// ones. Loopback alone has no latency, so <c>cooplag</c> plays the same through <see cref="LatencyRelay"/>: 40 ms each
@@ -252,7 +255,13 @@ namespace SubGame.Playtest
             yield return Wait(1.0f);
             Check(!d.IsSeated, "the host stands up from the helm");
             remote.DebugPlaceRemote(true, new Vector3(-1.05f, -0.8f, 8.25f), Vector3.zero);
-            yield return Wait(1.5f);
+            for (int k = 0; k < 10; k++)
+            {
+                yield return Wait(0.5f);
+                Transform rp = remote.transform.parent;
+                Log($"  +{(k + 1) * 0.5f:0.0} s the server has the second diver {(rp != null ? "in " + rp.name + " at " + Fmt(remote.transform.localPosition) : "in the world at " + Fmt(remote.transform.position))}");
+                if (rp != null && Vector3.Distance(remote.transform.localPosition, new Vector3(-1.05f, -0.8f, 8.25f)) < 0.5f && k >= 2) break;
+            }
             Log($"  the second diver by the helm: boat-local {Fmt(sub.transform.InverseTransformPoint(remote.transform.position))}, " +
                 $"{Vector3.Distance(remote.transform.position, seat.transform.position):0.0} m from the seat, parented {remote.transform.IsChildOf(sub.transform)}, " +
                 $"down {remote.IsDead}, the seat {(seat.IsOccupied ? "held by " + seat.Occupant : "free")}");
@@ -287,6 +296,9 @@ namespace SubGame.Playtest
             for (t = 0f; t < 30f && remote.IsDead; t += Time.deltaTime) yield return null;
             yield return CoopAwait(mark, "dead=False", 5f);
             Check(!remote.IsDead && coopSeen, $"the remote pilot wakes in the station ({t:0} s)");
+
+            // ---- 6. the Congregation with a remote crewmate (milestone 4)
+            yield return CoopCongregation(remote);
 
             Log("  the client's log:\n" + CoopLog());
             if (coopRelay != null)

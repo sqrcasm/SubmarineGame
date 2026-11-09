@@ -114,6 +114,12 @@ namespace SubGame.Tests
         [UnityTest, Timeout(1200000)]
         public IEnumerator Air_EdgeCases_PumpLaunchAirlockRecallBlackoutsAndQuit_ThroughRealInput() => Run("airedge", 900f);
 
+        /// <summary>Milestone 4: the Congregation on real input. The lamp holds a live figure and it comes for the diver when
+        /// looked away from; it stops dead in the beam; a struck flare holds it; outside the chapel nobody is its quarry; an
+        /// unlit figure in reach takes the diver, and the tow brings the boat home with every figure stone again.</summary>
+        [UnityTest, Timeout(1200000)]
+        public IEnumerator Congregation_LampAndFlareHoldTheFigures_ATakeAndTheTow_ThroughRealInput() => Run("congregation", 900f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

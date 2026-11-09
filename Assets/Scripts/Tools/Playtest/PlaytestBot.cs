@@ -77,6 +77,14 @@ namespace SubGame.Playtest
                 PlayerPrefs.Save();
             }
 
+            // Milestone 4's, the same way (PlaytestBot.Congregation.cs).
+            m4Tag = PlayerPrefs.GetString("subgame.m4tag", string.Empty);
+            if (m4Tag.Length > 0)
+            {
+                PlayerPrefs.DeleteKey("subgame.m4tag");
+                PlayerPrefs.Save();
+            }
+
             // Milestone 2's hero shots, the same way (PlaytestBot.Chapel.cs).
             m2Tag = PlayerPrefs.GetString("subgame.m2tag", string.Empty);
             if (m2Tag.Length > 0)
@@ -127,6 +135,9 @@ namespace SubGame.Playtest
             }
 
             yield return Wait(1.0f);
+            // Milestone 4: the Congregation sleeps through every scenario that isn't about it, so the older walks through
+            // the chapel (which never look behind them) still test what they test (D-147).
+            ChapelCongregation.DebugAsleep = !scenario.StartsWith("congregation");
             IEnumerator body = scenario switch
             {
                 "helm" => HelmScenario(),
@@ -149,6 +160,7 @@ namespace SubGame.Playtest
                 "airedge" => AirEdgeScenario(),
                 "coop" => CoopScenario(false),
                 "cooplag" => CoopScenario(true),
+                "congregation" => CongregationScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -297,6 +309,7 @@ namespace SubGame.Playtest
         private void Finish()
         {
             ReleaseAll();
+            ChapelCongregation.DebugAsleep = false;
             if (SubmarineVessel.Main != null) SubmarineVessel.Main.Impacted -= OnImpact;
             Log($"=== done: {failures} check(s) failed, {errors.Count} error log(s)");
             foreach (string e in errors) Log("  ERRORLOG " + e);
