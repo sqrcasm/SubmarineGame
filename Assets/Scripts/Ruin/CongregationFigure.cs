@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using SubGame.Core;
 using Unity.Netcode;
 using Unity.Netcode.Components;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -60,7 +61,10 @@ namespace SubGame
         private Quaternion heldRotation;
         private FigurePose shownPose;
         private bool shownOnce;
-        private Vector3 lastRoot;
+        private Vector3 testedRoot;          // the root where this peer last tested it, and its facing (pass 2, R2-10)
+        private float testedYaw;
+        private Vector3 drewPosition;        // what this peer drew at the end of the last frame (pass 2, R2-3)
+        private Quaternion drewRotation = Quaternion.identity;
         private float nextIdleTest;
         private float nextStartle;
 
@@ -77,8 +81,12 @@ namespace SubGame
         public bool HeldLastStep { get; private set; }
         /// <summary>Drawn still on this peer because a light here is on it.</summary>
         public bool HeldHere => heldHere;
-        /// <summary>Where it is drawn on this peer.</summary>
+        /// <summary>Where it is drawn on this peer, and which way it faces there.</summary>
         public Vector3 DrawnPosition => visual != null ? visual.position : transform.position;
+        public Quaternion DrawnRotation => visual != null ? visual.rotation : transform.rotation;
+
+        /// <summary>A peer's light test for drawing (pass 2, P2-2: profiler marker; the server's step is ChapelCongregation's).</summary>
+        private static readonly ProfilerMarker DrawMarker = new ProfilerMarker("Congregation.Draw");
 
         public void Configure(Transform newVisual, GameObject stand, GameObject kneel, GameObject reach, NavMeshAgent newAgent, NetworkTransform nt, AudioSource grindLoop)
         {
@@ -125,27 +133,21 @@ namespace SubGame
             }
 
             All.Add(this);
-            pose.OnValueChanged += OnPoseChanged;
             shownPose = Pose;
             ApplyPose(shownPose);
-            lastRoot = transform.position;
+            testedRoot = transform.position;
+            testedYaw = transform.eulerAngles.y;
+            drewPosition = transform.position;
+            drewRotation = transform.rotation;
+            // Each figure's idle test at its own point in the quarter second (pass 2, R2-8: all seven ran on one frame), kept
+            // there whatever the frame time (R2-17).
+            nextIdleTest = Time.time + Random.value * 0.25f;
         }
 
         public override void OnNetworkDespawn()
         {
             All.Remove(this);
-            pose.OnValueChanged -= OnPoseChanged;
             if (grind != null) grind.Stop();
-        }
-
-        private void OnPoseChanged(byte before, byte after)
-        {
-            // Drawn at once only where nothing lights it (LateUpdate catches up otherwise).
-            if (!heldHere)
-            {
-                shownPose = (FigurePose)after;
-                ApplyPose(shownPose);
-            }
         }
 
         private void ApplyPose(FigurePose p)
@@ -284,8 +286,10 @@ namespace SubGame
         }
 
         [Rpc(SendTo.Everyone)]
-        private void TollRpc(Vector3 at)
+        private void TollRpc(Vector3 at, RpcParams rpcParams = default)
         {
+            // Only the server tolls it (pass 2, R2-4: any client could ring it on every machine).
+            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId) return;
             AudioDirector.PlayOneShot(SfxId.BellToll, at);
             Tolled?.Invoke(at);
         }
@@ -369,28 +373,49 @@ namespace SubGame
             }
             else
             {
-                // A figure drawn held, or whose body moved since the last frame, is tested every frame; a statue standing still
-                // four times a second, so one a light here falls on is held before the server's copy (which hears of this
-                // peer's look a little late) can start it moving (pass 1, P1-3: every peer tested all seven every frame).
-                bool rootMoved = (transform.position - lastRoot).sqrMagnitude > 1e-8f;
+                // Nothing the server changes (a step, a turn, a pose) is shown before this peer has tested the figure that frame
+                // (pass 2, R2-3): a figure drawn held, or one the server has moved 1 mm or turned 0.1 degree since this peer last
+                // tested it, is tested every frame, so a slow turn adds up to a test (R2-10: frame to frame, and through
+                // Quaternion.Angle, which reads 0 under about 0.16 degree, it never did); a statue standing still and unchanged
+                // four times a second, where there is nothing to show either way (pass 1, P1-3: every peer tested all seven
+                // every frame).
+                float rootYaw = transform.eulerAngles.y;
+                bool changed = (transform.position - testedRoot).sqrMagnitude > 1e-6f
+                               || Mathf.Abs(Mathf.DeltaAngle(rootYaw, testedYaw)) > 0.1f
+                               || shownPose != Pose;
                 bool idleTest = Time.time >= nextIdleTest;
-                if (idleTest) nextIdleTest = Time.time + 0.25f;
-                bool lit = false;
-                if (heldHere || rootMoved || idleTest)
+                if (idleTest)
                 {
-                    GameConfig config = GameSession.ActiveConfig;
-                    Vector3 drawnAt = heldHere ? heldPosition : transform.position;
-                    Vector3 drawnForward = heldHere ? heldRotation * Vector3.forward : transform.forward;
-                    lit = config != null && LitByAnyone(drawnAt, drawnForward, shownPose, config);
+                    nextIdleTest += 0.25f;
+                    if (nextIdleTest <= Time.time) nextIdleTest += (Mathf.Floor((Time.time - nextIdleTest) / 0.25f) + 1f) * 0.25f;
+                }
+
+                bool lit = false;
+                if (heldHere || changed || idleTest)
+                {
+                    testedRoot = transform.position;
+                    testedYaw = rootYaw;
+                    using (DrawMarker.Auto())
+                    {
+                        // Lit where it is drawn, or where the server has it now: it is never shown moving into a light either.
+                        GameConfig config = GameSession.ActiveConfig;
+                        Vector3 drawnAt = heldHere ? heldPosition : drewPosition;
+                        Quaternion drawnTurn = heldHere ? heldRotation : drewRotation;
+                        lit = config != null && LitByAnyone(drawnAt, drawnTurn * Vector3.forward, shownPose, config);
+                        bool rootElsewhere = (transform.position - drawnAt).sqrMagnitude > 1e-6f
+                                             || Mathf.Abs(Mathf.DeltaAngle(rootYaw, drawnTurn.eulerAngles.y)) > 0.01f || shownPose != Pose;
+                        if (!lit && rootElsewhere && config != null) lit = LitByAnyone(transform.position, transform.forward, Pose, config);
+                    }
                 }
 
                 if (lit)
                 {
                     if (!heldHere)
                     {
+                        // Held where this peer drew it last frame: a change from the server that arrived this frame isn't shown.
                         heldHere = true;
-                        heldPosition = visual.position;
-                        heldRotation = visual.rotation;
+                        heldPosition = drewPosition;
+                        heldRotation = drewRotation;
                     }
 
                     visual.SetPositionAndRotation(heldPosition, heldRotation);
@@ -408,7 +433,8 @@ namespace SubGame
                 }
             }
 
-            lastRoot = transform.position;
+            drewPosition = visual.position;
+            drewRotation = visual.rotation;
             bool grinding = moving.Value && !(heldHere && !IsServer);
 
             // Stone grinding over stone while it moves, where nothing here holds it still.

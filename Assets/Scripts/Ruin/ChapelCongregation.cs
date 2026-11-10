@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using SubGame.Core;
 using Unity.Netcode;
+using Unity.Profiling;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -13,7 +14,8 @@ namespace SubGame
     /// On the server it spawns a networked stone figure on every spot when the session starts, and at each launch for
     /// the chapel makes <see cref="MapDefinition.Congregation"/> of them live, picked at random among the spots on the
     /// mesh. They wake when the time on site would make the Stir Uneasy (pass 1, P1-1: GameplayLoop §6.2, the time-on-site
-    /// part alone until milestone 5 builds the Stir), and the fallen bell in the crypt tolls once as they do. From then
+    /// part alone until milestone 5 builds the Stir; counted from the first mooring, D-154), and the fallen bell in the
+    /// crypt tolls once as they do. From then
     /// until the boat is home every live figure goes for the nearest diver inside the chapel whenever nothing lights it
     /// (<see cref="CongregationFigure.ServerStep"/>). A diver outside the chapel is nobody's quarry.
     /// </summary>
@@ -47,6 +49,9 @@ namespace SubGame
         private bool awake;
         private int live;
         private float siteSeconds;
+        private bool onSite;
+        /// <summary>The server's step for the live figures (pass 2, P2-2: profiler marker, measured by congregationedge).</summary>
+        private static readonly ProfilerMarker StepMarker = new ProfilerMarker("Congregation.Step");
         private float wakeSeconds = float.PositiveInfinity;
 
         public MapDefinition Map => map;
@@ -56,7 +61,8 @@ namespace SubGame
         public bool Awake => awake;
         /// <summary>Server: how many figures are live this dive.</summary>
         public int LiveCount => live;
-        /// <summary>Server: seconds moored at the chapel this dive, and when the figures wake.</summary>
+        /// <summary>Server: seconds on site this dive (from the first mooring at the chapel, anchor up or down since; D-154), and
+        /// when the figures wake.</summary>
         public float SiteSeconds => siteSeconds;
         public float WakeSeconds => wakeSeconds;
         public Vector3 BellPosition => bell != null ? bell.position : transform.position;
@@ -118,15 +124,18 @@ namespace SubGame
             if (!spawned) ServerSpawn();
             if (live == 0 || DebugAsleep) return;
 
-            // The time on site: moored at this ruin's collar.
             SubmarineVessel boat = SubmarineVessel.Main;
-            if (boat != null && boat.IsMoored && session.SelectedMap == map) siteSeconds += Time.deltaTime;
+            // The time on site runs from the first mooring at this ruin until the boat is home, anchor up or down (pass 2, R2-2,
+            // D-154: counted only while moored, a pilot who lifted the anchor once the divers were out kept the figures asleep).
+            if (boat != null && boat.IsMoored && session.SelectedMap == map) onSite = true;
+            if (onSite) siteSeconds += Time.deltaTime;
             if (!awake)
             {
                 if (siteSeconds < wakeSeconds) return;
                 ServerWake();
             }
 
+            using var step = StepMarker.Auto();
             inside.Clear();
             foreach (DiverController d in DiverController.All)
             {
@@ -248,6 +257,7 @@ namespace SubGame
             live = 0;
             awake = false;
             siteSeconds = 0f;
+            onSite = false;
             liveSpots.Clear();
         }
 

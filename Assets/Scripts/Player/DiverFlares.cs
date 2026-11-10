@@ -26,6 +26,9 @@ namespace SubGame
         private float nextStrike;
         private float nextTopUp;
         private float nextRefusal;
+        // Made once: a lambda at the call made a closure and a delegate every half second the pouch wasn't full, stores or
+        // none (milestone 4's final allocation profile).
+        private System.Action<int> applyTopUp;
 
         public int Pouch => pouch.Value;
 
@@ -43,7 +46,11 @@ namespace SubGame
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => All.Clear();
 
-        private void Awake() => diver = GetComponent<DiverController>();
+        private void Awake()
+        {
+            diver = GetComponent<DiverController>();
+            applyTopUp = ApplyTopUp;
+        }
 
         public override void OnNetworkSpawn() => All.Add(this);
 
@@ -157,13 +164,17 @@ namespace SubGame
             GameConfig config = GameSession.ActiveConfig;
             if (session == null || config == null || diver.IsDead || diver.ChestUnderwater) return;
             if (diver.ServerSource == BreathSource.Water || diver.ServerBreath.mode != BreathMode.Free) return;
-            int have = pouch.Value;
-            if (have >= config.FlarePouch) return;
-            session.ServerDrawFlares(have, config.FlarePouch, now =>
-            {
-                pouch.Value = (byte)Mathf.Clamp(now, 0, 255);
-                FilledRpc((byte)(now - have), pouch.Value);
-            });
+            if (pouch.Value >= config.FlarePouch) return;
+            session.ServerDrawFlares(pouch.Value, config.FlarePouch, applyTopUp);
+        }
+
+        /// <summary>The pouch's new count, written before the stores are committed (<see cref="GameSession.ServerDrawFlares"/>
+        /// calls it at once, so the pouch still holds what it was asked with).</summary>
+        private void ApplyTopUp(int now)
+        {
+            int taken = now - pouch.Value;
+            pouch.Value = (byte)Mathf.Clamp(now, 0, 255);
+            FilledRpc((byte)taken, pouch.Value);
         }
 
         [Rpc(SendTo.Owner)]
