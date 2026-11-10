@@ -15,8 +15,11 @@ namespace SubGame.Playtest
     /// no refill in a stale cabin, then a refill, said, when the banks have air (R1-7, P1-5).</item>
     /// <item>The wake: the Stir's time on site to Uneasy, the bell (P1-1).</item>
     /// <item>A kneeler rises when it first moves (R1-8).</item>
-    /// <item>The rood screen: a figure behind its tracery, lit through it, is held (R1-1).</item>
-    /// <item>Two figures: a held one at the lamp's reach can't be shoved by an unlit one pushing past it (R1-3).</item>
+    /// <item>The rood screen: a figure behind its tracery, lit through it, is held; every line the lamp has to it crosses a
+    /// standing bay's open tracery (R1-1; pass 2, R2-7).</item>
+    /// <item>Two figures in the aisle: a held one at the lamp's reach can't be shoved by an unlit one set against it from
+    /// behind (R1-3; pass 2, R2-6, R2-13).</item>
+    /// <item>The server's step with every figure awake, measured (pass 2, P2-2).</item>
     /// <item>A flare holds out to its light's reach, and while it gives any light (R1-4).</item>
     /// <item>The pouch's flares over a quit at sea: none lost (R1-2).</item>
     /// </list>
@@ -123,49 +126,137 @@ namespace SubGame.Playtest
             for (t = 0f; t < 2f && !kneeler.HeldLastStep; t += Time.deltaTime) yield return null;
             Check(kneeler.HeldLastStep, "and the lamp holds it");
 
-            // ---- 6. the rood screen (R1-1): a figure behind its tracery, lit through it
+            // ---- 6. the rood screen (R1-1): a figure behind its tracery, lit through it. The diver stands before the screen's
+            //         standing bay at x -1.2, past the pews, and looks at the figure before it is placed (pass 2, R2-7: from x
+            //         -2.6 the line ran through the fallen end bay, open either way). Every line the lamp has to the figure must
+            //         cross that bay's open tracery (between its posts, above the dado), which the old collider closed.
             congregation.DebugMakeLive(apse);
             congregation.DebugWakeNow();
             CongregationFigure behind = congregation.Figures[apse];
-            Vector3 behindAt = C(-1.2f, 22.4f, 0.4f);
-            // The diver at the nave's east end, past the pews (they fill each side from the aisle to the wall), looking up at
-            // the screen's standing south bay; the figure just behind it, on the chancel's floor.
-            Check(congregation.DebugPlaceFigure(apse, behindAt, C(-2.6f, 18.4f)), "a figure stood in the chancel behind the screen's south bay");
-            d.DebugTeleportWorld(C(-2.6f, 18.4f), Chest(behind));
+            Vector3 behindAt = C(-1.2f, 22.4f, 0.4f), standAt = C(-1.2f, 17.0f);
+            d.DebugTeleportWorld(standAt, behindAt + Vector3.up * 1.4f);
             yield return Wait(0.5f);
-            yield return LookAtPoint(behind.transform.position + Vector3.up * 1.5f);
+            Check(congregation.DebugPlaceFigure(apse, behindAt, standAt), "a figure stood in the chancel behind the screen's standing bay");
+            yield return LookAtPoint(behind.transform.position + Vector3.up * 1.4f);
             d.LampRay(out Vector3 lampAt, out _);
-            bool kneesHidden = Physics.Linecast(lampAt, behind.transform.position + Vector3.up * 0.5f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore);
-            bool hoodSeen = !Physics.Linecast(lampAt, behind.transform.position + Vector3.up * 1.6f, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore);
-            Log($"  behind the screen: its knees {(kneesHidden ? "behind the dado" : "in sight")}, its hood {(hoodSeen ? "seen through the tracery" : "hidden")}");
+            int seenLines = 0, elsewhere = 0;
+            var crossings = new System.Text.StringBuilder();
+            Vector3 lampLocal = chapelRoot.InverseTransformPoint(lampAt);
+            for (int i = 0; i < CongregationRules.SampleCount(behind.Pose); i++)
+            {
+                Vector3 sample = CongregationRules.SamplePoint(behind.Pose, i, behind.transform.position, behind.transform.forward);
+                if (Physics.Linecast(lampAt, sample, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore))
+                {
+                    crossings.Append(" hidden;");
+                    continue;
+                }
+
+                // Where the line crosses the screen's plane (chapel z 20.55), in the chapel's frame.
+                Vector3 b = chapelRoot.InverseTransformPoint(sample);
+                Vector3 at = Vector3.Lerp(lampLocal, b, (20.55f - lampLocal.z) / (b.z - lampLocal.z));
+                bool inBay = at.x > -1.59f && at.x < -0.81f && at.y > 1.23f && at.y < 2.86f;
+                seenLines++;
+                if (!inBay) elsewhere++;
+                crossings.Append($" x {at.x:0.00}, {at.y:0.00} m up{(inBay ? string.Empty : " (outside the bay's tracery)")};");
+            }
+
+            Log($"  behind the screen, the lamp's lines to its samples:{crossings}");
             Vector3 was = behind.transform.position;
             yield return Wait(2f);
-            Check(hoodSeen && behind.HeldLastStep && Vector3.Distance(behind.transform.position, was) < 0.01f,
-                $"lit through the screen's tracery it is held ({Vector3.Distance(behind.transform.position, was) * 100f:0.0} cm in 2 s)");
+            Check(seenLines > 0 && elsewhere == 0 && behind.HeldLastStep && Vector3.Distance(behind.transform.position, was) < 0.01f,
+                $"lit only through the standing bay's tracery ({seenLines} lines seen, {elsewhere} elsewhere), it is held ({Vector3.Distance(behind.transform.position, was) * 100f:0.0} cm in 2 s)");
 
-            // ---- 7. two figures (R1-3): one held at the lamp's reach, the other unlit behind it, pushing past
+            // ---- 7. two figures (R1-3) in the aisle between the pews (pass 2, R2-6: in the open the back one stopped 0.7 m
+            //         short and never touched it): the front one held where the lamp's reach just takes it; the back one set
+            //         against it from behind (0.55 m, inside their 0.6 m: the contact is the test's start, R2-13), beyond the
+            //         reach and unlit, walking on toward the diver. The crowd pushes overlapping figures apart, which is what
+            //         shoved a held one before R1-3. Edging round the held one, the back one can come into the lamp's reach and
+            //         be held too (the final run, after 1.2 s): the contact counts only while it is unlit, and when it is lit
+            //         its nearest sample must be inside the reach of one of the beams.
             congregation.DebugMakeLive(truss, screen);
             congregation.DebugWakeNow();
             d.LampReach(out float lampRange, out _);
-            d.DebugTeleportWorld(C(0f, -0.6f), C(0.15f, 14f, 1.2f));
+            d.DebugTeleportWorld(C(0f, 0.6f), C(0f, 14.4f, 1.2f));
             yield return Wait(0.5f);
-            congregation.DebugPlaceFigure(truss, C(0.15f, 13.0f), C(0f, -0.6f));
-            congregation.DebugPlaceFigure(screen, C(0.15f, 15.3f), C(0f, -0.6f));
+            yield return LookAtPoint(C(0f, 14.4f, 1.15f));
+            d.LampRay(out Vector3 lampFrom, out _);
+            float lampZ = chapelRoot.InverseTransformPoint(lampFrom).z;
+            congregation.DebugPlaceFigure(truss, C(0f, lampZ + lampRange - 0.35f), C(0f, 0.6f));
+            congregation.DebugPlaceFigure(screen, C(0f, lampZ + lampRange + 0.2f), C(0f, 0.6f));
             CongregationFigure front = congregation.Figures[truss], back = congregation.Figures[screen];
-            yield return LookAtPoint(Chest(front));
-            for (t = 0f; t < 2f && !front.HeldLastStep; t += Time.deltaTime) yield return null;
-            Vector3 frontAt = front.transform.position, backStart = back.transform.position;
-            float frontMoved = 0f;
-            for (t = 0f; t < 7f; t += Time.deltaTime)
+            Vector3 frontAt = front.transform.position;
+            float frontMoved = 0f, minGap = float.PositiveInfinity, against = 0f, litAt = -1f, litReach = 0f, litSide = 0f, litGap = 0f;
+            bool frontHeld = true;
+            for (t = 0f; t < 5f; t += Time.deltaTime)
             {
-                frontMoved = Mathf.Max(frontMoved, Vector3.Distance(front.transform.position, frontAt));
                 yield return null;
+                frontMoved = Mathf.Max(frontMoved, Vector3.Distance(front.transform.position, frontAt));
+                frontHeld &= front.HeldLastStep;
+                Vector3 backAt = back.transform.position;
+                float gap = Vector3.ProjectOnPlane(backAt - front.transform.position, Vector3.up).magnitude;
+                if (back.HeldLastStep)
+                {
+                    if (litAt < 0f)
+                    {
+                        // Where it was when a light first held it: its nearest sample to either of the lamp's beams.
+                        litAt = t;
+                        litGap = gap;
+                        litSide = chapelRoot.InverseTransformPoint(backAt).x;
+                        d.LampRay(out Vector3 ruleFrom, out _);
+                        d.LampRayDrawn(out Vector3 drawnFrom, out _);
+                        litReach = float.PositiveInfinity;
+                        for (int i = 0; i < CongregationRules.SampleCount(back.Pose); i++)
+                        {
+                            Vector3 s = CongregationRules.SamplePoint(back.Pose, i, backAt, back.transform.forward);
+                            litReach = Mathf.Min(litReach, Mathf.Min(Vector3.Distance(ruleFrom, s), Vector3.Distance(drawnFrom, s)));
+                        }
+                    }
+
+                    continue;
+                }
+
+                minGap = Mathf.Min(minGap, gap);
+                if (gap <= 0.62f) against += Time.deltaTime;
             }
 
-            Log($"  two figures: the front one {Vector3.Distance(d.CameraTransform.position, frontAt + Vector3.up):0.0} m off (the lamp reaches {lampRange:0} m); " +
-                $"the back one came {Vector3.Distance(back.transform.position, backStart):0.0} m and stands {Vector3.Distance(back.transform.position, frontAt):0.0} m from the front one");
-            Check(front.HeldLastStep && frontMoved < 0.002f, $"the held one never moved while the unlit one pushed past it ({frontMoved * 1000f:0.0} mm)");
-            Check(Vector3.Distance(back.transform.position, backStart) > 0.5f, "the unlit one did come on until the lamp reached it or it could get no further");
+            bool backLit = litAt >= 0f;
+            Log($"  two figures in the aisle: the front one {Vector3.Distance(lampFrom, frontAt + Vector3.up * 1.15f):0.0} m from the lamp (it reaches {lampRange:0.0} m); " +
+                $"the back one, set against it from behind at 0.55 m (they touch at 0.60), stood unlit within 0.62 m of it {against:0.0} s of the 5, closest {minGap:0.00} m; " +
+                (backLit
+                    ? $"a light first held it at {litAt:0.0} s, {litGap:0.00} m from the held one and {litSide:+0.00;-0.00} m across the aisle, its nearest sample {litReach:0.00} m from the lamp"
+                    : "no light held it"));
+            Check(frontHeld && frontMoved < 0.002f, $"the held one never moved while the unlit one was against it ({frontMoved * 1000f:0.0} mm)");
+            Check(minGap <= 0.62f && against >= 0.3f && (!backLit || litReach <= lampRange + 0.02f),
+                $"the back one stood unlit against it ({against:0.0} s within 0.62 m), " +
+                (backLit ? $"and a light held it only inside the lamp's reach ({litReach:0.00} of {lampRange:0.00} m)" : "and no light held it"));
+
+            // ---- 7b. the server's step with every figure awake (pass 2, P2-2): every spot on the walking mesh live, the diver in
+            //          the nave looking down it, 240 frames of ChapelCongregation's step (its profiler marker)
+            int[] onMesh = Enumerable.Range(0, congregation.Spots.Count).Where(i => congregation.Spots[i] != null && congregation.Spots[i].Eligible).ToArray();
+            congregation.DebugMakeLive(onMesh);
+            congregation.DebugWakeNow();
+            d.DebugTeleportWorld(C(0f, 4f), C(0f, 19f, 1.2f));
+            yield return Wait(0.5f);
+            double stepSum = 0, stepWorst = 0;
+            int stepFrames = 0;
+            using (var step = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Scripts, "Congregation.Step", 300))
+            {
+                for (int k = 0; k < 240; k++) yield return null;
+                for (int i = 0; i < step.Count; i++)
+                {
+                    double ms = step.GetSample(i).Value / 1e6;
+                    stepSum += ms;
+                    stepWorst = System.Math.Max(stepWorst, ms);
+                    stepFrames++;
+                }
+            }
+
+            double stepMean = stepFrames > 0 ? stepSum / stepFrames : -1;
+            int movingNow = congregation.Figures.Count(f => f != null && f.Live && f.IsMoving);
+            Log($"  the server's step, {congregation.LiveCount} figures awake ({movingNow} moving at the end), one diver inside: {stepMean:0.000} ms a frame on average, " +
+                $"{stepWorst:0.000} at worst, over {stepFrames} frames");
+            Check(congregation.LiveCount == onMesh.Length && stepFrames >= 200 && stepMean >= 0 && stepMean < 0.5 && stepWorst < 3,
+                $"the server's step with every figure awake: {stepMean:0.000} ms a frame on average, {stepWorst:0.000} at worst ({stepFrames} frames)");
 
             // ---- 8. a flare holds out to its light's reach, while it gives any light (R1-4)
             congregation.DebugMakeLive(truss);
@@ -177,7 +268,7 @@ namespace SubGame.Playtest
             yield return Tap(Key.F);
             yield return Wait(1.0f);
             Flare flare = Flare.All.Skip(before).FirstOrDefault();
-            if (!Check(flare != null && Mathf.Abs(flare.HoldRadius - 8f) < 0.01f, $"a flare struck; it holds out to its light's own reach ({(flare != null ? flare.HoldRadius : 0f):0.0} m)")) yield break;
+            if (!Check(flare != null && Mathf.Abs(flare.HoldRadius - 8f) < 0.01f, $"a flare struck; its light reaches {(flare != null ? flare.HoldRadius : 0f):0.0} m, its hold with it (D-150)")) yield break;
             // Inside its light (7.3 m from it), the figure held; the diver looks away from both.
             Vector3 toward = (C(0f, 14f) - flare.transform.position);
             toward.y = 0f;

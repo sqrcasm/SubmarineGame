@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using SubGame.Core;
 using UnityEngine;
 
 namespace SubGame.Playtest
@@ -10,8 +11,9 @@ namespace SubGame.Playtest
     /// The far end of the co-op playtest (milestone 3 follow-up, P1-6). In a development build started with
     /// <c>-client -ip 127.0.0.1 -port N -coopclient -cooplog path</c> it keeps running in the background and writes what this
     /// machine sees to the log: every toast, and its own diver as its owner knows it (down, seated, aboard, its breath) each
-    /// time that changes; since milestone 4 also how it draws the Congregation's figures and the flares (WatchCongregation). The host's playtest bot (the coop scenario) drives the diver through DiverController's debug
-    /// requests and reads this log for what the remote crewmate was shown.
+    /// time that changes; since milestone 4 also how it draws the Congregation's figures and the flares (WatchCongregation)
+    /// and what its drawing test costs (MeasureDrawing). The host's playtest bot (the coop scenario) drives the diver through
+    /// DiverController's debug requests and reads this log for what the remote crewmate was shown.
     /// </summary>
     public sealed class CoopClient : MonoBehaviour
     {
@@ -38,6 +40,7 @@ namespace SubGame.Playtest
             log = new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
             Toast.Shown += OnToast;
             CongregationFigure.Tolled += OnTolled;
+            drawRecorder = Unity.Profiling.ProfilerRecorder.StartNew(Unity.Profiling.ProfilerCategory.Scripts, "Congregation.Draw");
             Write($"client up, Unity {Application.unityVersion}");
         }
 
@@ -45,6 +48,7 @@ namespace SubGame.Playtest
         {
             Toast.Shown -= OnToast;
             CongregationFigure.Tolled -= OnTolled;
+            drawRecorder.Dispose();
             log?.Dispose();
             log = null;
         }
@@ -59,45 +63,95 @@ namespace SubGame.Playtest
         }
 
         // Milestone 4: what this machine draws of the Congregation and the flares, checked every frame.
-        private readonly System.Collections.Generic.Dictionary<CongregationFigure, (Vector3 drawn, bool held, string state)> figures =
-            new System.Collections.Generic.Dictionary<CongregationFigure, (Vector3, bool, string)>();
+        private readonly System.Collections.Generic.Dictionary<CongregationFigure, Drawn> figures =
+            new System.Collections.Generic.Dictionary<CongregationFigure, Drawn>();
+
+        private struct Drawn
+        {
+            public Vector3 Position;
+            public Quaternion Rotation;
+            public SubGame.Core.FigurePose Pose;
+            public bool Lit;
+            public Vector3 FirstLitPosition;     // where it was drawn when this run of lit frames began
+            public float FirstLitYaw;
+            public SubGame.Core.FigurePose FirstLitPose;
+            public bool Reported;
+            public string State;
+        }
         private readonly System.Collections.Generic.HashSet<Flare> flaresSeen = new System.Collections.Generic.HashSet<Flare>();
-        private float nextHeldMove;
 
         /// <summary>
-        /// Every frame: a figure drawn held here (this machine sees a light on it) that moved since the last frame, also
-        /// drawn held, is logged as HELDMOVE (the rule seen from a crewmate's machine); a figure's held, moving and pose as
-        /// they change; and each flare as it first appears here, with its age on the server's clock (a flare that arrives
-        /// lit and young was carried by its spawn).
+        /// Every frame, as drawn: whether a light on this machine reaches each figure where it is drawn here, by the
+        /// playtests' own light test (CongregationWatch: every crewmate's lamp as this machine draws it, its own diver's, the
+        /// flares), written apart from the game's and never reading the figure's own hold. A figure that has moved 2 mm, turned
+        /// 0.2 degree or changed pose since its run of lit frames began is logged once as HELDMOVE: stone moving in a light this
+        /// crewmate sees (pass 2, R2-5: the old check read the figure's own pinned drawing, which can't move; R2-16: it used the
+        /// game's test, and frame-to-frame thresholds missed a slow turn). Also a figure's lit, held, moving and pose as they
+        /// change, by its network id, and each flare as it first appears here, with its age on the server's clock (a flare
+        /// that arrives lit and young was carried by its spawn).
         /// </summary>
         private void WatchCongregation()
         {
             foreach (CongregationFigure f in CongregationFigure.All)
             {
                 if (f == null) continue;
-                Vector3 drawn = f.DrawnPosition;
-                bool held = f.HeldHere;
-                string state = $"held={held} moving={f.IsMoving} pose={f.ShownPose}";
-                if (figures.TryGetValue(f, out (Vector3 drawn, bool held, string state) last))
+                var now = new Drawn { Position = f.DrawnPosition, Rotation = f.DrawnRotation, Pose = f.ShownPose };
+                now.Lit = CongregationWatch.LitAsDrawn(now.Position, now.Rotation * Vector3.forward, now.Pose);
+                now.State = $"lit={now.Lit} held={f.HeldHere} moving={f.IsMoving} pose={now.Pose}";
+                bool known = figures.TryGetValue(f, out Drawn last);
+                if (now.Lit && known && last.Lit)
                 {
-                    float moved = Vector3.Distance(drawn, last.drawn);
-                    if (held && last.held && moved > 0.002f && Time.unscaledTime >= nextHeldMove)
+                    now.FirstLitPosition = last.FirstLitPosition;
+                    now.FirstLitYaw = last.FirstLitYaw;
+                    now.FirstLitPose = last.FirstLitPose;
+                    now.Reported = last.Reported;
+                    float moved = Vector3.Distance(now.Position, now.FirstLitPosition);
+                    float turned = Mathf.Abs(Mathf.DeltaAngle(now.Rotation.eulerAngles.y, now.FirstLitYaw));
+                    bool posed = now.Pose != now.FirstLitPose;
+                    if (!now.Reported && (moved > 0.002f || turned > 0.2f || posed))
                     {
-                        nextHeldMove = Time.unscaledTime + 0.25f;
-                        Write($"HELDMOVE {f.name} {moved * 1000f:0.0} mm");
+                        now.Reported = true;
+                        Write($"HELDMOVE {f.NetworkObjectId} {moved * 1000f:0.0} mm, {turned:0.0} deg{(posed ? $", {now.FirstLitPose} -> {now.Pose}" : string.Empty)} since it was first lit");
                     }
-
-                    if (state != last.state) Write($"FIGURE {f.name} {state}");
+                }
+                else if (now.Lit)
+                {
+                    now.FirstLitPosition = now.Position;
+                    now.FirstLitYaw = now.Rotation.eulerAngles.y;
+                    now.FirstLitPose = now.Pose;
                 }
 
-                figures[f] = (drawn, held, state);
+                if (known && now.State != last.State) Write($"FIGURE {f.NetworkObjectId} {now.State}");
+                figures[f] = now;
             }
+
+            MeasureDrawing();
 
             foreach (Flare flare in Flare.All)
             {
                 if (flare == null || !flaresSeen.Add(flare)) continue;
                 Write($"FLARE age={flare.Age:0.00} holds={flare.Holds} tossed={flare.Tossing}");
             }
+        }
+
+        // A peer's drawing test, measured here (pass 2, R2-19: the marker was never read): its time each frame, summed over the
+        // figures, from the start of the session.
+        private Unity.Profiling.ProfilerRecorder drawRecorder;
+        private double drawSum, drawWorst;
+        private int drawFrames, drawTested;
+        private float nextDrawLine;
+
+        private void MeasureDrawing()
+        {
+            if (!drawRecorder.Valid || CongregationFigure.All.Count == 0) return;
+            double ms = drawRecorder.LastValue / 1e6;
+            drawSum += ms;
+            drawWorst = Math.Max(drawWorst, ms);
+            drawFrames++;
+            if (ms > 0) drawTested++;
+            if (Time.unscaledTime < nextDrawLine) return;
+            nextDrawLine = Time.unscaledTime + 5f;
+            Write($"DRAW {drawFrames} frames, {drawTested} with a test: {drawSum / drawFrames:0.000} ms a frame on average, {drawWorst:0.000} at worst");
         }
 
         /// <summary>The Congregation as this machine shows it: measured at the end of the frame, after every figure has pinned

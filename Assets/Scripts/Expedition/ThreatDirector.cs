@@ -29,18 +29,27 @@ namespace SubGame
         /// <summary>When the last dread cue played or a silhouette began its pass (the diver's breathing reacts).</summary>
         public static float LastCueTime { get; private set; } = -100f;
 
+        /// <summary>How many times something moving close by has startled the diver (Startle; the playtests count them, pass 2,
+        /// R2-15: the dread cues set LastCueTime too).</summary>
+        public static int Startles { get; private set; }
+
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics()
         {
             Aggression = 0f;
             LastCueTime = -100f;
+            Startles = 0;
         }
 
         public void Configure(Transform[] newSilhouettes) => silhouettes = newSilhouettes;
 
         /// <summary>Something moved close by in the dark (milestone 4: a figure of the Congregation): the diver's breathing
         /// quickens as it does for a dread cue (BreathingAudio).</summary>
-        public static void Startle() => LastCueTime = Time.time;
+        public static void Startle()
+        {
+            LastCueTime = Time.time;
+            Startles++;
+        }
 
         private void Start()
         {

@@ -2,6 +2,7 @@
 using System.Collections;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using SubGame.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -138,20 +139,46 @@ namespace SubGame.Playtest
 
             Check(fig.HeldLastStep && moved < 0.01f && !grind,
                 $"with the lamp on it the figure doesn't move ({moved * 100f:0.0} cm in 3 s, {Vector3.Distance(d.Position, home):0.0} m off)");
-            yield return M4Shot("01_a_figure_in_the_lamp");
+            // From partway to the figure, raised over the pews, the diver's lamp its only light (pass 2, P2-5: from the diver's
+            // eyes, and then over their shoulder, the right-hand pews' backs hid all but its hood); higher while anything still
+            // stands between the camera and one of the figure's samples.
+            Vector3 eyeAt = d.CameraTransform.position;
+            Vector3 toward = Vector3.ProjectOnPlane(eyeAt - Chest(fig), Vector3.up).normalized;
+            Vector3 shotAt = Chest(fig) + toward * 3.4f + Vector3.up * 1.0f;
+            for (int lift = 0; lift < 4 && !SeesWhole(shotAt, fig); lift++) shotAt += Vector3.up * 0.3f;
+            yield return M4Free("01_a_figure_in_the_lamp", shotAt, Chest(fig));
 
             // ---- 6. looked away from, it comes for the diver: the grinding, the pose changes, it closes in
             float start = Distance(fig, d);
             yield return LookAtPoint(d.CameraTransform.position + (d.Position - fig.transform.position).normalized * 6f);
-            bool heard = false;
+            bool heard = false, feared = false;
+            int startlesBefore = ThreatDirector.Startles;
             for (t = 0f; t < 12f && Distance(fig, d) > 3.0f; t += Time.deltaTime)
             {
                 heard |= fig.IsMoving && GrindPlaying(fig);
+                feared |= BreathingAudio.Lead == "fear";
                 yield return null;
             }
 
-            Check(Distance(fig, d) < start - 2f, $"with no light on it, it came for the diver ({start:0.0} -> {Distance(fig, d):0.0} m in {t:0.0} s)");
+            float came = t, cameTo = Distance(fig, d);
+            if (!feared)
+            {
+                // The lamp on it while the breathing catches up, so a slow fear can't cost the take that follows (pass 2, R2-15).
+                yield return LookAtPoint(Chest(fig));
+                for (float dwell = 0f; dwell < 1.5f && !feared; dwell += Time.deltaTime)
+                {
+                    feared |= BreathingAudio.Lead == "fear";
+                    yield return null;
+                }
+            }
+
+            int startles = ThreatDirector.Startles - startlesBefore;
+            Check(cameTo < start - 2f, $"with no light on it, it came for the diver ({start:0.0} -> {cameTo:0.0} m in {came:0.0} s)");
             Check(heard, "stone grinding over stone while it moved");
+            // Pass 2, P2-1: the take's warning in the helmet (P1-2), the figure's own startle and the breathing's reading of it
+            // (R2-15: the chapel's ambient dread cues set the cue time too, so the check counts the figure's startles).
+            Check(startles > 0 && feared,
+                $"close by and unlit, it quickens the diver's breathing (it startled the diver {startles} times; the fear loop {(feared ? "led" : "never led")})");
             Check(fig.HasMoved && (fig.Pose == FigurePose.Standing || fig.Pose == FigurePose.Reaching), $"on the move it stands ({fig.RestPose} -> {fig.Pose})");
 
             // ---- 7. caught in the beam, it stops dead (and close, it is reaching)
@@ -230,7 +257,7 @@ namespace SubGame.Playtest
             yield return null;
             Check(heldMoves == 0 && heldPoseChanges == 0,
                 $"no figure moved or changed its pose with a light on it, all dive ({heldMoves} frames moved, at most {heldMoveMax * 1000f:0.0} mm; {heldPoseChanges} pose changes)");
-            Check(drawnMoves == 0, $"and none moved in a beam as this machine draws it, tested on its own here ({drawnMoves} frames, at most {drawnMoveMax * 1000f:0.0} mm)");
+            Check(drawnMoves == 0, $"and none moved in a light by the watcher's own geometry ({drawnMoves} frames, at most {drawnMoveMax * 1000f:0.0} mm)");
         }
 
         // ------------------------------------------------------------------ the Congregation with a remote crewmate
@@ -341,14 +368,26 @@ namespace SubGame.Playtest
             yield return CoopAwait(takeMark, "TOAST Stone hands", 6f);
             Check(coopSeen, "on the remote's own machine: taken, and told");
             string seen = CoopSince(mark);
-            Check(seen.Contains("held=True"), "the remote's machine drew the figure held while it saw a light on it");
-            Check(!seen.Contains("HELDMOVE"), "and never drew it moving while it did" +
+            Check(seen.Contains($"FIGURE {fig.NetworkObjectId} lit=True held=True"),
+                $"the remote's machine found a light on the figure (network id {fig.NetworkObjectId}) by the playtests' own test, and drew it held");
+            Check(!seen.Contains("HELDMOVE"), "and never drew a figure moving, turning or changing its pose in a light it saw (pass 2, R2-5, R2-16)" +
                 (seen.Contains("HELDMOVE") ? ": " + string.Join(" | ", seen.Split('\n').Where(l => l.Contains("HELDMOVE")).Take(4)) : ""));
+            // A peer's drawing test, measured on the remote's machine over the session (pass 2, R2-19).
+            string drawLine = seen.Split('\n').LastOrDefault(l => l.Contains("DRAW "));
+            Match draw = drawLine != null ? Regex.Match(drawLine, @"DRAW (\d+) frames, (\d+) with a test: ([0-9.]+) ms a frame on average, ([0-9.]+) at worst") : Match.Empty;
+            double drawMean = draw.Success ? double.Parse(draw.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture) : -1;
+            double drawWorst = draw.Success ? double.Parse(draw.Groups[4].Value, System.Globalization.CultureInfo.InvariantCulture) : -1;
+            Check(draw.Success && int.Parse(draw.Groups[2].Value) > 0 && drawMean < 0.5 && drawWorst < 3,
+                $"the remote's drawing test: {(draw.Success ? $"{drawMean:0.000} ms a frame on average, {drawWorst:0.000} at worst, over {draw.Groups[1].Value} frames ({draw.Groups[2].Value} with a test)" : "no measurement in its log")}");
 
             // Home: the host lifts the anchor and the cradle takes her; the crewmate wakes, every figure stone again.
             yield return LookAtPoint(d.CameraTransform.position + sub.transform.forward * 10f);
             yield return HoldFor(0.9f, Key.C);
             for (t = 0f; t < 20f && sub.Anchor != SubmarineVessel.AnchorState.Free; t += Time.deltaTime) yield return null;
+            float siteThen = congregation.SiteSeconds;
+            yield return Wait(1.5f);
+            Check(!sub.IsMoored && congregation.SiteSeconds - siteThen > 1.2f,
+                $"the anchor up with a diver still out, the time on site runs on ({siteThen:0.0} -> {congregation.SiteSeconds:0.0} s; pass 2, R2-2)");
             Rigidbody rb = sub.GetComponent<Rigidbody>();
             DockingPort cradle = DockingPort.FindNearest(sub.transform.position, float.MaxValue);
             PlaceSub(rb, cradle.DockedPosition + new Vector3(0.8f, -8f, 1.2f), cradle.DockedRotation);
@@ -408,16 +447,17 @@ namespace SubGame.Playtest
 
         /// <summary>
         /// Every frame while it runs: a figure the server held on the last frame and still holds must not have moved or
-        /// changed its pose in between (the rule, measured; the server's root is what every peer is sent). And on its own,
-        /// without the game's light test (pass 1, R1-8: it only re-checked the server's decision): a figure that any lamp as
-        /// drawn here, or any burning flare, lit on both frames must not have moved.
+        /// changed its pose in between (the server's step obeys its own rule; its root is what every peer is sent). And by the
+        /// playtests' own light test, not the game's (CongregationWatch): a figure the diver's lamp or a burning flare lit on
+        /// both frames must not have moved. Solo the only lamp is the host's own, whose beam as drawn is its beam, so this
+        /// reads the same light twice; a crewmate's beam as drawn on their own machine is the co-op client's check (pass 2,
+        /// R2-5, R2-16).
         /// </summary>
         private IEnumerator WatchHeldFigures(ChapelCongregation c)
         {
             watching = true;
             heldMoves = heldPoseChanges = drawnMoves = 0;
             heldMoveMax = drawnMoveMax = 0f;
-            GameConfig config = GameSession.ActiveConfig;
             var lastDrawnLit = new bool[c.Figures.Count];
             int n = c.Figures.Count;
             var lastPos = new Vector3[n];
@@ -450,7 +490,7 @@ namespace SubGame.Playtest
                         if (f.Pose != lastPose[i]) heldPoseChanges++;
                     }
 
-                    bool drawnLit = f.Live && LitAsDrawn(f, config);
+                    bool drawnLit = f.Live && CongregationWatch.LitAsDrawn(f.transform.position, f.transform.forward, f.Pose);
                     if (drawnLit && lastDrawnLit[i])
                     {
                         float m = Vector3.Distance(f.transform.position, lastPos[i]);
@@ -469,37 +509,16 @@ namespace SubGame.Playtest
             }
         }
 
-        /// <summary>The watcher's own light test: every diver's lamp as this machine draws it and every burning flare, by the
-        /// lamp's own light and the flare's, with nothing in between. Written apart from the game's.</summary>
-        private static bool LitAsDrawn(CongregationFigure f, GameConfig config)
+        /// <summary>Nothing static between a camera at <paramref name="from"/> and any of the figure's samples (shot 01).</summary>
+        private static bool SeesWhole(Vector3 from, CongregationFigure f)
         {
-            Vector3 at = f.transform.position, forward = f.transform.forward;
-            int n = CongregationRules.SampleCount(f.Pose);
-            foreach (DiverController d in DiverController.All)
+            for (int i = 0; i < CongregationRules.SampleCount(f.Pose); i++)
             {
-                if (d == null || !d.LampLit) continue;
-                d.LampRayDrawn(out Vector3 o, out Vector3 axis);
-                d.LampReach(out float range, out float half);
-                for (int i = 0; i < n; i++)
-                {
-                    Vector3 s = CongregationRules.SamplePoint(f.Pose, i, at, forward);
-                    if (Vector3.Distance(o, s) <= range && Vector3.Angle(axis, s - o) <= half &&
-                        !Physics.Linecast(o, s, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)) return true;
-                }
+                Vector3 s = CongregationRules.SamplePoint(f.Pose, i, f.transform.position, f.transform.forward);
+                if (Physics.Linecast(from, s, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)) return false;
             }
 
-            foreach (Flare flare in Flare.All)
-            {
-                if (flare == null || !flare.Holds) continue;
-                for (int i = 0; i < n; i++)
-                {
-                    Vector3 s = CongregationRules.SamplePoint(f.Pose, i, at, forward);
-                    if (Vector3.Distance(flare.LightPosition, s) <= flare.HoldRadius &&
-                        !Physics.Linecast(flare.LightPosition, s, GameLayers.WorldStaticMask, QueryTriggerInteraction.Ignore)) return true;
-                }
-            }
-
-            return false;
+            return true;
         }
 
         private string M4Dir()
