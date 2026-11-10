@@ -244,7 +244,7 @@ over the phone.
 
 | Threat | Where | Rule | Built on |
 |---|---|---|---|
-| **The Congregation** | Chapel | Moves only when no lamp is on it. Your lamp is your gaze; flares buy time. | Built in milestone 4 ([log](Milestones/M4_Congregation.md)): the chapel's own hooded stone figures, three of them alive on a dive and nobody knows which; they wake when the time on site would make the Stir Uneasy (6.3 minutes on Diver), and the fallen bell tolls; any helmet lamp's light or a burning flare's holds one; unlit it walks 1.4 m/s for the nearest diver inside the chapel and takes one it reaches (milestone 3's blackout). Not the team's `GazeMonster`: it watched one camera, and the server can't see a camera (D-143, D-144) |
+| **The Congregation** | Chapel | Moves only when no lamp is on it. Your lamp is your gaze; flares buy time. | Built in milestone 4 ([log](Milestones/M4_Congregation.md)): the chapel's own hooded stone figures, three of them alive on a dive and nobody knows which; they wake when the time on site, counted from the first mooring, would make the Stir Uneasy (6.3 minutes on Diver), and the fallen bell tolls; any helmet lamp's light or a burning flare's holds one; unlit it walks 1.4 m/s for the nearest diver inside the chapel and takes one it reaches (milestone 3's blackout). Not the team's `GazeMonster`: it watched one camera, and the server can't see a camera (D-143, D-144) |
 | **The Stoker** | Foundry boiler rooms | Hunts by sound: walk slowly, don't drop heavy scrap. | Team's `RoamMonster` (patrol/chase NavMesh AI) |
 | **Limpets** | Outside, on the hull | Latch on at Stirred and bore breaches. Scrape them off from the airlock, pump, keep the doors shut. | New (Barotrauma's crawlers) |
 | **The thing in the dark** | Open water | At Awake it closes in, then rams. Kill the lamps and the engine and wait. | `ThreatDirector`'s silhouette passes |
@@ -365,7 +365,7 @@ The opt-in Assist mirror shows all of these as plain text.
 | At-risk cargo | `CargoHold`, `ExpeditionState.cargoHold` | Held between dives, forfeit on tow. |
 | Total loss | Tow beacon (`PilotSeat`), `GameSession.ServerChargeTow` | Also fires when the whole crew is down; the hold is forfeit. |
 | Damage | `HullDamageModel`, automatic patch kit | Breaches per compartment, flooding, hand patching, pumps. |
-| Tools | Flares, lamp cells, rations (defined, not stocked, CR-22) | Stock them; add the new tools. |
+| Tools | Flares, lamp cells, rations (defined, not stocked, CR-22) | Stock them; add the new tools. Built: flares, in each diver's belt pouch (milestone 4, D-145); lamp cells wait for the Stir (D-148). |
 | Pre-dive | `LaunchChecklist`, expedition board | Add air and quota lines. Built: the quota (milestone 1) and air, step 3 of seven (milestone 3, D-129). |
 | Talking spaces | `AirPocketVolume` | Air pockets in ruins carry voice. |
 | Station story | Rates, Crews, Chalkboard and Missing notices | Marta's rates and wanted item; fired crews listed. |
@@ -383,7 +383,11 @@ The opt-in Assist mirror shows all of these as plain text.
    resolved (milestone 3's follow-up, D-142): two processes on one machine are tested by the `coop` bots, on loopback
    and through a relay with a home connection's latency and loss. The editor hosts and the development build joins as
    the second diver; a remote diver's blackout, its seat, where it breathes, the recall's reach and the server's sender
-   checks all pass. Two real machines with players, and the tender, are milestone 6's.
+   checks all pass. Milestone 4's Congregation is tested the same way: a crewmate's lamp holds a figure on the server, and
+   their machine, testing the light it draws by the playtests' own geometry, never shows a lit figure move. Two real
+   machines with players, and the tender, are milestone 6's. So are the divers' Netcode settings: with interpolation and
+   the parent switch both on, an axis that stops changing while a diver moves on stays short on other machines (milestone
+   4 resends a diver's transform after a jump and at rest, FixLog rows 176, 184 and 187).
 5. **Voice.** Vivox is installed but not wired. The phone and helmet-to-helmet rules need voice routed per channel.
 6. **Hose physics.** Start with a length check plus a cosmetic rope. Snagging comes later.
 
@@ -396,7 +400,7 @@ Prove the fun solo on the chapel before widening.
 | 1 | **Quota cycle:** quota, dives left, Marta's cut, audit, overtime, firing, board display | EditMode tests cover every rule; the board shows the quota. **Done** 2026-10-09 ([log](Milestones/M1_QuotaCycle.md)). |
 | 2 | **The chapel, solo:** lockout at sea, seabed walking, a small hand-built chapel, scrap spawns, carry back, sell | A playtest-bot scenario completes a dive on real input. **Done** 2026-10-25 ([log](Milestones/M2_Chapel.md)). |
 | 3 | **Air banks and recall** | The horn sounds at 25%. Zero behaves as specified. The checklist includes air. **Done** 2026-11-06 ([log](Milestones/M3_AirBanks.md)); its recorded issues fixed 2026-11-09 ([follow-up](Milestones/M3_FollowUp.md)). |
-| 4 | **The Congregation** | It moves only outside lamp cones; flares hold it; a PlayMode test covers it. |
+| 4 | **The Congregation** | It moves only outside lamp cones; flares hold it; a PlayMode test covers it. **Done** 2026-11-09 ([log](Milestones/M4_Congregation.md)). |
 | 5 | **Breaches, flooding, the Stir, limpets** | The Stir bands trigger; a breach floods and can be patched and pumped. |
 | 6 | **Hoses and phone, then co-op** | A real two-machine session completes a dive with a tender. |
 | 7 | **Death, bodies, firing** | Fees, tow, forfeit and reset all work end to end. |

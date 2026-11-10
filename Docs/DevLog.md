@@ -531,3 +531,82 @@ a critique beside it.
     project code. The save at sea costs 0.03 ms of the main thread every 10 s.
 - **Open.** Two real machines with players (milestone 6); the server checking the positions its classing now relies on;
   LOD2's decimated gauntlet sits 1–3 mm off the strap at a distance.
+
+## 2026-11-09 — Milestone 4: the Congregation (`feature/congregation`)
+
+The fourth milestone of `GameplayLoop.md` §14: the Sunken Chapel's monster, whose one rule is "moves only when no lamp is
+on it. Your lamp is your gaze; flares buy time" (§7). Built, then put through two improvement passes; the second found no
+BLOCKER or MAJOR, so there was no third. The owner's request was "move onto thing to do", so the scope came from
+GameplayLoop §7, §9 and §14. The running log, file by file, is `Milestones/M4_Congregation.md`, and each pass has a
+critique beside it.
+
+- **The figures (D-143).** The chapel's seven hooded stone figures inside are networked statues. At each launch for the
+  chapel three are live, picked at random among the six spots the walking mesh reaches, and nothing tells which until
+  one has moved. The team's `GazeMonster` froze while one camera saw it, and the server can't see a camera, so the
+  Congregation is new.
+- **The rule (D-144, D-150, D-151, D-155).**
+  - A live figure is held while light reaches its hood, chest or knees (or its hands, once it reaches) with nothing in
+    between: any crewmate's burning helmet lamp, within the lamp's own range and cone (14 m, 62°), or a burning flare's
+    light (8 m) for as long as it gives any.
+  - Unlit, it walks 1.4 m/s on the chapel's walking mesh toward the nearest diver inside. A kneeler rises, and within
+    3 m it reaches out. Within 0.9 m it takes the diver: milestone 3's blackout (D-146), "Stone hands close on your
+    helmet." A diver outside the chapel is nobody's quarry.
+  - The server decides, each frame before the walking agent moves. Every other peer draws a figure still while it sees
+    a light on it itself, and shows nothing the server changes before it has tested the figure that frame, so a crewmate
+    never sees stone move in their own beam while their look is on its way. A crewmate's look is replicated whole and
+    held to what their body could be doing.
+- **Waking (D-149, D-154).** The live figures wake when the time on site would make the Stir Uneasy (6.25 minutes at the
+  chapel on Diver), counted from the first mooring until the boat is home, and the fallen bell in the crypt tolls once.
+- **Flares (D-145, D-153).** A Flare Bundle ($35) puts six in the boat's stores; each diver's belt pouch takes four
+  whenever they are dry in good air; F strikes one and tosses it ahead. It burns 60 s in a deep red and holds what its
+  light reaches; the spent stick marks a room until the boat is home. A pouch's flares always end up back in the stores.
+- **Sound.** Stone grinding while a figure moves, cut off dead when a light finds it; the take in the helmet; the flare's
+  strike and burn; the bell's toll; and the diver's breathing quickening when a figure nothing holds moves within 7 m.
+- **Balance** (`BalanceSimulation.Report_CongregationCost`). The figures wake halfway into a 12.1-minute chapel dive. The
+  intended crew keeps every target. Solo, the chapel-only Q3 falls from 7% to 0–1% (its target is at most 10%); with the
+  foundry refit Q3 holds at 100% until takes are frequent, and is 84% at the worst corner.
+- **The passes.**
+  - Pass 1 found four MAJORs and fixed them:
+    - the rood screen's collider closed its tracery, so the light test saw a wall;
+    - a crewmate who left took their pouch's flares;
+    - an unlit figure could shove a held one along;
+    - the figures woke the moment a diver stepped into the porch.
+    - It also replicated a crewmate's whole look, and added the edge-case scenario `congregationedge`. Its retest found a
+      Netcode bug: the host could keep a crewmate where a long jump's slide stopped, 271 m from where they stood. A
+      diver's transform is resent after any jump now.
+  - Pass 2's new reviewer found that some of pass 1's fixes didn't do what they said, and that three new checks couldn't
+    fail. It:
+    - held the look to the body;
+    - kept the wake's clock running with the anchor up;
+    - had every peer test a figure before showing any change from the server;
+    - made the screen, shove and co-op checks real, and checked the fear breathing;
+    - measured the server's step with every figure awake;
+    - resends a diver's transform once they stop.
+  - A third reviewer then read pass 2's own fixes and found six MINORs and four POLISH items, nine fixed: a slow turn
+    that slipped past the client's test, the rest resend going out mid-turn, a look slack that clipped honest fast turns
+    (now 90°), and three checks that claimed or shared more than they should. The tenth is Netcode's own partial-axis
+    fill, which leaves an axis short on other machines while a diver moves on; it waits for milestone 6.
+  - The final run found two more: the shove check asked the back figure to stay unlit, where it edged into the lamp's
+    reach and was held, which is the rule; and since pass 1 the pouch's top-up had made a closure every half second. Both
+    fixed, then everything ran again.
+- **Records.** FixLog 163–194, DecisionLog D-143–D-156, `Milestones/M4_Pass_1_Critique.md` and `M4_Pass_2_Critique.md`,
+  screenshots in `Milestones/M4_Screenshots/`. `GameplayLoop.md` §7, §9, §12, §13 and §14 are updated. PerfReport has the
+  first version's capture, pass 1's and the final one ("Milestone 4").
+- **Verification, on the final code.**
+  - Compile 0 errors.
+  - EditMode 117/117 (103 before the milestone), plus 6 explicit sweeps.
+  - PlayMode 18/18 (16 before). The Congregation's test, the one §14 asks for, drives a dive on real input: the lamp
+    holds the figure, looked away from it comes, a flare holds it, the take, the tow. The edge-case test plays the screen,
+    the shove, a flare's last half second, the pouch and a quit with flares at sea.
+  - All 18 bots pass with 0 failures and 0 errors: `congregation`, `congregationedge`, `coop` and `cooplag` (the
+    remote's machine checks the rule on its own copy, by the playtests' own light test, through a relay with 40 ms each
+    way), and the 14 older scenarios with the Congregation asleep (D-147). The `diver` bot needed a second run: in the
+    full run one of its frame-timing gates caught a single frame at the turn in place (one foot contact drifted 2.4 cm,
+    the gate is 2), and alone on the idle machine its worst contact was 0.8 cm.
+  - Perf: frame times within 0.11 ms of pass 1 in every view; 254 B/frame on Low, none of it the milestone's; the
+    server's step 0.046 ms a frame with every figure awake, a peer's drawing test 0.001 ms (PerfReport, "Milestone 4").
+- **Open.**
+  - The figures' stone is the walls' masonry, courses and all (P2-6): a carved-stone scan would be a new CC0 download,
+    the owner's call.
+  - Netcode's partial-axis fill (R2-11) goes with milestone 6's two real machines.
+  - Milestone 5: the Stir's "Stirred" speeding them, and lamp cells (D-148). Milestone 7: the body a take leaves.
