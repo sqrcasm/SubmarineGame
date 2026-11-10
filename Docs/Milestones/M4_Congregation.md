@@ -6,7 +6,7 @@ newest entries at the bottom of each section. Branch `feature/congregation`, fro
 Decisions are D-143 onward in [`DecisionLog.md`](../Playtest/DecisionLog.md); the improvement passes' fixes are
 FixLog rows 163 onward.
 
-**Scope.** As for milestone 3 there was no separate brief: the owner's request was "move onto the next thing to do",
+**Scope.** As for milestone 3 there was no separate brief: the owner's request was "move onto thing to do",
 so the scope comes from the documents:
 - GameplayLoop §14, row 4: **done when** it moves only outside lamp cones, flares hold it, and a PlayMode test covers it;
 - §7, the ruin and its monster's rule ("Built on: the team's `GazeMonster` (look-to-freeze), with the look replaced by
@@ -26,7 +26,8 @@ In scope:
 
 Out of scope, and why:
 - **The Stir** (milestone 5). §6.2 has the Stir wake ruin monsters at "Uneasy" and speed them at "Stirred". Until it
-  exists the Congregation wakes when a diver first comes into the chapel (D-144).
+  exists the Congregation wakes when a diver first comes into the chapel (D-144). Pass 1 changed this: they wake when
+  the time on site alone would make the Stir Uneasy (D-149), counted from the first mooring since pass 2 (D-154).
 - **Lamp cells** (§9: "Spare Lamp Cells, hand-lamp power, which is life in the chapel"). The air banks are already the
   dive's clock; the lamp running down waits for the Stir, which is what makes going dark matter (D-148).
 - **Death, bodies and fees** (milestone 7). A take is milestone 3's blackout (D-146).
@@ -305,6 +306,16 @@ the diver for 4 s before it moves again. Milestone 7 makes the body cost.
 | Pass 1 | EditMode, on the final code | **117/117** passed, 6 explicit | `run_153850_495`. |
 | Pass 1 | Bot `congregation` (the shots) | **0 failed**, 0 errors | Shots in `M4_Screenshots/pass_1`. |
 | Pass 1 | Player build, `-perfcapture` | **Built, captured** | The 21 views on three tiers, no errors in the player's log (§6). |
+| Pass 2 | Compile | **0 errors** | The same two old warnings. |
+| Pass 2 | EditMode | **117/117** passed, 6 explicit | `run_155859_710`. |
+| Pass 2 | All 18 bots, on a fresh development build | **18 of 18 at 0 failed**, 0 errors | The screen: the lamp's three lines to the figure in the chancel cross the screen at x −1.16, 1.25 to 1.96 m up, inside the standing bay's tracery, none elsewhere, and it is held. The shove: the front figure 13.7 m from the lamp (the reach is 14 m), the unlit one against it 1.2 s, the held one 0.0 mm. The fear: the dread cue fired and the fear loop led. The clock, anchor up with a diver out: 400.7 → 402.2 s (`cooplag` 400.8 → 402.3). The co-op client's own test: a light on the figure found and drawn held, no HELDMOVE, through the relay too. The step with every figure awake: 0.044 ms a frame on average, 0.073 at worst. Shots in `M4_Screenshots/pass_2` (shot 01 over the shoulder still showed only the hood: reframed). |
+| Pass 2 | Player build, `-perfcapture` | **Built, captured** | No errors in the player's log. |
+| Pass 2 | PlayMode | **18/18** | `run_171325_534`, 3,383 s. |
+| Pass 2, after the last review (‡) | Compile | **0 errors** | |
+| Pass 2, after the last review | The full run: EditMode, build, capture, allocation profile, 18 bots, PlayMode | **EditMode 117/117; 17 of 18 bots at 0 failed; PlayMode 17/18** | EditMode `run_181434_320`. The build 501 MB, 0 errors; the capture with no errors in the player's log; the profile 275 B/frame on Low, 0.7 B of it the pouch's top-up (P2-8). `congregationedge` failed one check, the shove's (P2-7), and so did its PlayMode test (`run_192842_170`, 3,385 s; the other 17 passed). The new checks passed: the fear (4 startles, the fear loop led), the co-op client's own test and no HELDMOVE, the remote's drawing test 0.001 ms a frame on average, 0.43 and 0.44 ms at worst (`coop`, `cooplag`). Shots in `M4_Screenshots/pass_2` again, shot 01 showing the whole figure. |
+| Pass 2, P2-7 fixed | Compile; bot `congregationedge`; its PlayMode test alone; EditMode | **0 errors; 0 failed; passed; 117/117** | The back one lit at 1.2 s, 0.60 m from the held one, 0.50 m across the aisle, 14.00 m from the lamp. PlayMode `run_203322_361`, 178 s; EditMode `run_203648_252`. |
+| Pass 2, P2-8 fixed | Compile, then the full run on the final code | **0 errors; EditMode 117/117; 17 of 18 bots at 0 failed; PlayMode 18/18** | EditMode `run_204021_093`. The build 501 MB, 0 errors; the capture with no errors in the player's log; the profile 254 B/frame on Low, none of it the pouch's. The screen: three lines at x −1.16, 1.25 to 1.96 m up, none elsewhere, and it is held. The shove: the back one unlit against the held one 1.2 s, then lit with its nearest sample 14.00 m from the lamp (the reach), the held one 0.0 mm. The fear: 4 startles, the fear loop led. The clock: 400.7 → 402.2 s (`cooplag` 400.9 → 402.4). The co-op client's own test: the figure found lit and drawn held, no HELDMOVE; its drawing test 0.001 ms a frame on average, 0.64 and 0.45 ms at worst. The step with every figure awake: 0.046 ms on average, 0.083 at worst. `diver` failed one foot-slide gate: a single 6 ms frame, as the walk handed over to the turn in place, moved a planted foot about 2.8 cm, and that contact drifted 2.4 cm (the gate is 2). PlayMode `run_215518_539`, 3,385 s. Shots in `M4_Screenshots/pass_2` from this run. |
+| Pass 2, final | Compile (the bot's comment: R2-6's wording); bot `diver` alone, on the idle machine | **0 errors; 0 failed**, 0 errors | The turn in place's worst contact 0.8 cm. Its gates are frame-timing measurements, and it passed in both earlier full runs of pass 2's code. |
 
 ## 6. Performance
 
@@ -319,6 +330,15 @@ three fewer draws everywhere; SetPass in "Chapel from the quay" back to mileston
 chapel views (the faces); allocations within a few bytes. The station views' GPU time read up to 0.09 ms higher on Low,
 in views pass 1 doesn't touch: the spread between captures. The capture still has no figure awake; pass 2 measures the
 server's step with all of them awake.
+
+**Pass 2** (PerfReport, "Milestone 4, final"): GPU times within 0.05 ms of pass 1 in every view, triangles within 0.5k,
+SetPass one more in "Chapel from the quay" on Medium and High; frame times within 0.11 ms, the chapel's within 0.06. The
+CPU main time reads up to 0.13 ms higher in the station views, which pass 2 doesn't touch: three captures of pass 2's code
+differ by as much. Allocations 254 B/frame on Low in the dock view, the engine's and the dash page's; the pouch's top-up,
+0.7 B a frame since pass 1, is gone (P2-8). With all six figures on the walking mesh awake and one diver in the nave, the
+server's step costs 0.046 ms a frame on average and 0.083 ms at worst (`Congregation.Step`, in `congregationedge`); a
+peer's drawing test 0.001 ms on average and 0.64 ms at worst (`Congregation.Draw`, on the co-op client). Both budgets are
+0.5 ms on average and 3 ms at worst.
 
 ## 7. Improvement passes
 
@@ -360,3 +380,76 @@ diver per chapel dive of a take, 0 to 25 %; 2,000 crews a row):
 - solo crews feel it most: Q1 still 100 % and Q2 98–100 %; the chapel-only Q3, 7 % without the Congregation, falls to
   0–1 % (the target is at most 10 %); with the foundry refit, Q3 holds at 100 % until takes are frequent, and is 84 % at
   the worst corner (takes on the first cycles' chapel dives cost tows and delay the refit).
+
+Found by the retest: the co-op position bug (§4), fixed in this pass (`DiverController.SendJumpSoon`, FixLog row 176).
+
+### Pass 2
+
+The critique is [`M4_Pass_2_Critique.md`](M4_Pass_2_Critique.md): no BLOCKER and no MAJOR. A new independent reviewer
+(†) found that some of pass 1's fixes didn't do what the first critique says, and that three of its new checks couldn't
+fail. Fixed in this pass:
+
+- **R2-1 †** A crewmate's look is held to what their body could be doing: the pitch to the controller's limits for the
+  lamp every peer draws as well as the rule's beam, the yaw within 90° of the body's facing (60° until R2-14; D-155).
+- **R2-2 †** The wake's clock runs from the first mooring until the boat is home, anchor up or down (D-154).
+- **R2-3 †** A peer shows nothing the server changes (a step, a turn, a pose) before it has tested the figure that
+  frame, and holds it if a light reaches it where it is drawn or where the server now has it.
+- **R2-4 †** The bell's RPC answers only the server.
+- **R2-5 †** The co-op client works out whether a light on its machine reaches each figure as drawn there, and logs a
+  figure that moves, turns or changes pose while lit; the solo watcher is described as what it is.
+- **R2-6 †** The shove check sets the figures in contact, in the aisle between the pews.
+- **R2-7 †** The screen check stands before the standing bay and requires every line it sees the figure by to cross the
+  bay's open tracery.
+- **R2-8 †** The figures' idle tests are spread over the quarter second.
+- **P2-1** The `congregation` bot checks the fear breathing: the figure's startle and the fear loop.
+- **P2-2** Profiler markers on the server's step and a peer's drawing test (`Congregation.Step`, `Congregation.Draw`),
+  and the step measured in `congregationedge` with every figure awake (§6).
+- **P2-3** A diver who comes to rest sends their transform once more, a third of a second after they stop.
+- **P2-5** Shot 01 from partway to the figure, raised over the pews (over the diver's shoulder it still showed only the
+  hood).
+- `coop` also checks that the time on site runs on with the anchor up.
+
+Accepted: **R2-9 †**, a figure reaches over waist-high stone (D-156). Recorded: **P2-6**, the figures' masonry texture
+(a carved-stone scan would be a new download).
+
+**Found by the last review (‡).** Once those fixes had passed their sweep, a third independent reviewer read this pass's
+own diff: no BLOCKER or MAJOR, six MINORs and four POLISH items (the critique, "Found by the last review"). Fixed:
+- **R2-10 ‡** A peer tests a figure once its root has moved 1 mm or turned 0.1° since the last test, so a slow turn adds
+  up to a test (`Quaternion.Angle` read 0 under 0.16°, frame to frame).
+- **R2-12 ‡** At rest means not turning either, so the resend's teleport never snaps a turning body.
+- **R2-13 ‡** The shove check's log says what it measures: how long the back one stood unlit against the held one.
+- **R2-14 ‡** The yaw's slack is 90°: a peer draws the body 0.1–0.16 s behind the look, and 60° clipped honest turns
+  faster than 375–600° a second (D-155).
+- **R2-15 ‡** The fear check counts the figure's own startles (`ThreatDirector.Startles`); the ambient cues set the same
+  cue time.
+- **R2-16 ‡** The co-op client uses the playtests' own light test (`CongregationWatch`, also the solo watcher's), compares
+  a figure with where it was drawn when its lit run began, and logs figures by network id.
+- **R2-17 ‡** The idle tests keep their stagger whatever the frame time.
+- **R2-18 ‡** The seated slack reads the seat the server's occupancy sets, not the owner's flag.
+- **R2-19 ‡** The co-op client measures a peer's drawing test (§6).
+
+Recorded: **R2-11 ‡**, Netcode's own partial-axis fill (interpolation with the parent switch) leaves an axis that stops
+changing short on other machines while the diver moves on, until it changes again or they stop. Pass 1 resends after a
+jump and pass 2 at rest; the rest is a change to the divers' Netcode settings, for milestone 6 (GameplayLoop §13, risk 4).
+
+**Found by the final verification.** The full run on those fixes found two more (§5):
+- **P2-7** The shove check wanted the back figure unlit for all 5 s. It stood unlit against the held one for 1.2 s, then
+  edged 0.5 m across the aisle beside the one turned pew and came into the lamp's reach, where the lamp held it too: the
+  rule. The contact still counts only while it is unlit (at least 0.3 s), and a light may hold it only inside the
+  lamp's reach. The aisle isn't too narrow for one figure to pass another, as R2-6's fix had it.
+- **P2-8** Pass 1's pouch top-up made a closure and a delegate every half second the pouch wasn't full (0.7 B a frame in
+  the capture's dock view); the first version allocated nothing there. The delegate is made once.
+
+**Open after pass 2:** P2-6, a carved-stone texture for the figures, which needs a new download (the owner's call), and
+R2-11, for milestone 6.
+
+## 8. Open for later milestones
+
+- **The owner's call:** P2-6. The figures' stone is the walls' masonry, courses and all; a carved-stone scan would be a
+  new CC0 download.
+- **Milestone 5 (the Stir):** the Stir's "Stirred" speeding the figures (§6.2); waking on the Stir itself rather than on
+  its time on site (D-149); the lamp running down, and §9's Spare Lamp Cells (D-148).
+- **Milestone 6 (two real machines):** R2-11, Netcode's partial-axis fill while a diver moves on (the divers' Netcode
+  settings, GameplayLoop §13, risk 4).
+- **Milestone 7 (death and loss):** the body a take leaves and what it costs; today a take is milestone 3's blackout
+  (D-146).
