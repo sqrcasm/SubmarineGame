@@ -81,6 +81,11 @@ namespace SubGame
         [SerializeField] private float minPitch = -80f;
         [SerializeField] private float maxPitch = 82f;
         [SerializeField] private float seatedYawLimit = 115f;
+        [Tooltip("How far a crewmate's beam, as the Congregation's rule reads it, may point from their body's facing on this "
+                 + "peer (degrees): on foot the owner sends its body's own yaw, which a peer draws 0.1-0.16 s behind the look, "
+                 + "so turns up to about 600 degrees a second stay inside it; a faster flick's beam trails its view for a few "
+                 + "hundredths of a second, like latency (pass 2, R2-1, R2-14, D-155).")]
+        [SerializeField] private float lookYawSlack = 90f;
         [SerializeField] private float standingEyeHeight = 1.72f;
         [SerializeField] private float seatedEyeHeight = 1.28f;
         [Tooltip("Holding the wrist key glances down to the raised wrist gauge: the view eases to at least this pitch (degrees "
@@ -103,6 +108,10 @@ namespace SubGame
         private Light helmetLight;
         private NetworkTransform netTransform;
         private float resendTransformAt = -1f;
+        private Vector3 restCheck;           // the owner: where the diver last moved or turned to, and when (pass 2, P2-3)
+        private float restYaw;
+        private float movedAt;
+        private bool restSent = true;
         private DiverBreath serverBreath;
         private bool serverBreathReady;
         private float serverDownAt = -100f;
@@ -439,7 +448,7 @@ namespace SubGame
                 // A crewmate's view (milestone 4): their helmet lamp turns with their eyes on this screen too.
                 if (cameraPivot != null)
                 {
-                    remotePitch = Mathf.Lerp(remotePitch, LookPitch(netLook.Value), 1f - Mathf.Exp(-18f * Time.deltaTime));
+                    remotePitch = Mathf.Lerp(remotePitch, RemotePitch, 1f - Mathf.Exp(-18f * Time.deltaTime));
                     cameraPivot.localRotation = Quaternion.Euler(remotePitch, 0f, (netFlags.Value & FlagDead) != 0 ? 70f : 0f);
                 }
 
@@ -466,6 +475,28 @@ namespace SubGame
             if (Mathf.Abs(shownPitch - LookPitch(sent)) >= 0.5f || Mathf.Abs(Mathf.DeltaAngle(viewYaw, LookYaw(sent))) >= 0.5f)
                 netLook.Value = PackLook(shownPitch, viewYaw);
             if (resendTransformAt > 0f && Time.unscaledTime >= resendTransformAt) ResendTransform();
+
+            // Come to rest, the diver's whole transform goes out once more (pass 2, P2-3): a crewmate's copy is still sliding
+            // toward the last position for a tenth of a second when the diver stops, and an update carrying only the height in
+            // that time (the capsule settling) leaves the rest where the slide was, as after a jump (SendJumpSoon). At rest
+            // means not turning either (R2-12: the teleport clears a peer's turn smoothing, so one sent mid-turn snapped the
+            // body round). An axis that stops while the diver moves on stays short the same way until it changes again or
+            // they stop: Netcode's own (interpolation with the parent switch), for milestone 6 (R2-11).
+            bool local = netTransform != null && netTransform.InLocalSpace;
+            Vector3 here = local ? transform.localPosition : transform.position;
+            float hereYaw = local ? transform.localEulerAngles.y : transform.eulerAngles.y;
+            if ((here - restCheck).sqrMagnitude > 1e-6f || Mathf.Abs(Mathf.DeltaAngle(hereYaw, restYaw)) > 0.5f)
+            {
+                restCheck = here;
+                restYaw = hereYaw;
+                movedAt = Time.unscaledTime;
+                restSent = false;
+            }
+            else if (!restSent && Time.unscaledTime - movedAt >= 0.33f)
+            {
+                restSent = true;
+                if (resendTransformAt < 0f) ResendTransform();
+            }
 
             if (cameraRig != null)
             {
@@ -608,11 +639,31 @@ namespace SubGame
         private static float LookPitch(uint look) => (short)(look & 0xFFFF) * 0.1f;
         private static float LookYaw(uint look) => (look >> 16) / 65536f * 360f;
 
+        /// <summary>A crewmate's replicated pitch, held to the controller's own limits wherever it is read: the beam the rule
+        /// tests and the lamp this peer draws, which the rule tests too (pass 2, R2-1: the drawn lamp eased toward it
+        /// unclamped, so a pitch of 180° pointed it behind the diver).</summary>
+        private float RemotePitch => Mathf.Clamp(LookPitch(netLook.Value), minPitch, maxPitch);
+
+        /// <summary>A crewmate's replicated yaw, held within reach of their body's facing on this peer (pass 2, R2-1, D-155):
+        /// on foot the owner sends its body's own yaw, which this peer draws a little behind; seated, the look turns with the
+        /// seat's free look. Nobody else could see a beam pointed elsewhere: every peer draws the lamp from the body. Seated is
+        /// the seat as the server's occupancy sets it on every peer, not the flag the owner writes (R2-18).</summary>
+        private float RemoteYaw
+        {
+            get
+            {
+                float body = transform.eulerAngles.y;
+                float slack = seat != null ? seatedYawLimit + lookYawSlack * 0.25f : lookYawSlack;
+                return body + Mathf.Clamp(Mathf.DeltaAngle(body, LookYaw(netLook.Value)), -slack, slack);
+            }
+        }
+
         /// <summary>
         /// The helmet lamp's beam: where it starts and the way it points. The owner's from its own view; anyone else's from
         /// the look their machine last sent (unsmoothed, so the server judges the beam where the diver last said it was), its
-        /// pitch held to the controller's own limits (pass 1, R1-6: a modified client could point its beam behind it). The
-        /// Congregation's rule reads it on the server, and every peer's drawing of the figures.
+        /// pitch held to the controller's own limits and its yaw near the body's facing (pass 1, R1-6; pass 2, R2-1: a
+        /// modified client could point its beam behind it). The Congregation's rule reads it on the server, and every peer's
+        /// drawing of the figures.
         /// </summary>
         public void LampRay(out Vector3 origin, out Vector3 direction)
         {
@@ -623,8 +674,7 @@ namespace SubGame
             }
             else
             {
-                uint look = netLook.Value;
-                view = Quaternion.Euler(Mathf.Clamp(LookPitch(look), minPitch, maxPitch), LookYaw(look), 0f);
+                view = Quaternion.Euler(RemotePitch, RemoteYaw, 0f);
             }
 
             Vector3 pivot = cameraPivot != null ? cameraPivot.position : transform.position + Vector3.up * standingEyeHeight;
