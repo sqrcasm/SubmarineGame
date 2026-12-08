@@ -369,6 +369,7 @@ The opt-in Assist mirror shows all of these as plain text.
 | Pre-dive | `LaunchChecklist`, expedition board | Add air and quota lines. Built: the quota (milestone 1) and air, step 3 of seven (milestone 3, D-129). |
 | Talking spaces | `AirPocketVolume` | Air pockets in ruins carry voice. |
 | Station story | Rates, Crews, Chalkboard and Missing notices | Marta's rates and wanted item; fired crews listed. |
+| Teaching the loop | The launch checklist board, the interaction tag | Built: the diver's manual, a book on a lectern in the station and behind the pause plate's MANUAL row, one chapter per topic (D-157–D-161). Its text is `ManualContent.cs` and its keys come from the bindings, so a change to the loop's rules or numbers changes the book too. |
 
 ## 13. Risks
 

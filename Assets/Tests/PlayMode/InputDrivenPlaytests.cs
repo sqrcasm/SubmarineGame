@@ -126,6 +126,12 @@ namespace SubGame.Tests
         [UnityTest, Timeout(1200000)]
         public IEnumerator Congregation_EdgeCases_PouchWakeScreenShoveFlareAndQuit_ThroughRealInput() => Run("congregationedge", 900f);
 
+        /// <summary>The diver's manual (D-157): the lectern opens it and stops a solo game; every spread is read for keys
+        /// the bindings can't name and type that runs into the folio; the keys, the wheel, clicks, a contents link and the
+        /// pad turn it; Escape, E and B close it; the pause plate's MANUAL row opens it over the plate (about 2 minutes).</summary>
+        [UnityTest, Timeout(400000)]
+        public IEnumerator Manual_LecternOpensTurnsEverySpreadAndCloses_ThroughRealInput() => Run("book", 240f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

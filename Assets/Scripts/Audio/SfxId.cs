@@ -26,6 +26,11 @@ namespace SubGame
         UiOpen = 26,
         UiClose = 27,
 
+        // the diver's manual (D-157): a leaf turning, the boards opening and closing
+        PageTurn = 28,
+        BookOpen = 29,
+        BookClose = 30,
+
         // station
         FuelPump = 40,
         Register = 41,

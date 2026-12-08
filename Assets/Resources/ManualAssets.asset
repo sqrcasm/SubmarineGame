@@ -1,0 +1,45 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cb89eea6cfec498448cb940964179f4d, type: 3}
+  m_Name: ManualAssets
+  m_EditorClassIdentifier: Assembly-CSharp::SubGame.ManualAssets
+  book: {fileID: 2800000, guid: 24fe7106c26c5484f80ec9f3252d0f2d, type: 3}
+  leafLeft: {fileID: 2800000, guid: 947bdf5c1860ab54489e2da6ebe09e87, type: 3}
+  leafRight: {fileID: 2800000, guid: 0151acba2879469428602c9c73012fdb, type: 3}
+  vignette: {fileID: 2800000, guid: 73cd8f3be688e7c499c604dc2ab9949a, type: 3}
+  divider: {fileID: 2800000, guid: cd44bca75eeb3d34d836e6217e324c47, type: 3}
+  plates:
+  - {fileID: 2800000, guid: 3f89e4d72b222a444bce5c3a2b9ce60e, type: 3}
+  - {fileID: 2800000, guid: 9ffe0375821543d41bd126ddf8b67a2a, type: 3}
+  - {fileID: 2800000, guid: f89a6b315cf20834cab61ecf07638ab5, type: 3}
+  - {fileID: 2800000, guid: 85645e4730ac6e24a855472418490603, type: 3}
+  - {fileID: 2800000, guid: 5681814f6a996c74db5742b91135db3e, type: 3}
+  - {fileID: 2800000, guid: 8bdb20788468a7c48aa8095b1772a0e7, type: 3}
+  - {fileID: 2800000, guid: ad329be6cbec1b748824060aff8944b3, type: 3}
+  - {fileID: 2800000, guid: 923a7b5e45de9f44c8e1a5ef356bd1e0, type: 3}
+  - {fileID: 2800000, guid: af9d64bc53ceb8c49b77ffed33be4c32, type: 3}
+  canvas: {x: 2964, y: 2212}
+  pageLeft:
+    serializedVersion: 2
+    x: 262
+    y: 158
+    width: 1220
+    height: 1700
+  pageRight:
+    serializedVersion: 2
+    x: 1482
+    y: 158
+    width: 1220
+    height: 1700
+  serif: {fileID: 11400000, guid: e61be84984408864da41c5925beef99a, type: 2}
+  serifBold: {fileID: 11400000, guid: e7e544c81a6d80d45b6086369669cee9, type: 2}
+  controls: {fileID: -944628639613478452, guid: 5113dba74127709459f27e94ba21c48d, type: 3}

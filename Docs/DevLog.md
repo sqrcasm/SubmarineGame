@@ -610,3 +610,84 @@ critique beside it.
     the owner's call.
   - Netcode's partial-axis fill (R2-11) goes with milestone 6's two real machines.
   - Milestone 5: the Stir's "Stirred" speeding them, and lamp cells (D-148). Milestone 7: the body a take leaves.
+
+## 2026-12-07 — The diver's manual (`feature/congregation`)
+
+The owner asked for an in-game book that teaches the game: an instructions book the player opens and pages through,
+styled after a reference picture of an antique open book (tooled leather, pewter corners, parchment, a ribbon, justified
+serif text on the left page and a sepia ink plate on the right). The art, the text and the plates are original, and all
+of it is made by script; nothing was downloaded.
+
+- **Finding it (D-157).** The book lies open on an iron lectern on the port deck, ahead and to the left of the spawn
+  points and facing them, clear of the walk to the gangway and of the launch checklist. Interact there opens it ("Read
+  the diver's manual"). The pause plate's new MANUAL row (after SETTINGS) opens it anywhere, and shutting it from there
+  goes back to the plate.
+- **Reading it.** Nine spreads: a title page with the contents, then one chapter per spread, each with its text on the
+  left and its plate on the right.
+  - The chapters: I The Station, II The Boat (the helm and the seven-step launch checklist), III Diving and the Air
+    Banks, IV Salvage and Selling, V The Quota, VI The Sunken Chapel (the figures, the lamp and flares), VII Diving
+    Together, VIII Keys at a Glance.
+  - A/D, the arrows, Page Up/Down, the mouse wheel and a click on either page turn a leaf, and so do the d-pad and the
+    shoulders on a pad. Home goes back to the contents, and the contents page's links open their chapter. Esc, E or the
+    pad's B shuts it.
+  - The leaf folds over the spine with a shade across the page it uncovers, to the sound of a page turning; the boards
+    knock open and shut. The three sounds are synthesized by `make_audio.py manual`.
+- **Solo and crew (D-158).** Solo, the open book stops the world like the pause plate (time and the listener; the
+  book's own sounds play through). In a crew it stops nothing: each diver has their own copy, their diver stands still
+  while they read, and the dive goes on.
+- **The keys are the bindings (D-160).** The text names actions, not keys, and every page writes the names of the device
+  last used (E or X, SPACE/CTRL or A/B), redrawn when the player picks up the other one. Nothing in the prose is typed
+  by hand, and the EditMode tests hold it to that.
+- **The facts.** Every fact was taken from the code, the bindings and `GameplayLoop.md`. Where they disagree the book
+  says what the code does (D-161). For the owner, the disagreements found on the way:
+  - a flare holds figures within 8 m, not D-145's 6 m;
+  - a tow from a dry tank or a downed crew keeps the hold (GameplayLoop §3 and §6.6 say it is forfeit; only a breach
+    empties it);
+  - patch kits apply themselves below 30% hull (GameplayLoop says by hand);
+  - the board shows the chapel at 140 m, while the collar is about 100 m down;
+  - the code's defaults for starting fuel and quota growth (35%, ×1.5) differ from the shipped data (70%, ×1.8), and the
+    roles table's crew multipliers (×0.6, ×0.85) from the data's ×0.65;
+  - the chalkboard says the Foundry is open, with nothing to dive there;
+  - ALARM CAPTIONS saves but nothing reads it, and the pick-up prompt always says "G to drop", even on a pad.
+- **The art (D-159).**
+  - `make_manual.py` paints the open book at 2964 × 2212 with its page rectangles (`T_Manual_Book.layout.json`), the
+    two turning leaves, a vignette and the ornamental divider.
+  - `build_manual_plates.py` renders each chapter's plate in Blender from the game's own models and inks it in sepia
+    line and hatching, in a double-rule frame with an "S3" monogram: the hangar with the boat in her cradle; the
+    station's pump, a terminal and the stores; the boat at the gangway with the checklist board; a diver on the chapel
+    quay reading the wrist gauge; the eight salvage pieces on Marta's counter; the expedition board and its notices; the
+    hooded figures among the pews with a burning flare; two divers at the hatch; and a diver's portrait. Some scenes are
+    rearranged for the picture (01's stores are brought forward, 06's bell is moved up from the crypt).
+  - `build_manual_lectern.py` builds the lectern (`SM_Prop_Manual`, 900 triangles, one texture set) with the open book
+    on it: the left page greeked, the right one a plate. `SceneBuilder.UpgradeManualLectern` places it in the scene
+    without a full rebuild.
+  - `ManualBuilder` (run by `ContentPipeline`) imports the art and fills `Resources/ManualAssets`.
+- **The type.** EB Garamond Regular and Bold (SIL OFL 1.1), as TextCore font assets made by `FontBuilder` like the UI's
+  other two faces. It came from the HyperFrames plugin's `code-editorial` frame preset on this machine, as WOFF2, which
+  `Art/FontSource/woff2_to_ttf.cjs` decodes to TTF. The body is 0.017 of the book's height, and every other size and
+  space on a page follows it; a page sets smaller only as far as it must to clear its folio.
+- **Tests.**
+  - EditMode `ManualContentTests` (6): every key placeholder is an action bound on the keyboard and on a pad, no key is
+    written into the prose, every link leads to a spread, the contents lists every chapter in order, the chapters are
+    numbered, and every spread has its plate and the book its art.
+  - The `book` bot and its PlayMode test drive it on real input: the lectern's prompt and E, the solo pause and the
+    frozen diver, every spread read for missing key names, type running into the folio and the right plate, every
+    turning key, the wheel, clicks, a second press or wheel tick while a leaf turns, a contents link, Esc and E, the
+    pause row, and the pad's buttons and names. It takes the screenshots in `Docs/Screenshots/Manual/`.
+  - The `coopbook` bot opens the book on the host with the player build as a second diver: the world doesn't stop, the
+    crewmate still moves on the host's screen, and the book turns.
+- **Records.** DecisionLog D-157–D-161, FixLog 195–200, Credits (EB Garamond), `GameplayLoop.md` §12 (teaching the
+  loop), screenshots in `Docs/Screenshots/Manual/`.
+- **Verification.**
+  - Compile 0 errors (its three warnings are in other files).
+  - EditMode 123/123 on the final code (117 before; the 6 new are `ManualContentTests`), plus 6 explicit sweeps.
+  - PlayMode 19/19 (18 before), on the code before FixLog 199 (`run_235506_612`, 57 minutes), and the manual's test
+    again alone on the final code.
+  - Bots: `book` (97 checks) and `coopbook` pass on the final code; `book`'s two checks for a second turn fail with the
+    old turn and pass with the new. Of the 22 older scenarios, the 13 with a PlayMode test passed in it, and the other
+    9 (`ui`, `station`, `edge`, `views`, `hero`, `wrist`, `diver`, `coop` and `cooplag`) as bots with 0 failures and 0
+    errors. Run one after another, `ui`, `station` and `cooplag` each first failed two checks that read the ledger the
+    run before had left (a full tank, the test scrap sold, an audit day), and passed from a new ledger.
+- **Open.**
+  - The pause plate's TEXT SIZE doesn't scale the book: a page is a fixed layout, and its type follows the book's size.
+  - The disagreements above are the owner's to settle; the book follows the code.

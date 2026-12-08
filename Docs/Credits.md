@@ -84,10 +84,12 @@ smoothness). Some are re-hued (for example, the paint colours come from one gree
 |---|---|---|---|---|
 | Barlow Condensed (Regular, Medium, SemiBold, Bold) | Jeremy Tribby; Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow) | https://github.com/google/fonts/tree/main/ofl/barlowcondensed (files and `METADATA.pb` in `Art/FontSource/`) | SIL Open Font License 1.1 (`Assets/UI/Fonts/barlowcondensed-OFL.txt`) | Human-made labels: the interaction tag, subtitle line, stamped pause and settings plates, the Assist strip; the annunciator lens legends (`build_annunciators.py` renders them into a texture) |
 | VT323 | Peter Hull; Copyright 2011 The VT323 Project Authors | https://github.com/google/fonts/tree/main/ofl/vt323 (files and `METADATA.pb` in `Art/FontSource/`) | SIL Open Font License 1.1 (`Assets/UI/Fonts/vt323-OFL.txt`) | Company machine text: the terminal and dash CRTs, the thermal receipts, the sonar scope's north mark |
+| EB Garamond (Regular, Bold) | Georg Duffner and Octavio Pardo; Copyright 2017 The EB Garamond Project Authors (https://github.com/octaviopardo/EBGaramond12) | Not downloaded: the copy that ships with the HyperFrames plugin's `code-editorial` frame preset on this machine (`EBGaramond-400.woff2`, `EBGaramond-700.woff2` and `OFL-eb-garamond.txt`, kept in `Art/FontSource/` with an `ebgaramond_` prefix), decoded from WOFF2 to TTF by `Art/FontSource/woff2_to_ttf.cjs`. The same family is at https://github.com/google/fonts/tree/main/ofl/ebgaramond | SIL Open Font License 1.1 (`Assets/UI/Fonts/ebgaramond-OFL.txt`) | The diver's manual's text (`BookView`, D-159) |
 
 The font files ship unmodified (the OFL permits bundling with software, commercial included); the SDF font assets in
 `Assets/Resources/Fonts` are generated from them by `FontBuilder.cs`. The reserved font names are not used for any
-modified version.
+modified version. EB Garamond's two TTFs are its WOFF2 files unpacked (WOFF2 is a compressed wrapper; the outlines and
+metrics are the preset's own, which may be a subset of the full family), and its license reserves no font name.
 
 ### Audio (playtest pass E1)
 
@@ -98,5 +100,5 @@ modified version.
 The helmet breathing loops, and everything else in `Assets/Audio`, are synthesized by `make_audio.py` (project-owned).
 
 Engine packages used (Netcode for GameObjects, URP, Shader Graph, Input System, UI Toolkit, Test Framework) are Unity
-packages under the Unity Companion License. UI text uses the two OFL families above (it used Unity's default runtime
+packages under the Unity Companion License. UI text uses the three OFL families above (it used Unity's default runtime
 theme font before pass C).

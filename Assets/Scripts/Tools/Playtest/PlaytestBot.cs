@@ -162,6 +162,8 @@ namespace SubGame.Playtest
                 "cooplag" => CoopScenario(true),
                 "congregation" => CongregationScenario(),
                 "congregationedge" => CongregationEdgeScenario(),
+                "book" => BookScenario(),
+                "coopbook" => CoopBookScenario(),
                 _ => Unknown()
             };
             while (true)
@@ -2709,12 +2711,14 @@ namespace SubGame.Playtest
             d.Inventory.ServerTryAdd(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_lantern")), 40));
             session.ServerSpawnScrap(new CarriedItem(config.IndexOfItem(config.FindItem("scrap_compass")), 66), d.Position + d.transform.forward * 1.2f, Quaternion.identity);
             yield return Wait(0.3f);
-            yield return Tap(Key.Escape);   // the pause plate: RESUME, SETTINGS, NEW EXPEDITION, QUIT TO DESKTOP
+            yield return Tap(Key.Escape);   // the pause plate: RESUME, SETTINGS, MANUAL, NEW EXPEDITION, QUIT TO DESKTOP
             yield return Wait(0.4f);
-            yield return Tap(Key.S);
-            yield return Wait(0.2f);
-            yield return Tap(Key.S);
-            yield return Wait(0.2f);
+            for (int i = 0; i < 3; i++)
+            {
+                yield return Tap(Key.S);
+                yield return Wait(0.2f);
+            }
+
             yield return Tap(Key.Enter);
             yield return Tap(Key.Enter);
             yield return Wait(0.3f);

@@ -54,6 +54,16 @@
   "seconds": 8.216,
   "short_term_db": -10.7
  },
+ "BookClose_00": {
+  "peak_db": -1.41,
+  "seconds": 0.6,
+  "short_term_db": -16.16
+ },
+ "BookOpen_00": {
+  "peak_db": -1.94,
+  "seconds": 0.905,
+  "short_term_db": -17.32
+ },
  "BottleValve_00": {
   "peak_db": -1.94,
   "seconds": 0.639,
@@ -578,6 +588,21 @@
   "peak_db": -1.41,
   "seconds": 4.902,
   "short_term_db": -9.42
+ },
+ "PageTurn_00": {
+  "peak_db": -2.5,
+  "seconds": 0.715,
+  "short_term_db": -16.33
+ },
+ "PageTurn_01": {
+  "peak_db": -2.5,
+  "seconds": 0.692,
+  "short_term_db": -18.76
+ },
+ "PageTurn_02": {
+  "peak_db": -2.5,
+  "seconds": 0.707,
+  "short_term_db": -17.8
  },
  "PickUp_00": {
   "peak_db": -1.01,

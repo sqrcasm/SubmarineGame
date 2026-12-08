@@ -8,7 +8,8 @@ Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe
 ("nav" writes only the navigation cues: the transponder ping, the homing bell and the proximity tick; "chapel" only the
 milestone 2 dive: the anchor, the collar, the airlock valve, flood and pump, and boots on silt and stone; "air" only
 milestone 3's air banks: the recall horn, the helmets' air cut off, the bottle's valve and the bottle and laboured breathing;
-"congregation" only milestone 4's: the stone figures' grinding and their take, the flare's strike and its burn).
+"congregation" only milestone 4's: the stone figures' grinding and their take, the flare's strike and its burn; "manual"
+only the diver's manual's: a leaf turning, the boards opening and closing).
 Outputs: Assets/Audio/Sfx/<SfxId>_NN.wav (one-shots, file prefix = SfxId enum name) and Assets/Audio/Loops/*.wav.
 """
 import os
@@ -886,8 +887,58 @@ def make_congregation():
     sfx("BellToll", 2, bell_toll, 0.85)
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# the diver's manual (D-157): an old book's leaves and boards
+# ----------------------------------------------------------------------------------------------------------------------
+
+def paper(seconds, center, width=1.4, grit=0.004):
+    """Paper: band-limited noise with a dry crackle of sparse clicks riding on it."""
+    n = int(SR * seconds)
+    base = bandpass(noise(seconds), center, width)
+    clicks = np.zeros(n)
+    k = rng.random(n) < grit
+    clicks[k] = rng.uniform(-1, 1, int(k.sum()))
+    return base + bandpass(clicks, center * 1.5, 1.2) * 2.2
+
+
+def page_turn(i):
+    """A leaf lifted, carried over the spine and laid down: a swelling rustle, a soft rush of air and a flick as it lands."""
+    d = jitter(0.5, 0.1)
+    lift = paper(d, jitter(2600, 0.12)) * env_ad(d, 0.16, d * 0.5, d * 0.45) * 0.42
+    rush = lowpass(noise(d), 650) * env_ad(d, 0.22, d * 0.4, d * 0.5) * 0.3
+    flick = at(paper(0.1, jitter(4200, 0.1), 1.0, 0.01) * env_exp(0.1, 0.022) * 0.85, d * jitter(0.66, 0.06))
+    return reverb(mix(lift, rush, flick), 0.45, 6500, 0.1)
+
+
+def board_thump(weight):
+    """A leather board meeting the page block: a dull knock with a breath of air pushed out."""
+    return mix(thump(95 * weight, 0.2, 0.03) * 0.7, lowpass(noise(0.14), 900) * env_exp(0.14, 0.03) * 0.45,
+               bandpass(noise(0.05), 1800, 1.0) * env_exp(0.05, 0.008) * 0.25)
+
+
+def book_open(i):
+    creak = bandpass(noise(0.32), 900, 0.5) * (0.6 + 0.4 * sine(23, 0.32)) * env_ad(0.32, 0.08, 0.2, 0.12) * 0.35
+    fan = at(paper(0.42, 3000, 1.6, 0.006) * env_ad(0.42, 0.12, 0.25, 0.17) * 0.35, 0.1)
+    return reverb(mix(creak, fan, at(board_thump(1.0), 0.38)), 0.5, 5000, 0.12)
+
+
+def book_close(i):
+    fan = paper(0.22, 2600, 1.6, 0.006) * env_ad(0.22, 0.12, 0.14, 0.08) * 0.3
+    return reverb(mix(fan, at(board_thump(1.1) * 1.2, 0.16)), 0.5, 4500, 0.15)
+
+
+def make_manual():
+    sfx("PageTurn", 3, page_turn, 0.75)
+    sfx("BookOpen", 1, book_open, 0.8)
+    sfx("BookClose", 1, book_close, 0.85)
+
+
 if __name__ == "__main__":
     import sys
+    if "manual" in sys.argv[1:]:
+        make_manual()
+        print("manual sfx written")
+        sys.exit(0)
     if "congregation" in sys.argv[1:]:
         make_congregation()
         print("congregation sfx written")
@@ -920,4 +971,5 @@ if __name__ == "__main__":
     make_chapel()
     make_air()
     make_congregation()
+    make_manual()
     print("sfx:", len(os.listdir(SFX)), "files; loops:", sorted(os.listdir(LOOPS)))
