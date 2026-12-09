@@ -20,6 +20,7 @@ namespace SubGame.EditorTools
             AnimatorBuilder.Build();
             FontBuilder.Build();
             UiAssetBuilder.Build();
+            ManualBuilder.Build();
             LookBuilder.Build();
             FxBuilder.Build();
             UnderwaterSetup.Build();

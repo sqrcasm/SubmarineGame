@@ -114,6 +114,24 @@ namespace SubGame.Tests
         [UnityTest, Timeout(1200000)]
         public IEnumerator Air_EdgeCases_PumpLaunchAirlockRecallBlackoutsAndQuit_ThroughRealInput() => Run("airedge", 900f);
 
+        /// <summary>Milestone 4: the Congregation on real input. The lamp holds a live figure and it comes for the diver when
+        /// looked away from; it stops dead in the beam; a struck flare holds it; outside the chapel nobody is its quarry; an
+        /// unlit figure in reach takes the diver, and the tow brings the boat home with every figure stone again.</summary>
+        [UnityTest, Timeout(1200000)]
+        public IEnumerator Congregation_LampAndFlareHoldTheFigures_ATakeAndTheTow_ThroughRealInput() => Run("congregation", 900f);
+
+        /// <summary>Milestone 4's edge cases (improvement pass 1): the pouch's refusals, pace and refills, the wake and its bell,
+        /// a kneeler rising, a figure behind the rood screen lit through its tracery, two figures (a held one can't be
+        /// shoved), a flare's reach and its last light, and the pouch's flares over a quit at sea (about 6 minutes).</summary>
+        [UnityTest, Timeout(1200000)]
+        public IEnumerator Congregation_EdgeCases_PouchWakeScreenShoveFlareAndQuit_ThroughRealInput() => Run("congregationedge", 900f);
+
+        /// <summary>The diver's manual (D-157): the lectern opens it and stops a solo game; every spread is read for keys
+        /// the bindings can't name and type that runs into the folio; the keys, the wheel, clicks, a contents link and the
+        /// pad turn it; Escape, E and B close it; the pause plate's MANUAL row opens it over the plate (about 2 minutes).</summary>
+        [UnityTest, Timeout(400000)]
+        public IEnumerator Manual_LecternOpensTurnsEverySpreadAndCloses_ThroughRealInput() => Run("book", 240f);
+
         private static IEnumerator Run(string scenario, float seconds)
         {
             Type bot = AppDomain.CurrentDomain.GetAssemblies().Select(a => a.GetType("SubGame.Playtest.PlaytestBot", false)).FirstOrDefault(t => t != null);

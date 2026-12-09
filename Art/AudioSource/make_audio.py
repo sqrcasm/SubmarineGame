@@ -7,7 +7,9 @@ helmet breathing loops (AU-004).
 Run with Blender's bundled Python (has numpy):  "<blender>/python/bin/python.exe" Art/AudioSource/make_audio.py [nav]
 ("nav" writes only the navigation cues: the transponder ping, the homing bell and the proximity tick; "chapel" only the
 milestone 2 dive: the anchor, the collar, the airlock valve, flood and pump, and boots on silt and stone; "air" only
-milestone 3's air banks: the recall horn, the helmets' air cut off, the bottle's valve and the bottle and laboured breathing).
+milestone 3's air banks: the recall horn, the helmets' air cut off, the bottle's valve and the bottle and laboured breathing;
+"congregation" only milestone 4's: the stone figures' grinding and their take, the flare's strike and its burn; "manual"
+only the diver's manual's: a leaf turning, the boards opening and closing).
 Outputs: Assets/Audio/Sfx/<SfxId>_NN.wav (one-shots, file prefix = SfxId enum name) and Assets/Audio/Loops/*.wav.
 """
 import os
@@ -789,8 +791,158 @@ def make_air():
     make_loop("Loop_BreathLabored", 60.0 / 30 * 8, lambda s: labored_breathing(s, 30, 5), xfade=0.2, peak=0.7)
 
 
+# ----------------------------------------------------------------------------------------------------------------------
+# milestone 4: the Congregation (stone that moves in the dark) and the flares that hold it
+# ----------------------------------------------------------------------------------------------------------------------
+
+def stone_grind(seconds):
+    """A stone figure moving over the chapel's flags in the dark: a heavy base dragged in short shoves (stick-slip at a
+    walking rhythm, never regular), the grit crunching under it, a low body resonance, all heard through the water."""
+    n = int(seconds * SR)
+    t = t_axis(seconds)
+    # Shoves: about 1.6 a second (a walking pace for something that shouldn't walk), each a rising then stopping drag.
+    shove = np.zeros(n)
+    tpos = 0.0
+    while tpos < seconds:
+        length = rng.uniform(0.32, 0.55)
+        a, b = int(tpos * SR), int(min(seconds, tpos + length) * SR)
+        if b > a:
+            k = np.linspace(0, 1, b - a)
+            shove[a:b] = np.sin(np.pi * k ** 0.7) ** 1.5 * rng.uniform(0.7, 1.0)
+        tpos += length + rng.uniform(0.08, 0.2)
+    drag = bandpass(noise(seconds), 260, 1.6) * 0.8 + bandpass(noise(seconds), 900, 1.2) * 0.25
+    # The grit: sparse hard ticks riding on the shoves.
+    grit = np.zeros(n)
+    for _ in range(int(seconds * 55)):
+        i = int(rng.uniform(0, seconds) * SR)
+        if i < n:
+            grit[i] = rng.uniform(-1, 1)
+    grit = bandpass(grit, 2400, 1.4) * 2.2
+    body = resonator(shove * noise(seconds) * 0.3, [62, 118, 205], [0.12, 0.08, 0.05], [1.0, 0.6, 0.35])[:n] * 0.6
+    x = (drag + grit) * shove + body
+    return underwater(reverb(x, 1.8, 1400, 0.4, 0.02), 1500)
+
+
+def stone_take(i):
+    """Stone hands closing on a copper helmet: the figure's weight landing (a deep stone thud and a short grind), the
+    helmet ringing dull under it, the breath knocked out in a burst of bubbles."""
+    s = 2.2
+    thud = thump(jitter(48, 0.06), 0.6, 0.18) * 0.9
+    grind = bandpass(noise(0.5), 300, 1.6) * env_ad(0.5, 0.02, 0.2, 0.3) * 0.5
+    helmet = metal_hit(jitter(1.25, 0.08), 0.55, 0.5) * 0.55
+    burst = lowpass(bubbles(0.9, 26, 140, 700), 1600) * 0.6
+    x = mix(thud, at(grind, 0.03), at(helmet, 0.05 + 0.01 * i), at(burst, 0.18))
+    return pad_to(underwater(reverb(x, 2.4, 1200, 0.5, 0.02), 1700), s)
+
+
+def flare_strike(i):
+    """A magnesium flare struck under water: the cap's striker dragged across the composition, the catch, and the burn
+    taking hold with a hiss and a gout of bubbles."""
+    scratch = bandpass(noise(0.16), 3800, 1.4) * env_ad(0.16, 0.005, 0.1, 0.06) * (1 + 0.5 * np.sin(2 * np.pi * 70 * t_axis(0.16))) * 0.6
+    catch = mix(click_hard() * 0.4, thump(140, 0.12, 0.03) * 0.25)
+    take = bandpass(noise(1.0), 2600, 2.2) * env_ad(1.0, 0.06, 0.5, 0.5) * 0.55
+    gout = lowpass(bubbles(1.0, 30, 250, 1100), 2600) * 0.5
+    x = mix(scratch, at(catch, 0.15 + 0.01 * i), at(take, 0.17), at(gout, 0.2))
+    return underwater(reverb(x, 0.9, 3500, 0.25, 0.01), 3200)
+
+
+def flare_burn(seconds):
+    """A flare burning under water: a fierce fizzing roar with a crackle in it, and a steady stream of bubbles."""
+    n = int(seconds * SR)
+    t = t_axis(seconds)
+    roar = bandpass(noise(seconds), 1800, 2.6) * (0.85 + 0.15 * np.sin(2 * np.pi * 0.7 * t) * np.sin(2 * np.pi * 0.23 * t))
+    crackle = np.zeros(n)
+    for _ in range(int(seconds * 90)):
+        k = int(rng.uniform(0, seconds) * SR)
+        if k < n:
+            crackle[k] = rng.uniform(-1, 1)
+    crackle = bandpass(crackle, 3200, 1.6) * 1.6
+    stream = lowpass(bubbles(seconds, int(seconds * 40), 300, 1400), 2400)[:n] * 0.5
+    return underwater(mix(roar * 0.6, crackle * 0.35, stream), 3600)
+
+
+def bell_toll(i):
+    """The chapel's great bell, fallen into the crypt, struck once (milestone 4, pass 1: the Congregation wakes). A cracked
+    bronze bell under water: a low hum and strike tone with its partials beating against each other (the crack), a slow
+    decay, the strike's clank buried in it, everything muffled by the stone round it and the water."""
+    s = 7.0
+    f = 98.0 * (1.0 - 0.015 * i)
+    partials = [(0.5, 0.9, 3.6), (1.0, 1.0, 2.6), (1.03, 0.55, 2.4), (1.19, 0.45, 1.6), (1.5, 0.3, 1.2), (2.0, 0.28, 0.9),
+                (2.51, 0.14, 0.6), (2.67, 0.1, 0.5)]
+    x = sum(sine(f * r, s) * env_exp(s, d, 0.006) * g for r, g, d in partials)
+    clank = mix(metal_hit(2.6, 0.45, 0.35) * 0.35, thump(70, 0.4, 0.12) * 0.4)
+    x = mix(x * 0.7, clank)
+    return underwater(reverb(lowpass(x, 1800), 4.2, 900, 0.55, 0.03), 1100)
+
+
+def make_congregation():
+    """Run last, on its own seed, so adding these left every earlier clip byte-identical (and "congregation" alone matches)."""
+    global rng
+    rng = np.random.default_rng(4113)
+    sfx("StoneTake", 2, stone_take, 0.85)
+    sfx("FlareStrike", 2, flare_strike, 0.8)
+    make_loop("Loop_StoneGrind", 5.0, stone_grind, xfade=0.6, peak=0.75)
+    make_loop("Loop_FlareBurn", 6.0, flare_burn, xfade=0.8, peak=0.7)
+    # Pass 1 (P1-1): last, so the clips above stay byte-identical.
+    sfx("BellToll", 2, bell_toll, 0.85)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# the diver's manual (D-157): an old book's leaves and boards
+# ----------------------------------------------------------------------------------------------------------------------
+
+def paper(seconds, center, width=1.4, grit=0.004):
+    """Paper: band-limited noise with a dry crackle of sparse clicks riding on it."""
+    n = int(SR * seconds)
+    base = bandpass(noise(seconds), center, width)
+    clicks = np.zeros(n)
+    k = rng.random(n) < grit
+    clicks[k] = rng.uniform(-1, 1, int(k.sum()))
+    return base + bandpass(clicks, center * 1.5, 1.2) * 2.2
+
+
+def page_turn(i):
+    """A leaf lifted, carried over the spine and laid down: a swelling rustle, a soft rush of air and a flick as it lands."""
+    d = jitter(0.5, 0.1)
+    lift = paper(d, jitter(2600, 0.12)) * env_ad(d, 0.16, d * 0.5, d * 0.45) * 0.42
+    rush = lowpass(noise(d), 650) * env_ad(d, 0.22, d * 0.4, d * 0.5) * 0.3
+    flick = at(paper(0.1, jitter(4200, 0.1), 1.0, 0.01) * env_exp(0.1, 0.022) * 0.85, d * jitter(0.66, 0.06))
+    return reverb(mix(lift, rush, flick), 0.45, 6500, 0.1)
+
+
+def board_thump(weight):
+    """A leather board meeting the page block: a dull knock with a breath of air pushed out."""
+    return mix(thump(95 * weight, 0.2, 0.03) * 0.7, lowpass(noise(0.14), 900) * env_exp(0.14, 0.03) * 0.45,
+               bandpass(noise(0.05), 1800, 1.0) * env_exp(0.05, 0.008) * 0.25)
+
+
+def book_open(i):
+    creak = bandpass(noise(0.32), 900, 0.5) * (0.6 + 0.4 * sine(23, 0.32)) * env_ad(0.32, 0.08, 0.2, 0.12) * 0.35
+    fan = at(paper(0.42, 3000, 1.6, 0.006) * env_ad(0.42, 0.12, 0.25, 0.17) * 0.35, 0.1)
+    return reverb(mix(creak, fan, at(board_thump(1.0), 0.38)), 0.5, 5000, 0.12)
+
+
+def book_close(i):
+    fan = paper(0.22, 2600, 1.6, 0.006) * env_ad(0.22, 0.12, 0.14, 0.08) * 0.3
+    return reverb(mix(fan, at(board_thump(1.1) * 1.2, 0.16)), 0.5, 4500, 0.15)
+
+
+def make_manual():
+    sfx("PageTurn", 3, page_turn, 0.75)
+    sfx("BookOpen", 1, book_open, 0.8)
+    sfx("BookClose", 1, book_close, 0.85)
+
+
 if __name__ == "__main__":
     import sys
+    if "manual" in sys.argv[1:]:
+        make_manual()
+        print("manual sfx written")
+        sys.exit(0)
+    if "congregation" in sys.argv[1:]:
+        make_congregation()
+        print("congregation sfx written")
+        sys.exit(0)
     if "air" in sys.argv[1:]:
         make_air()
         print("air sfx written")
@@ -818,4 +970,6 @@ if __name__ == "__main__":
     make_nav()
     make_chapel()
     make_air()
+    make_congregation()
+    make_manual()
     print("sfx:", len(os.listdir(SFX)), "files; loops:", sorted(os.listdir(LOOPS)))

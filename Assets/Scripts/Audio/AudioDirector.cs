@@ -94,12 +94,24 @@ namespace SubGame
             if (Instance != null) Instance.Play(id, position, volume, followTarget, false);
         }
 
-        public static void PlayUI(SfxId id, float volume = 1f)
+        /// <param name="throughPause">Plays even while solo play has the listener paused (the manual's pages turn over
+        /// a paused world).</param>
+        public static void PlayUI(SfxId id, float volume = 1f, bool throughPause = false)
         {
-            if (Instance != null) Instance.Play(id, Vector3.zero, volume, null, true);
+            if (Instance != null) Instance.Play(id, Vector3.zero, volume, null, true, throughPause);
         }
 
-        private void Play(SfxId id, Vector3 position, float volume, Transform followTarget, bool ui)
+        /// <summary>Whether a sound is in the library with clips to play (the playtests check a new one is wired).</summary>
+        public static bool CanPlay(SfxId id)
+        {
+            if (Instance == null || Instance.table == null) return false;
+            int index = (int)id;
+            if (index <= 0 || index >= Instance.table.Length) return false;
+            SfxLibrary.Entry e = Instance.table[index];
+            return e != null && e.clips != null && e.clips.Length > 0 && e.clips[0] != null;
+        }
+
+        private void Play(SfxId id, Vector3 position, float volume, Transform followTarget, bool ui, bool throughPause = false)
         {
             int index = (int)id;
             if (index <= 0 || index >= table.Length) return;
@@ -121,6 +133,7 @@ namespace SubGame
             src.maxDistance = e.maxDistance;
             src.outputAudioMixerGroup = ui && uiGroup != null ? uiGroup : e.group;
             src.bypassReverbZones = ui;
+            src.ignoreListenerPause = throughPause;
             follow[voice] = followTarget;
             followOffset[voice] = followTarget != null ? followTarget.InverseTransformPoint(position) : Vector3.zero;
             src.Play();

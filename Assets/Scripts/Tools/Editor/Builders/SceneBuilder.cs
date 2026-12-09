@@ -477,6 +477,9 @@ namespace SubGame.EditorTools
             // Pre-dive checklist board beside the gangway head (PT-008), facing the spawn points: the first open step's
             // lamp blinks in the opening view, left of the hatch so it never hides it.
             Checklist(services, ChecklistPosition, ChecklistYaw);
+            // The diver's manual open on its lectern (D-157), ahead and left of the spawn points and facing them, clear of
+            // the walk to the gangway and of the sight lines to the checklist.
+            ManualLecternProp(services, ManualLecternPosition, ManualLecternYaw);
 
             // Docking clamps either side of the pool; arms swing up when the sub releases.
             foreach (float z in new[] { -8f, 7f })
@@ -566,6 +569,51 @@ namespace SubGame.EditorTools
             EditorSceneManager.MarkSceneDirty(services.scene);
             EditorSceneManager.SaveScene(services.scene);
             return "checklist board at " + ChecklistPosition;
+        }
+
+        private static readonly Vector3 ManualLecternPosition = new Vector3(-5.9f, 0f, 3.3f);
+        private const float ManualLecternYaw = -140f;
+
+        /// <summary>Adds or replaces the manual's lectern in the open station scene without a rebuild (probe-lit: no
+        /// re-bake needed).</summary>
+        [MenuItem("SubGame/Build/Upgrade Manual Lectern")]
+        public static string UpgradeManualLectern()
+        {
+            GameObject services = GameObject.Find("Station/Services");
+            if (services == null) return "no Station/Services in the open scene";
+            Transform old = services.transform.Find("Prop_ManualLectern");
+            if (old != null) Object.DestroyImmediate(old.gameObject);
+            ManualLecternProp(services.transform, ManualLecternPosition, ManualLecternYaw);
+            EditorSceneManager.MarkSceneDirty(services.scene);
+            EditorSceneManager.SaveScene(services.scene);
+            return "manual lectern at " + ManualLecternPosition;
+        }
+
+        /// <summary>The diver's manual on its lectern (build_manual_lectern.py): probe-lit and out of the bake like the
+        /// notices' jewels, so adding it needs no re-bake; colliders for the column and the desk, and an Interact trigger
+        /// over the book whose ManualLectern opens the book on the reader's screen.</summary>
+        private static void ManualLecternProp(Transform parent, Vector3 pos, float yaw)
+        {
+            GameObject go = Place(Props + "SM_Prop_Manual.fbx", parent, pos, yaw, StaticEditorFlags.OccludeeStatic | StaticEditorFlags.ReflectionProbeStatic,
+                null, "Prop_ManualLectern");
+            if (go == null) return;
+            foreach (MeshRenderer r in go.GetComponentsInChildren<MeshRenderer>()) r.receiveGI = ReceiveGI.LightProbes;
+            var column = go.AddComponent<BoxCollider>();
+            column.center = new Vector3(0f, 0.5f, 0f);
+            column.size = new Vector3(0.14f, 1.0f, 0.14f);
+            var foot = go.AddComponent<BoxCollider>();
+            foot.center = new Vector3(0f, 0.045f, 0f);
+            foot.size = new Vector3(0.4f, 0.09f, 0.4f);
+            var desk = go.AddComponent<BoxCollider>();
+            desk.center = new Vector3(0f, 1.04f, 0.02f);
+            desk.size = new Vector3(0.62f, 0.2f, 0.46f);
+            var trigger = new GameObject("Interact") { layer = GameLayers.Interactable };
+            trigger.transform.SetParent(go.transform, false);
+            trigger.transform.localPosition = new Vector3(0f, 1.12f, 0.06f);
+            var box = trigger.AddComponent<BoxCollider>();
+            box.isTrigger = true;
+            box.size = new Vector3(0.8f, 0.5f, 0.7f);
+            go.AddComponent<ManualLectern>();
         }
 
         /// <summary>Rock LOD switch points (screen height): full mesh up close where the lamps rake it, 30 % past a few

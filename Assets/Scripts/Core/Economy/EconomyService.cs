@@ -170,9 +170,12 @@ namespace SubGame.Core
             int cost = item.BuyPrice * count;
             if (cost > state.money) return TransactionResult.Fail(TransactionStatus.InsufficientFunds, $"Need {config.FormatMoney(cost)}.");
             state.money -= cost;
-            state.AddStores(item.Id, count);
+            // A pack puts its units in the stores (milestone 4: a bundle is six flares, each drawn into a diver's pouch).
+            int units = count * item.UnitsPerPurchase;
+            state.AddStores(item.Id, units);
             state.difficultyFixed = true;
-            return new TransactionResult(TransactionStatus.Ok, -cost, count, $"Bought {count}x {item.DisplayName}.");
+            string what = item.UnitsPerPurchase > 1 && !string.IsNullOrEmpty(item.UnitLabel) ? $" ({units} {item.UnitLabel})" : string.Empty;
+            return new TransactionResult(TransactionStatus.Ok, -cost, count, $"Bought {count}x {item.DisplayName}{what}.");
         }
 
         // ---------- Upgrades ----------

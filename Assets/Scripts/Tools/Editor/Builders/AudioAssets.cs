@@ -56,6 +56,9 @@ namespace SubGame.EditorTools
             { SfxId.UiDeny, S(-21f, 1f, 1f, "UI", 0f, 0.02f) },
             { SfxId.UiOpen, S(-24f, 1f, 1f, "UI", 0f, 0.02f) },
             { SfxId.UiClose, S(-24f, 1f, 1f, "UI", 0f, 0.02f) },
+            { SfxId.PageTurn, S(-25f, 1f, 1f, "UI", 0f, 0.06f, 0.08f) },
+            { SfxId.BookOpen, S(-23f, 1f, 1f, "UI", 0f, 0.03f) },
+            { SfxId.BookClose, S(-22f, 1f, 1f, "UI", 0f, 0.03f) },
             { SfxId.FuelPump, S(-19f, 1f, 1f, "UI", 0f, 0.02f) },
             { SfxId.Register, S(-20f, 1f, 1f, "UI", 0f, 0.02f) },
             { SfxId.Repair, S(-19f, 1f, 1f, "UI", 0f, 0.02f) },
@@ -103,6 +106,13 @@ namespace SubGame.EditorTools
             { SfxId.RecallHorn, S(-11f, 10f, 320f, "Sfx", 1f, 0.01f, 1.5f) },
             { SfxId.AirCutOff, S(-18f, 1f, 1f, "Sfx", 0f, 0.03f, 1f) },
             { SfxId.BottleValve, S(-19f, 1f, 1f, "Sfx", 0f, 0.04f, 0.5f) },
+            // The Congregation (milestone 4). The take is in the diver's own helmet (2D) and loud: it ends the dive. A struck
+            // flare is foley in the water, heard across a room.
+            { SfxId.StoneTake, S(-12f, 1f, 1f, "Sfx", 0f, 0.03f, 1f) },
+            { SfxId.FlareStrike, S(-17f, 1.5f, 18f, "Sfx", 1f, 0.05f, 0.3f) },
+            // The fallen bell tolls once when the Congregation wakes (pass 1, P1-1): heard round the ruin and at the quay,
+            // through the hull, like the other distant cues.
+            { SfxId.BellToll, S(-14f, 14f, 220f, "Ambience", 0.85f, 0.02f, 5f) },
         };
 
         private const string LoudnessPath = "Art/AudioSource/loudness.json";
@@ -209,6 +219,24 @@ namespace SubGame.EditorTools
             AudioClip Load(string name) => AssetDatabase.LoadAssetAtPath<AudioClip>($"{LoopFolder}/{name}.wav");
             breathing.Configure(Load("Loop_BreathCalm"), Load("Loop_BreathExert"), Load("Loop_BreathFear"), null);
             breathing.ConfigureAir(Load("Loop_BreathBottle"), Load("Loop_BreathLabored"));
+        }
+
+        /// <summary>The ruin's loops (milestone 4): a stone figure's grinding and a flare's burn, on their prefabs' sources.</summary>
+        public static void WireRuinLoops(GameObject prefabRoot)
+        {
+            var mixer = AssetDatabase.LoadAssetAtPath<AudioMixer>(MixerPath);
+            foreach (AudioSource src in prefabRoot.GetComponentsInChildren<AudioSource>(true))
+            {
+                string clipName = src.name switch
+                {
+                    "GrindLoop" => "Loop_StoneGrind",
+                    "BurnLoop" => "Loop_FlareBurn",
+                    _ => null,
+                };
+                if (clipName == null) continue;
+                src.clip = AssetDatabase.LoadAssetAtPath<AudioClip>($"{LoopFolder}/{clipName}.wav");
+                src.outputAudioMixerGroup = Group(mixer, "Sfx");
+            }
         }
 
         /// <summary>Assigns the synthesized loops and mixer groups to the sub prefab's loop sources.</summary>

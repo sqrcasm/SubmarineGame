@@ -461,16 +461,145 @@ triangles, as before), the server classing where each diver breathes, and the sa
 - **The save at sea** is outside these views: 0.03 ms of serializing on the main thread every 10 s under way, the file
   written on a worker (8.7 ms there), measured in the `chapelquit` bot.
 
+### Milestone 4: the Congregation (first version), 2026-11-09
+
+Same build settings, machine and views, with the Congregation: the chapel's seven figures are networked statues now
+(each a three-pose figure of which one shows), the walking mesh is loaded, and the light test runs on the server for the
+live figures once they wake and on every peer for drawing. None of these views has a diver inside the chapel, so the
+figures are asleep in all of them, as at the start of every dive.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.74 / 2.34 | 1.29 | 0.53 | 0.69 | 102 | 1,149 (1,098 / 0 / 50) | 0 | 406,043 | 455 |
+| Low | Dock (sub + services) | 1.81 / 2.50 | 1.29 | 0.50 | 0.75 | 84 | 734 (688 / 0 / 45) | 0 | 282,029 | 462 |
+| Low | Sub interior (mid deck) | 1.77 / 2.40 | 1.25 | 0.49 | 0.75 | 84 | 629 (594 / 0 / 34) | 0 | 241,938 | 455 |
+| Low | Open water under station | 1.77 / 2.32 | 1.42 | 0.54 | 0.56 | 127 | 1,401 (1,349 / 0 / 51) | 0 | 403,695 | 456 |
+| Low | Chapel from the quay | 1.01 / 1.28 | 0.92 | 0.34 | 0.38 | 37 | 303 (276 / 0 / 27) | 0 | 68,686 | 357 |
+| Low | Chapel nave | 1.05 / 1.34 | 0.93 | 0.38 | 0.41 | 36 | 220 (193 / 0 / 27) | 0 | 68,810 | 362 |
+| Low | Chapel crypt | 1.03 / 1.32 | 0.90 | 0.36 | 0.41 | 36 | 101 (74 / 0 / 26) | 0 | 35,753 | 359 |
+| Medium | Hangar overview | 2.00 / 2.76 | 1.41 | 0.61 | 1.08 | 121 | 2,240 (2,164 / 0 / 75) | 0 | 836,266 | 488 |
+| Medium | Dock (sub + services) | 2.05 / 2.77 | 1.31 | 0.56 | 1.25 | 97 | 1,426 (1,360 / 0 / 65) | 0 | 613,357 | 493 |
+| Medium | Sub interior (mid deck) | 1.97 / 2.56 | 1.24 | 0.58 | 1.27 | 97 | 1,204 (1,160 / 0 / 43) | 0 | 555,050 | 483 |
+| Medium | Open water under station | 1.93 / 2.57 | 1.48 | 0.62 | 0.73 | 144 | 2,735 (2,658 / 0 / 76) | 0 | 799,112 | 477 |
+| Medium | Chapel from the quay | 1.14 / 1.48 | 0.96 | 0.40 | 0.50 | 38 | 553 (526 / 0 / 27) | 0 | 165,257 | 373 |
+| Medium | Chapel nave | 1.19 / 1.56 | 0.96 | 0.42 | 0.58 | 36 | 400 (373 / 0 / 26) | 0 | 187,623 | 379 |
+| Medium | Chapel crypt | 1.17 / 1.56 | 0.94 | 0.40 | 0.59 | 36 | 184 (157 / 0 / 27) | 0 | 95,604 | 378 |
+| High | Hangar overview | 2.24 / 2.87 | 1.46 | 0.74 | 1.52 | 137 | 2,266 (2,190 / 0 / 75) | 0 | 914,239 | 518 |
+| High | Dock (sub + services) | 2.31 / 2.83 | 1.36 | 0.71 | 1.71 | 112 | 1,433 (1,367 / 0 / 65) | 0 | 668,549 | 527 |
+| High | Sub interior (mid deck) | 2.29 / 2.71 | 1.30 | 0.73 | 1.75 | 113 | 1,212 (1,168 / 0 / 43) | 0 | 586,673 | 524 |
+| High | Open water under station | 2.11 / 2.91 | 1.53 | 0.71 | 1.05 | 155 | 2,743 (2,666 / 0 / 76) | 0 | 830,862 | 501 |
+| High | Chapel from the quay | 1.38 / 1.87 | 1.04 | 0.50 | 0.70 | 42 | 586 (559 / 0 / 27) | 0 | 190,228 | 405 |
+| High | Chapel nave | 1.48 / 1.96 | 1.02 | 0.51 | 0.94 | 40 | 416 (389 / 0 / 26) | 0 | 196,859 | 418 |
+| High | Chapel crypt | 1.51 / 1.95 | 1.01 | 0.51 | 1.05 | 40 | 203 (176 / 0 / 27) | 0 | 105,117 | 422 |
+
+- **Against milestone 3's follow-up.** Frame times within 0.03 ms in every view; draws within one; SetPass one more in
+  "Chapel from the quay" on every tier (37 against 36 on Low); triangles within 0.2k. The seven figures draw what the
+  seven stone pieces drew.
+- **Allocations** per frame are the follow-up's to within a few bytes in every view: the figures, the flares and the
+  pouch allocate nothing per frame.
+
+### Milestone 4, pass 1, 2026-11-09
+
+Same build settings, machine and views, after pass 1: the faces' hollow (about 190 triangles more a figure), the rood
+screen's open collider, the bell, and on every peer but the server a still statue tested four times a second instead of
+every frame. The figures are asleep in every view, as before.
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.78 / 2.44 | 1.31 | 0.52 | 0.78 | 102 | 1,146 (1,098 / 0 / 48) | 0 | 406,110 | 461 |
+| Low | Dock (sub + services) | 1.81 / 2.52 | 1.27 | 0.48 | 0.84 | 84 | 731 (688 / 0 / 43) | 0 | 282,046 | 463 |
+| Low | Sub interior (mid deck) | 1.78 / 2.49 | 1.24 | 0.49 | 0.84 | 84 | 626 (594 / 0 / 32) | 0 | 242,101 | 458 |
+| Low | Open water under station | 1.77 / 2.35 | 1.40 | 0.53 | 0.61 | 127 | 1,399 (1,350 / 0 / 49) | 0 | 403,826 | 457 |
+| Low | Chapel from the quay | 1.04 / 1.38 | 0.93 | 0.34 | 0.42 | 36 | 300 (276 / 0 / 24) | 0 | 68,910 | 361 |
+| Low | Chapel nave | 1.08 / 1.43 | 0.93 | 0.37 | 0.44 | 36 | 217 (193 / 0 / 24) | 0 | 69,191 | 366 |
+| Low | Chapel crypt | 1.05 / 1.39 | 0.91 | 0.35 | 0.44 | 36 | 99 (75 / 0 / 24) | 0 | 35,987 | 361 |
+| Medium | Hangar overview | 1.95 / 2.68 | 1.35 | 0.60 | 1.07 | 121 | 2,238 (2,165 / 0 / 73) | 0 | 836,594 | 481 |
+| Medium | Dock (sub + services) | 2.05 / 2.78 | 1.30 | 0.55 | 1.29 | 97 | 1,423 (1,360 / 0 / 63) | 0 | 613,448 | 493 |
+| Medium | Sub interior (mid deck) | 1.98 / 2.63 | 1.23 | 0.57 | 1.31 | 97 | 1,201 (1,160 / 0 / 41) | 0 | 555,081 | 485 |
+| Medium | Open water under station | 1.94 / 2.65 | 1.44 | 0.61 | 0.81 | 144 | 2,732 (2,658 / 0 / 74) | 0 | 799,365 | 479 |
+| Medium | Chapel from the quay | 1.16 / 1.54 | 0.96 | 0.40 | 0.51 | 37 | 550 (526 / 0 / 24) | 0 | 166,270 | 377 |
+| Medium | Chapel nave | 1.22 / 1.63 | 0.95 | 0.40 | 0.59 | 36 | 397 (373 / 0 / 24) | 0 | 188,428 | 384 |
+| Medium | Chapel crypt | 1.22 / 1.65 | 0.94 | 0.40 | 0.60 | 36 | 182 (158 / 0 / 24) | 0 | 96,294 | 384 |
+| High | Hangar overview | 2.19 / 2.82 | 1.40 | 0.74 | 1.52 | 137 | 2,263 (2,190 / 0 / 73) | 0 | 914,242 | 513 |
+| High | Dock (sub + services) | 2.30 / 2.82 | 1.32 | 0.69 | 1.76 | 112 | 1,430 (1,367 / 0 / 63) | 0 | 668,514 | 526 |
+| High | Sub interior (mid deck) | 2.28 / 2.72 | 1.27 | 0.71 | 1.81 | 113 | 1,209 (1,168 / 0 / 41) | 0 | 586,762 | 524 |
+| High | Open water under station | 2.08 / 2.88 | 1.50 | 0.70 | 1.04 | 155 | 2,741 (2,667 / 0 / 74) | 0 | 831,150 | 498 |
+| High | Chapel from the quay | 1.39 / 1.91 | 1.02 | 0.48 | 0.73 | 41 | 582 (558 / 0 / 24) | 0 | 191,391 | 407 |
+| High | Chapel nave | 1.47 / 1.97 | 1.02 | 0.50 | 0.94 | 40 | 413 (389 / 0 / 24) | 0 | 197,868 | 418 |
+| High | Chapel crypt | 1.51 / 1.93 | 1.00 | 0.50 | 1.05 | 40 | 199 (175 / 0 / 24) | 0 | 106,215 | 422 |
+
+- **Against the first version.** Frame times within 0.05 ms in every view. Two or three fewer draws everywhere (the
+  unbatched "other" column), and in "Chapel from the quay" SetPass is back to milestone 3's (36 on Low, 37 on Medium,
+  41 on High). The chapel views draw up to 1.2k more triangles (the faces of the figures in view). GPU time in the
+  station's views reads 0.05–0.09 ms higher on Low, in views pass 1 doesn't touch: the run-to-run spread this summary's
+  GPU row has always shown (0.76–0.85 across milestone 3).
+- **Allocations** per frame within a few bytes of the first version in every view.
+- None of these views has a figure awake; pass 2 measures the server's step with every figure awake.
+
+### Milestone 4, final (after improvement pass 2), 2026-11-09
+
+Same build settings, machine and views, on the final code: pass 2, the last review's fixes and the final
+verification's two (the shove check, a test; the pouch's top-up, below). Nothing drawn changed. A peer's drawing test now
+also runs on a frame the server moved, turned or re-posed a figure, each figure's idle test keeps its own point in the
+quarter second, and a diver who comes to rest resends their transform once. The figures are asleep in every view, so the
+server's step with them awake is measured in the `congregationedge` bot, and a peer's drawing test in `coop` (below).
+
+| Tier | View | Frame ms (avg / p95) | CPU main ms | CPU render ms | GPU ms | SetPass | Draw calls (SRP Batcher / BRG / other) | Shadow casters | Triangles | GC alloc B/frame |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Low | Hangar overview | 1.77 / 2.42 | 1.30 | 0.54 | 0.78 | 102 | 1,149 (1,098 / 0 / 50) | 0 | 406,040 | 459 |
+| Low | Dock (sub + services) | 1.85 / 2.58 | 1.32 | 0.51 | 0.84 | 84 | 734 (688 / 0 / 46) | 0 | 282,165 | 468 |
+| Low | Sub interior (mid deck) | 1.82 / 2.52 | 1.29 | 0.53 | 0.84 | 84 | 629 (594 / 0 / 35) | 0 | 242,000 | 463 |
+| Low | Open water under station | 1.83 / 2.42 | 1.49 | 0.58 | 0.61 | 127 | 1,401 (1,349 / 0 / 51) | 0 | 403,647 | 465 |
+| Low | Chapel from the quay | 1.05 / 1.36 | 0.93 | 0.35 | 0.42 | 36 | 303 (276 / 0 / 27) | 0 | 68,890 | 361 |
+| Low | Chapel nave | 1.08 / 1.43 | 0.94 | 0.38 | 0.44 | 36 | 219 (192 / 0 / 27) | 0 | 69,183 | 366 |
+| Low | Chapel crypt | 1.07 / 1.42 | 0.94 | 0.38 | 0.44 | 36 | 102 (75 / 0 / 27) | 0 | 35,988 | 365 |
+| Medium | Hangar overview | 1.96 / 2.70 | 1.37 | 0.62 | 1.07 | 121 | 2,240 (2,164 / 0 / 75) | 0 | 836,297 | 482 |
+| Medium | Dock (sub + services) | 2.09 / 2.90 | 1.35 | 0.57 | 1.29 | 97 | 1,426 (1,360 / 0 / 65) | 0 | 613,398 | 498 |
+| Medium | Sub interior (mid deck) | 2.09 / 2.92 | 1.36 | 0.61 | 1.31 | 97 | 1,204 (1,160 / 0 / 44) | 0 | 555,369 | 497 |
+| Medium | Open water under station | 2.01 / 2.68 | 1.57 | 0.65 | 0.81 | 144 | 2,736 (2,659 / 0 / 77) | 0 | 799,620 | 488 |
+| Medium | Chapel from the quay | 1.19 / 1.57 | 0.98 | 0.42 | 0.52 | 38 | 554 (526 / 0 / 27) | 0 | 166,301 | 380 |
+| Medium | Chapel nave | 1.28 / 1.71 | 1.03 | 0.44 | 0.61 | 36 | 401 (374 / 0 / 27) | 0 | 188,463 | 392 |
+| Medium | Chapel crypt | 1.22 / 1.66 | 0.94 | 0.41 | 0.61 | 36 | 185 (158 / 0 / 27) | 0 | 96,310 | 384 |
+| High | Hangar overview | 2.26 / 3.05 | 1.46 | 0.75 | 1.55 | 137 | 2,266 (2,190 / 0 / 75) | 0 | 914,045 | 522 |
+| High | Dock (sub + services) | 2.36 / 3.05 | 1.38 | 0.73 | 1.78 | 112 | 1,433 (1,367 / 0 / 65) | 0 | 668,516 | 533 |
+| High | Sub interior (mid deck) | 2.38 / 3.04 | 1.37 | 0.76 | 1.85 | 113 | 1,212 (1,168 / 0 / 44) | 0 | 586,919 | 536 |
+| High | Open water under station | 2.15 / 2.96 | 1.58 | 0.73 | 1.03 | 155 | 2,743 (2,666 / 0 / 76) | 0 | 830,710 | 506 |
+| High | Chapel from the quay | 1.43 / 1.96 | 1.06 | 0.50 | 0.74 | 42 | 586 (559 / 0 / 27) | 0 | 191,436 | 411 |
+| High | Chapel nave | 1.50 / 1.99 | 1.02 | 0.52 | 0.97 | 40 | 417 (390 / 0 / 27) | 0 | 197,962 | 421 |
+| High | Chapel crypt | 1.55 / 2.01 | 1.01 | 0.52 | 1.10 | 40 | 203 (176 / 0 / 27) | 0 | 106,280 | 427 |
+
+- **Against pass 1.** GPU times within 0.05 ms in every view, triangles within 0.5k, and SetPass calls the same in every
+  view but "Chapel from the quay" on Medium and High (one more). Frame times within 0.11 ms, the chapel's within 0.06.
+  The CPU main time reads up to 0.13 ms higher in the station views, where pass 2 changed nothing that runs. Three
+  captures of pass 2's code (before the last review, after it, and this one) differ by as much: Medium's sub interior
+  reads 1.25, 1.24 and 1.36 ms, Low's dock 1.80, 1.91 and 1.85 ms a frame. That is the spread between captures.
+- **Draws.** Two or three more unbatched draws in every view, the station's included: the first version's counts again.
+  Pass 1's capture was the one that lacked them, and neither pass changed what the station views draw, so it is the
+  capture's own variation.
+- **Allocations.** Profiled on Low in the dock view: 254 B/frame in 7.5 allocations (milestone 3's follow-up: 272).
+  Unity's `EventSystem` makes 224 B, the dash page 20 B and URP's light cookies 9 B; nothing else comes from project
+  code. The profile before the final fix found the pouch's top-up at 0.7 B a frame: two allocations every half second
+  the pouch isn't full, about 320 bytes a second (FixLog 193). Pass 1 brought it in and took no profile, so the
+  summary's pass 1 column is corrected.
+- **The server's step with every figure awake** (the `Congregation.Step` profiler marker, read by the `congregationedge`
+  bot in the editor): all six figures on the walking mesh live and awake, most of them still moving at the end, one
+  diver in the nave: 0.046 ms a frame on average and 0.083 ms at worst, over 240 frames (pass 2's two earlier runs:
+  0.044 and 0.073 ms, 0.043 and 0.088 ms). The bot's budget is 0.5 ms on average and 3 ms at worst.
+- **A peer's drawing test** (`Congregation.Draw`, recorded by the co-op client over the whole session): 0.001 ms a frame
+  on average in both `coop` and `cooplag`, over about 50,000 frames each (one in five with a test), and 0.64 and 0.45 ms
+  at worst (the run before: 0.43 and 0.44), inside the same budget. The client is a development build sharing the
+  machine with the editor's host, so its worst frame moves from run to run.
+
 ## Summary across passes (Low tier, worst view)
 
-| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final | M3 first version | M3 final | M3 follow-up |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 | 1.98 | 1.89 | 1.86 | 1.81 |
-| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 | 0.85 | 0.76 | 0.84 | 0.76 |
-| SetPass | 85 | 84 | 83 | 118 | 126 | 127 | 127 | 127 | 127 | 127 |
-| Triangles | 217k | 235k | 166k | 404k | 416k | 404k | 404k | 406k | 406k | 406k |
-| Lit fragment variants | 2,496 | 480 | 256 | — | — | — | — | — | — | — |
-| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) | 0 | 0 | 0 | 0 |
+| | Baseline | Pass 1 | Pass 2 | Playtest E4 | Final (C2) | M2 first version | M2 final | M3 first version | M3 final | M3 follow-up | M4 first version | M4 pass 1 | M4 final |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| Frame ms (this machine) | 1.26 | 1.24 | 1.08 | 1.70 | 1.76 | 1.92 | 1.98 | 1.89 | 1.86 | 1.81 | 1.81 | 1.81 | 1.85 |
+| GPU ms | 0.52 | 0.58 | 0.53 | 0.73 | 0.73 | 0.85 | 0.85 | 0.76 | 0.84 | 0.76 | 0.75 | 0.84 | 0.84 |
+| SetPass | 85 | 84 | 83 | 118 | 126 | 127 | 127 | 127 | 127 | 127 | 127 | 127 | 127 |
+| Triangles | 217k | 235k | 166k | 404k | 416k | 404k | 404k | 406k | 406k | 406k | 406k | 406k | 406k |
+| Lit fragment variants | 2,496 | 480 | 256 | — | — | — | — | — | — | — | — | — | — |
+| Profiled GC from project code | 24 B/frame (HUD) | 0 | 0 | 0 (after FixLog 61) | 0 | 0 (after the `DiverStance` fix) | 0 | 0 | 0 | 0 | 0 | 0.7 B (the pouch's top-up, found in pass 2) | 0 (after FixLog 193) |
 
 ## Manual steps
 

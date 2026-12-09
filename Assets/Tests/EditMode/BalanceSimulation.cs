@@ -84,12 +84,21 @@ namespace SubGame.Tests
             public readonly ExpeditionState State;
             public readonly EconomyService Economy;
             public int Botches;
+            /// <summary>Milestone 4, pass 1 (P1-6): at the chapel, once the Congregation wakes, this share of the divers' time
+            /// goes to holding figures (glancing back, waiting on a flare) instead of salvage...</summary>
+            public float CongregationTax;
+            /// <summary>...and each diver out is taken with this chance, at a random moment after the wake. A crew whose every
+            /// diver out is taken is towed home (D-146); what was stowed before stays in the hold (the forfeit is milestone 7's).</summary>
+            public float TakeChance;
+            public int Takes, CrewTows;
+            private readonly DifficultyDefinition difficulty;
 
             public Crew(GameConfig cfg, int size, DifficultyDefinition difficulty, int seed)
             {
                 this.cfg = cfg;
                 this.size = size;
                 rng = new System.Random(seed);
+                this.difficulty = difficulty;
                 chapel = cfg.FindMap("map_chapel");
                 foundry = cfg.FindMap("map_foundry");
                 tanks = cfg.FindUpgrade("upg_tanks");
@@ -249,13 +258,46 @@ namespace SubGame.Tests
                 {
                     State.subFuel = Mathf.Max(0f, State.subFuel - roundTrip - idle * stay);
                     State.subHull = Mathf.Max(1f, State.subHull - (map == foundry ? FoundryDamage : ChapelDamage));
-                    Haul(map, stay * SiteSeconds(chapel, now) / Mathf.Max(1f, SiteSeconds(map, now)));
+                    float salvage = map == chapel ? CongregationTime(stay) : stay;
+                    Haul(map, salvage * SiteSeconds(chapel, now) / Mathf.Max(1f, SiteSeconds(map, now)));
                 }
 
                 Assert.IsTrue(Economy.EndDive().Success, "home");
                 // Patch with cash on hand; sell for repairs only below 40 % hull.
                 if (State.subHull < Economy.CurrentStats.maxHull * 0.4f) RaiseCash(Economy.QuoteRepair());
                 Economy.RepairHull();
+            }
+
+            /// <summary>The divers' mean salvage time at the chapel with the Congregation (pass 1, P1-6): all of it until the
+            /// figures wake (GameplayLoop §6.2's time on site to Uneasy), the taxed rest after, cut short for a diver taken.</summary>
+            private float CongregationTime(float stay)
+            {
+                if (CongregationTax <= 0f && TakeChance <= 0f) return stay;
+                float wake = 60f * CongregationRules.WakeMinutes(cfg.StirUneasy, cfg.StirPerMinute, chapel.ThreatLevel, difficulty.MonsterAggression);
+                if (stay <= wake) return stay;
+                float after = (stay - wake) * (1f - CongregationTax);
+                float total = 0f;
+                int taken = 0;
+                for (int k = 0; k < Divers; k++)
+                {
+                    float mine = after;
+                    if (rng.NextDouble() < TakeChance)
+                    {
+                        mine = (float)rng.NextDouble() * after;
+                        taken++;
+                    }
+
+                    total += wake + mine;
+                }
+
+                Takes += taken;
+                if (taken == Divers)
+                {
+                    CrewTows++;
+                    Economy.ChargeTow();
+                }
+
+                return total / Divers;
             }
 
             /// <summary>Audit day: the hold goes at the Company rate, then the audit.</summary>
@@ -376,12 +418,13 @@ namespace SubGame.Tests
 
         /// <summary>Runs crews until fired or <see cref="MaxCycles"/>; <paramref name="botch"/> says which (cycle, dive)
         /// goes wrong.</summary>
-        private static Batch Simulate(GameConfig cfg, string label, int size, DifficultyDefinition difficulty, Plan plan, Func<int, int, bool> botch)
+        private static Batch Simulate(GameConfig cfg, string label, int size, DifficultyDefinition difficulty, Plan plan, Func<int, int, bool> botch,
+            float congregationTax = 0f, float takeChance = 0f)
         {
             var batch = new Batch { Label = label };
             for (int run = 0; run < Runs; run++)
             {
-                var crew = new Crew(cfg, size, difficulty, 1000 + run);
+                var crew = new Crew(cfg, size, difficulty, 1000 + run) { CongregationTax = congregationTax, TakeChance = takeChance };
                 var cycles = new List<CycleResult>();
                 for (int c = 1; c <= MaxCycles; c++)
                 {
@@ -509,6 +552,30 @@ namespace SubGame.Tests
             Assert.GreaterOrEqual(chapelOnly.MetRate(2), 0.90, "the chapel alone carries Q2");
             Assert.LessOrEqual(chapelOnly.MetRate(3), 0.10, "a chapel-only crew makes Q3");
             Assert.GreaterOrEqual(withFoundry.MetRate(3), 0.90, "the foundry refit doesn't carry Q3");
+        }
+
+        /// <summary>
+        /// Not a check (milestone 4, pass 1, P1-6): what the Congregation costs, for the owner. A share of the time after the
+        /// figures wake (6.3 minutes into a chapel dive on Diver, §6.2) spent holding them instead of salvaging, and a chance
+        /// per diver per chapel dive of being taken, swept against the targets. How skilled crews are decides where on the
+        /// grid they sit; milestone 6's real sessions will say. Explicit.
+        /// </summary>
+        [Test, Explicit("A tuning report, a minute or two: run it by name"), Timeout(900000)]
+        public void Report_CongregationCost()
+        {
+            var probe = new Crew(config, 3, diver, 0);
+            float wake = CongregationRules.WakeMinutes(config.StirUneasy, config.StirPerMinute, probe.Chapel.ThreatLevel, diver.MonsterAggression);
+            Debug.Log($"[AGENT] balance congregation: the figures wake {wake:0.0} min into a chapel dive (Diver); on site {probe.SiteSeconds(probe.Chapel, probe.Economy.CurrentStats) / 60f:0.0} min (three)");
+            Debug.Log("[AGENT] balance | Crew, plan, tax after the wake, take chance per diver per dive | Q1 met | Q2 met | Q3 met | Q4 met | Q5 met | Cycles passed | Q1 sold/quota (median) | Q3 sold/quota (median) | Foundry by C3 |");
+            foreach (int size in new[] { 1, 3 })
+            {
+                string who = size == 1 ? "solo" : "three";
+                foreach ((float tax, float take) in new[] { (0f, 0f), (0.15f, 0f), (0.3f, 0f), (0.15f, 0.1f), (0.15f, 0.25f), (0.3f, 0.25f) })
+                {
+                    Row(Simulate(config, $"{who}, chapel only, {tax:P0}, {take:P0}", size, diver, Plan.ChapelOnly, NoBotches, tax, take));
+                    Row(Simulate(config, $"{who}, foundry refit, {tax:P0}, {take:P0}", size, diver, Plan.Foundry, NoBotches, tax, take));
+                }
+            }
         }
 
         /// <summary>Not a check (milestone 3): the air model's shape, the solo and duo quota multipliers, and Air Flasks'

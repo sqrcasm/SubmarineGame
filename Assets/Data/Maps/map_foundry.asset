@@ -27,3 +27,4 @@ MonoBehaviour:
   lootCount: {x: 14, y: 18}
   loot: []
   guaranteedLoot: []
+  congregation: 0

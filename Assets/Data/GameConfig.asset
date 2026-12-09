@@ -48,6 +48,13 @@ MonoBehaviour:
   staleHarmSeconds: 120
   drownSeconds: 15
   distressRecoverSeconds: 20
+  figureSpeed: 1.4
+  figureTakeReach: 0.9
+  figureReachPose: 3
+  flareBurnSeconds: 60
+  flarePouch: 4
+  stirUneasy: 25
+  stirPerMinute: 2
   submarineStats: {fileID: 11400000, guid: a678b2572058fcc4caac3d1e228a8689, type: 2}
   items:
   - {fileID: 11400000, guid: 8bada106d027a1a49a8b75521405e7a1, type: 2}
@@ -65,6 +72,7 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 3ed79f99f0d2c904292b7647c659a265, type: 2}
   storeStock:
   - {fileID: 11400000, guid: c8b237c840e49894da69c3dcf498093e, type: 2}
+  - {fileID: 11400000, guid: e21d8cda3d6fb174eb2fdc17af8a2338, type: 2}
   upgrades:
   - {fileID: 11400000, guid: cc15318e0bd19c24ebcc09eebfd3c4ef, type: 2}
   - {fileID: 11400000, guid: a2904f609b3350443ad72a11b4aff0ed, type: 2}

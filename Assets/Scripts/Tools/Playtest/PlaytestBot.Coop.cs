@@ -25,6 +25,9 @@ namespace SubGame.Playtest
     /// Sealing; down, the hatch shuts and the anchor comes up. Home, the crewmate wakes in the station.</item>
     /// <item>A remote pilot's blackout lets go of the helm (R2-5); with the host home in the station the whole crew at sea is
     /// down, so the station's tow brings her in (D-127). The banks' word reaches the pilot, not the host at home.</item>
+    /// <item>Milestone 4: a remote diver's lamp holds a live figure (the server reads their beam from the replicated pitch)
+    /// and their own machine never draws it moving in that beam; a flare they strike reaches them lit with its spawn and
+    /// holds it; unlit, the figure takes them (<see cref="CoopCongregation"/>).</item>
     /// </list>
     /// Two processes on one machine, not two machines: the transport, the replication and every sender check are the real
     /// ones. Loopback alone has no latency, so <c>cooplag</c> plays the same through <see cref="LatencyRelay"/>: 40 ms each
@@ -77,6 +80,26 @@ namespace SubGame.Playtest
         {
             string all = CoopLog();
             return mark < all.Length ? all.Substring(mark) : string.Empty;
+        }
+
+        /// <summary>Where the client's newest STATE line since <paramref name="mark"/> has its own diver, when it stands
+        /// unparented in the world there (milestone 4: the host compares its own copy; the line is to the decimetre).</summary>
+        private bool CoopWorldPosition(int mark, out Vector3 at)
+        {
+            at = Vector3.zero;
+            string since = CoopSince(mark);
+            int i = since.LastIndexOf("STATE ", System.StringComparison.Ordinal);
+            if (i < 0) return false;
+            string line = since.Substring(i).Split('\n')[0];
+            int w = line.IndexOf(" world (", System.StringComparison.Ordinal);
+            if (w < 0) return false;
+            string[] xyz = line.Substring(w + 8).Trim().TrimEnd(')').Split(',');
+            if (xyz.Length != 3) return false;
+            var inv = System.Globalization.CultureInfo.InvariantCulture;
+            const System.Globalization.NumberStyles f = System.Globalization.NumberStyles.Float;
+            if (!float.TryParse(xyz[0], f, inv, out float x) || !float.TryParse(xyz[1], f, inv, out float y) || !float.TryParse(xyz[2], f, inv, out float z)) return false;
+            at = new Vector3(x, y, z);
+            return true;
         }
 
         /// <summary>Waits for the client's log to show <paramref name="text"/> after <paramref name="mark"/>; sets coopSeen.</summary>
@@ -252,7 +275,13 @@ namespace SubGame.Playtest
             yield return Wait(1.0f);
             Check(!d.IsSeated, "the host stands up from the helm");
             remote.DebugPlaceRemote(true, new Vector3(-1.05f, -0.8f, 8.25f), Vector3.zero);
-            yield return Wait(1.5f);
+            for (int k = 0; k < 10; k++)
+            {
+                yield return Wait(0.5f);
+                Transform rp = remote.transform.parent;
+                Log($"  +{(k + 1) * 0.5f:0.0} s the server has the second diver {(rp != null ? "in " + rp.name + " at " + Fmt(remote.transform.localPosition) : "in the world at " + Fmt(remote.transform.position))}");
+                if (rp != null && Vector3.Distance(remote.transform.localPosition, new Vector3(-1.05f, -0.8f, 8.25f)) < 0.5f && k >= 2) break;
+            }
             Log($"  the second diver by the helm: boat-local {Fmt(sub.transform.InverseTransformPoint(remote.transform.position))}, " +
                 $"{Vector3.Distance(remote.transform.position, seat.transform.position):0.0} m from the seat, parented {remote.transform.IsChildOf(sub.transform)}, " +
                 $"down {remote.IsDead}, the seat {(seat.IsOccupied ? "held by " + seat.Occupant : "free")}");
@@ -288,10 +317,14 @@ namespace SubGame.Playtest
             yield return CoopAwait(mark, "dead=False", 5f);
             Check(!remote.IsDead && coopSeen, $"the remote pilot wakes in the station ({t:0} s)");
 
+            // ---- 6. the Congregation with a remote crewmate (milestone 4); it ends with the crewmate leaving
+            ulong remoteId = remote.OwnerClientId;
+            yield return CoopCongregation(remote);
+
             Log("  the client's log:\n" + CoopLog());
             if (coopRelay != null)
                 Log($"  the relay forwarded {coopRelay.Forwarded} datagrams and dropped {coopRelay.Dropped}; the round trip now " +
-                    $"{(transport != null ? transport.GetCurrentRtt(remote.OwnerClientId) : 0)} ms");
+                    $"{(transport != null ? transport.GetCurrentRtt(remoteId) : 0)} ms");
             StopCoopClient();
         }
     }

@@ -79,6 +79,23 @@ namespace SubGame.Core
         [SerializeField, Min(1f)] private float distressRecoverSeconds = 20f;
 
         [Header("Registries")]
+        [Header("The Congregation (GameplayLoop §7, milestone 4)")]
+        [Tooltip("A live figure's pace while nothing lights it (m/s). The lead boots manage 0.62 on the bottom.")]
+        [SerializeField, Min(0.1f)] private float figureSpeed = 1.4f;
+        [Tooltip("An unlit figure this close across the floor takes the diver (m).")]
+        [SerializeField, Min(0.1f)] private float figureTakeReach = 0.9f;
+        [Tooltip("Within this of the diver it is after, a figure reaches out (m); the pose changes only while nothing lights it.")]
+        [SerializeField, Min(0f)] private float figureReachPose = 3f;
+        [SerializeField, Min(5f)] private float flareBurnSeconds = 60f;
+        [Tooltip("Flares a diver's pouch holds, filled from the boat's stores whenever the diver is dry in good air.")]
+        [SerializeField, Min(0)] private int flarePouch = 4;
+
+        [Header("The Stir's time on site (GameplayLoop §6.2), until milestone 5 builds the Stir")]
+        [Tooltip("Ruin monsters start moving at Uneasy: the Congregation wakes when the time on site alone would reach it.")]
+        [SerializeField, Min(1f)] private float stirUneasy = 25f;
+        [Tooltip("The Stir a minute on site, times the map's threat and the difficulty's monster aggression.")]
+        [SerializeField, Min(0.01f)] private float stirPerMinute = 2f;
+
         [SerializeField] private SubmarineStatsDefinition submarineStats;
         [SerializeField] private List<ItemDefinition> items = new List<ItemDefinition>();
         [SerializeField] private List<ItemDefinition> storeStock = new List<ItemDefinition>();
@@ -121,6 +138,13 @@ namespace SubGame.Core
         public float StaleHarmSeconds => staleHarmSeconds;
         public float DrownSeconds => drownSeconds;
         public float DistressRecoverSeconds => distressRecoverSeconds;
+        public float FigureSpeed => figureSpeed;
+        public float FigureTakeReach => figureTakeReach;
+        public float FigureReachPose => figureReachPose;
+        public float FlareBurnSeconds => flareBurnSeconds;
+        public int FlarePouch => flarePouch;
+        public float StirUneasy => stirUneasy;
+        public float StirPerMinute => stirPerMinute;
         public SubmarineStatsDefinition SubmarineStats => submarineStats;
         public IReadOnlyList<ItemDefinition> Items => items;
         public IReadOnlyList<ItemDefinition> StoreStock => storeStock;
@@ -205,6 +229,21 @@ namespace SubGame.Core
             staleHarmSeconds = staleHarm;
             drownSeconds = drown;
             distressRecoverSeconds = recover;
+        }
+
+        public void EditorSetupStir(float uneasy, float perMinute)
+        {
+            stirUneasy = uneasy;
+            stirPerMinute = perMinute;
+        }
+
+        public void EditorSetupCongregation(float speed, float takeReach, float reachPose, float flareBurn, int pouch)
+        {
+            figureSpeed = speed;
+            figureTakeReach = takeReach;
+            figureReachPose = reachPose;
+            flareBurnSeconds = flareBurn;
+            flarePouch = pouch;
         }
 
         public void EditorSetupContract(int quota, float growth, int step, int dives, float[] crewMultipliers, float broker,

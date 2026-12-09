@@ -24,6 +24,8 @@ namespace SubGame.EditorTools
             public float Kg;
             public bool NotStocked;
             public bool TwoHanded;
+            public int Units;
+            public string UnitLabel;
         }
 
         public static readonly (string id, string mesh)[] ScrapMeshes =
@@ -54,8 +56,10 @@ namespace SubGame.EditorTools
             new ItemSpec { Id = "scrap_thurible", Name = "Thurible", Desc = "A censer on three chains. The lid is packed with something that isn't incense.", Category = ItemCategory.Scrap, Value = new Vector2Int(45, 85), Kg = 2.5f },
             new ItemSpec { Id = "scrap_lectern_eagle", Name = "Lectern Eagle", Desc = "Brass, wings spread to carry the Book, broken off its column. Both hands, and mind your back.", Category = ItemCategory.Scrap, Value = new Vector2Int(220, 320), Kg = 32f, TwoHanded = true },
             new ItemSpec { Id = "supply_patch_kit", Name = "Hull Patch Kit", Desc = "Rivets, sealant and a prayer. The crew patches the worst leak when the hull drops below a third (+25 %).", Category = ItemCategory.Supply, Price = 80, Kg = 8f },
+            // Stocked from milestone 4: a bundle puts six flares in the stores, and each diver's pouch draws up to four from
+            // them whenever the diver is dry in good air (D-145). A flare holds the Congregation (GameplayLoop §7).
+            new ItemSpec { Id = "supply_flares", Name = "Flare Bundle", Desc = "Six magnesium flares. Each diver's pouch takes four from the stores. Stone does not move in their light.", Category = ItemCategory.Supply, Price = 35, Kg = 2f, Units = 6, UnitLabel = "flares" },
             // Not stocked (CR-22): nothing in the game uses them yet, so the locker doesn't sell them. The assets stay.
-            new ItemSpec { Id = "supply_flares", Name = "Flare Bundle", Desc = "Six magnesium flares. The dark is very large.", Category = ItemCategory.Supply, Price = 35, Kg = 2f, NotStocked = true },
             new ItemSpec { Id = "supply_lamp_cells", Name = "Spare Lamp Cells", Desc = "Fresh accumulator cells for the hand lamps.", Category = ItemCategory.Supply, Price = 45, Kg = 3f, NotStocked = true },
             new ItemSpec { Id = "supply_rations", Name = "Ration Crate", Desc = "Tinned fish, hard tack, chicory. Morale is a resource.", Category = ItemCategory.Supply, Price = 20, Kg = 10f, NotStocked = true },
         };
@@ -78,6 +82,7 @@ namespace SubGame.EditorTools
                 var item = BuildUtil.LoadOrCreate<ItemDefinition>($"{Root}/Items/{spec.Id}.asset");
                 item.EditorSetup(spec.Id, spec.Name, spec.Desc, spec.Category, spec.Value, spec.Price, spec.Kg);
                 item.EditorSetTwoHanded(spec.TwoHanded);
+                item.EditorSetUnits(spec.Units > 0 ? spec.Units : 1, spec.UnitLabel);
                 EditorUtility.SetDirty(item);
                 allItems.Add(item);
                 if (spec.Category == ItemCategory.Supply && !spec.NotStocked) stock.Add(item);
@@ -135,6 +140,11 @@ namespace SubGame.EditorTools
                 new LootEntry(I("scrap_idol"), 3f, 3),
             }, new List<ItemDefinition> { I("scrap_lectern_eagle") });
             maps[1].EditorSetupLoot(new Vector2(1.8f, 2.3f), new Vector2Int(14, 18), new List<LootEntry>(), new List<ItemDefinition>());
+            // The monster rosters (GameplayLoop §12). The chapel's Congregation (milestone 4, D-143): three of its seven
+            // interior stone figures are alive on a dive, picked at every launch. The foundry's Stoker waits for milestone 8.
+            maps[0].EditorSetupRoster(3);
+            maps[1].EditorSetupRoster(0);
+            maps[2].EditorSetupRoster(0);
 
             // The last column is the quota multiplier (milestone 1): it compounds with the scrap price multiplier.
             var difficulties = new List<DifficultyDefinition>
@@ -169,6 +179,16 @@ namespace SubGame.EditorTools
             // At zero (D-124): a 60 s bail-out bottle (recharged in 10 s); a stale cabin is a headache for 90 s, then harm
             // fills the distress meter in 120 s; drowning fills it in 15 s; fresh air drains it in 20 s.
             config.EditorSetupBreath(60f, 10f, 90f, 120f, 15f, 20f);
+            // The Congregation (GameplayLoop §7, milestone 4, D-143, D-144): an unlit figure walks 1.4 m/s, a little over
+            // twice the lead boots' 0.62 on the bottom, so a diver can't outwalk one but has a few seconds to look away;
+            // it takes a diver from 0.9 m and reaches out from 3 m. A helmet lamp holds one wherever its light reaches it (the
+            // lamp's own cone, 14 m and 62 degrees across: DiverController.LampReach); a flare holds everything its light reaches
+            // (its own range, 8 m) while it gives any light, about a minute. The pouch holds four flares.
+            config.EditorSetupCongregation(1.4f, 0.9f, 3f, 60f, 4);
+            // The Stir's time on site (GameplayLoop §6.2): +2 a minute × the map's threat × the difficulty's aggression, ruin
+            // monsters moving from Uneasy at 25. Until milestone 5 builds the Stir this alone wakes the Congregation (pass 1,
+            // P1-1): 6.3 minutes after the anchor at the chapel on Diver, 10.4 on Salvager, 3.9 on Abyssal.
+            config.EditorSetupStir(25f, 2f);
             EditorUtility.SetDirty(config);
             AssetDatabase.SaveAssets();
             BuildUtil.Log($"data: {allItems.Count} items, {upgrades.Count} upgrades, {maps.Count} maps, {difficulties.Count} difficulties");

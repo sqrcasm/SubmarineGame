@@ -52,3 +52,4 @@ MonoBehaviour:
     minTier: 3
   guaranteedLoot:
   - {fileID: 11400000, guid: 1e2ec5c3e79a2f746bba829424e8d0e9, type: 2}
+  congregation: 3

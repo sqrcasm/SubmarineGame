@@ -44,6 +44,26 @@
   "seconds": 9.0,
   "short_term_db": -9.35
  },
+ "BellToll_00": {
+  "peak_db": -1.41,
+  "seconds": 8.451,
+  "short_term_db": -9.55
+ },
+ "BellToll_01": {
+  "peak_db": -1.41,
+  "seconds": 8.216,
+  "short_term_db": -10.7
+ },
+ "BookClose_00": {
+  "peak_db": -1.41,
+  "seconds": 0.6,
+  "short_term_db": -16.16
+ },
+ "BookOpen_00": {
+  "peak_db": -1.94,
+  "seconds": 0.905,
+  "short_term_db": -17.32
+ },
  "BottleValve_00": {
   "peak_db": -1.94,
   "seconds": 0.639,
@@ -208,6 +228,16 @@
   "peak_db": -1.01,
   "seconds": 2.6,
   "short_term_db": -9.97
+ },
+ "FlareStrike_00": {
+  "peak_db": -1.94,
+  "seconds": 2.049,
+  "short_term_db": -12.82
+ },
+ "FlareStrike_01": {
+  "peak_db": -1.94,
+  "seconds": 2.103,
+  "short_term_db": -13.39
  },
  "FootstepGrate_00": {
   "peak_db": -1.01,
@@ -484,6 +514,11 @@
   "seconds": 8.0,
   "short_term_db": -11.13
  },
+ "Loop_FlareBurn": {
+  "peak_db": -3.1,
+  "seconds": 6.0,
+  "short_term_db": -16.67
+ },
  "Loop_Flow": {
   "peak_db": -1.94,
   "seconds": 8.0,
@@ -498,6 +533,11 @@
   "peak_db": -1.94,
   "seconds": 8.0,
   "short_term_db": -14.95
+ },
+ "Loop_StoneGrind": {
+  "peak_db": -2.5,
+  "seconds": 5.0,
+  "short_term_db": -8.09
  },
  "MetalCreak_00": {
   "peak_db": -1.94,
@@ -548,6 +588,21 @@
   "peak_db": -1.41,
   "seconds": 4.902,
   "short_term_db": -9.42
+ },
+ "PageTurn_00": {
+  "peak_db": -2.5,
+  "seconds": 0.715,
+  "short_term_db": -16.33
+ },
+ "PageTurn_01": {
+  "peak_db": -2.5,
+  "seconds": 0.692,
+  "short_term_db": -18.76
+ },
+ "PageTurn_02": {
+  "peak_db": -2.5,
+  "seconds": 0.707,
+  "short_term_db": -17.8
  },
  "PickUp_00": {
   "peak_db": -1.01,
@@ -643,6 +698,16 @@
   "peak_db": -1.01,
   "seconds": 1.2,
   "short_term_db": -15.12
+ },
+ "StoneTake_00": {
+  "peak_db": -1.41,
+  "seconds": 3.482,
+  "short_term_db": -10.58
+ },
+ "StoneTake_01": {
+  "peak_db": -1.41,
+  "seconds": 3.992,
+  "short_term_db": -10.52
  },
  "SwimStroke_00": {
   "peak_db": -1.01,

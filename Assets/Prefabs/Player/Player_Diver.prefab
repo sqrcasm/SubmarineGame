@@ -376,6 +376,7 @@ GameObject:
   - component: {fileID: 7844415123929022549}
   - component: {fileID: 3420128970447431629}
   - component: {fileID: 7785153557244615137}
+  - component: {fileID: 2132496833495075215}
   m_Layer: 6
   m_Name: Player_Diver
   m_TagString: Untagged
@@ -561,6 +562,7 @@ MonoBehaviour:
   seatedYawLimit: 115
   standingEyeHeight: 1.72
   seatedEyeHeight: 1.28
+  wristGlancePitch: 44
 --- !u!114 &7750893103886657335
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -977,6 +979,22 @@ MonoBehaviour:
   behindWrist: 0.05
   dialRoll: 20
   scale: 1.25
+--- !u!114 &2132496833495075215
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 8961233676145467989}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7466208f5ef937b46a1a92c6c7339ae4, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::SubGame.DiverFlares
+  ShowTopMostFoldoutHeaderGroup: 1
+  flarePrefab: {fileID: 4934042186094729576, guid: 4a56c7b2d1ab3754588088901d6da3ed, type: 3}
+  toss: 2.2
+  strikeInterval: 1.2
 --- !u!1001 &1511704702967559203
 PrefabInstance:
   m_ObjectHideFlags: 0

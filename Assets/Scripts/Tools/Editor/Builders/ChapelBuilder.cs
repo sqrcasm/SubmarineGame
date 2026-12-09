@@ -136,14 +136,9 @@ namespace SubGame.EditorTools
                 yield return new Piece(broken ? "SM_Chapel_PewBroken" : "SM_Chapel_Pew", new Vector3(2.3f, 0f, z), i == 6 ? -8f : 0f, shadows: false);
             }
 
-            // The congregation in stone: hooded figures standing and kneeling where no one would put a statue.
-            yield return new Piece("SM_Chapel_FigureKneel", new Vector3(1.6f, 0f, 19.0f));
-            yield return new Piece("SM_Chapel_Figure", new Vector3(3.45f, 0f, 10.9f), 90f);
-            yield return new Piece("SM_Chapel_Figure", new Vector3(0f, 0.4f, 31.75f), 180f);
-            yield return new Piece("SM_Chapel_Figure", new Vector3(21.4f, 0f, 17.4f), 180f);
-            yield return new Piece("SM_Chapel_FigureKneel", new Vector3(12.7f, 0f, 9.9f), 90f, snap: true);
-            yield return new Piece("SM_Chapel_Figure", new Vector3(-1.1f, -3.1f, 29.9f), 130f);
-            yield return new Piece("SM_Chapel_FigureKneel", new Vector3(6.0f, 0f, 26.0f), 90f);
+            // The congregation in stone: hooded figures standing and kneeling where no one would put a statue. The seven
+            // inside are the Congregation's networked figures since milestone 4 (CongregationBuilder.Figures, placed after
+            // the furniture); the one on the path outside the porch is only ever stone.
             yield return new Piece("SM_Chapel_Figure", new Vector3(1.4f, 0f, -6.5f), snap: true);
             // Fallen stone.
             yield return new Piece("SM_Chapel_Rubble_1", new Vector3(-2.9f, 0f, 11.4f));
@@ -297,8 +292,12 @@ namespace SubGame.EditorTools
 
             int loot = PlaceLoot(root, map);
             int bio = PlaceGlow(root);
+            // The Congregation (milestone 4): the figures' spots, the walking mesh and the director.
+            var figure = AssetDatabase.LoadAssetAtPath<GameObject>(CongregationBuilder.FigurePath);
+            if (figure == null) figure = CongregationBuilder.BuildFigurePrefab();
+            string congregation = CongregationBuilder.PlaceInChapel(root, map, figure.GetComponent<CongregationFigure>());
             return $"chapel: {pieces} pieces, {tris} tris at LOD0, {loot} loot points, {bio} glow cards ({bioCleared} open-water cards cleared), " +
-                   $"marker at {Site.Moored}";
+                   $"marker at {Site.Moored}; {congregation}";
         }
 
         private static Scene EnsureScene()

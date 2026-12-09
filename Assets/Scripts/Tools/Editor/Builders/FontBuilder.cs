@@ -9,7 +9,9 @@ namespace SubGame.EditorTools
     /// <summary>
     /// Playtest pass C (C2): imports Barlow Condensed and VT323 (SIL OFL 1.1, google/fonts) from Art/FontSource into
     /// Assets/UI/Fonts and builds dynamic SDF font assets in Resources/Fonts, pre-populated with the printable ASCII set plus
-    /// the few symbols the UI uses (the advanced text generator needs dynamic assets).
+    /// the few symbols the UI uses (the advanced text generator needs dynamic assets). The diver's manual (D-157) adds EB
+    /// Garamond, regular and bold (SIL OFL 1.1, the EB Garamond Project Authors), set in its pages; Art/FontSource has the
+    /// WOFF2 originals and woff2_to_ttf.cjs, which unpacked them to the TTFs used here.
     /// </summary>
     public static class FontBuilder
     {
@@ -23,6 +25,8 @@ namespace SubGame.EditorTools
             ("barlowcondensed_BarlowCondensed-SemiBold.ttf", "BarlowCondensed-SemiBold.ttf", "BarlowCondensed-SemiBold SDF"),
             ("barlowcondensed_BarlowCondensed-Bold.ttf", "BarlowCondensed-Bold.ttf", "BarlowCondensed-Bold SDF"),
             ("vt323_VT323-Regular.ttf", "VT323-Regular.ttf", "VT323 SDF"),
+            ("ebgaramond_EBGaramond-Regular.ttf", "EBGaramond-Regular.ttf", "EBGaramond-Regular SDF"),
+            ("ebgaramond_EBGaramond-Bold.ttf", "EBGaramond-Bold.ttf", "EBGaramond-Bold SDF"),
         };
 
         [MenuItem("SubGame/Build/Fonts")]
@@ -30,7 +34,7 @@ namespace SubGame.EditorTools
         {
             Directory.CreateDirectory(FontFolder);
             Directory.CreateDirectory(AssetFolder);
-            foreach (string lic in new[] { "barlowcondensed_OFL.txt", "vt323_OFL.txt" })
+            foreach (string lic in new[] { "barlowcondensed_OFL.txt", "vt323_OFL.txt", "ebgaramond_OFL.txt" })
             {
                 string src = Path.Combine(Source, lic);
                 if (File.Exists(src)) File.Copy(src, Path.Combine(FontFolder, lic.Replace("_OFL", "-OFL")), true);

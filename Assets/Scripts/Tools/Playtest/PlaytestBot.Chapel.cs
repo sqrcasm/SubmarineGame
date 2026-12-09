@@ -848,11 +848,18 @@ namespace SubGame.Playtest
             yield return Wait(0.3f);
         }
 
-        /// <summary>A shot from a copy of the player's camera (same pipeline, same water) placed anywhere.</summary>
+        /// <summary>A milestone 2 shot from a copy of the player's camera placed anywhere.</summary>
         private IEnumerator M2Free(string name, Vector3 position, Vector3 look)
         {
+            if (string.IsNullOrEmpty(m2Tag)) yield break;
+            yield return FreeShot(Path.Combine(M2Dir(), name + ".jpg"), position, look);
+        }
+
+        /// <summary>A shot from a copy of the player's camera (same pipeline, same water) placed anywhere.</summary>
+        private IEnumerator FreeShot(string path, Vector3 position, Vector3 look)
+        {
             DiverController d = DiverController.Local;
-            if (string.IsNullOrEmpty(m2Tag) || d == null || d.PlayerCamera == null) yield break;
+            if (d == null || d.PlayerCamera == null) yield break;
             GameObject camGo = Instantiate(d.PlayerCamera.gameObject);
             foreach (AudioListener l in camGo.GetComponentsInChildren<AudioListener>()) Destroy(l);
             foreach (Light l in camGo.GetComponentsInChildren<Light>()) Destroy(l);
@@ -868,7 +875,7 @@ namespace SubGame.Playtest
                 yield return null;
             }
 
-            yield return ShotTo(Path.Combine(M2Dir(), name + ".jpg"));
+            yield return ShotTo(path);
             Destroy(camGo);
         }
     }

@@ -531,3 +531,163 @@ a critique beside it.
     project code. The save at sea costs 0.03 ms of the main thread every 10 s.
 - **Open.** Two real machines with players (milestone 6); the server checking the positions its classing now relies on;
   LOD2's decimated gauntlet sits 1–3 mm off the strap at a distance.
+
+## 2026-11-09 — Milestone 4: the Congregation (`feature/congregation`)
+
+The fourth milestone of `GameplayLoop.md` §14: the Sunken Chapel's monster, whose one rule is "moves only when no lamp is
+on it. Your lamp is your gaze; flares buy time" (§7). Built, then put through two improvement passes; the second found no
+BLOCKER or MAJOR, so there was no third. The owner's request was "move onto thing to do", so the scope came from
+GameplayLoop §7, §9 and §14. The running log, file by file, is `Milestones/M4_Congregation.md`, and each pass has a
+critique beside it.
+
+- **The figures (D-143).** The chapel's seven hooded stone figures inside are networked statues. At each launch for the
+  chapel three are live, picked at random among the six spots the walking mesh reaches, and nothing tells which until
+  one has moved. The team's `GazeMonster` froze while one camera saw it, and the server can't see a camera, so the
+  Congregation is new.
+- **The rule (D-144, D-150, D-151, D-155).**
+  - A live figure is held while light reaches its hood, chest or knees (or its hands, once it reaches) with nothing in
+    between: any crewmate's burning helmet lamp, within the lamp's own range and cone (14 m, 62°), or a burning flare's
+    light (8 m) for as long as it gives any.
+  - Unlit, it walks 1.4 m/s on the chapel's walking mesh toward the nearest diver inside. A kneeler rises, and within
+    3 m it reaches out. Within 0.9 m it takes the diver: milestone 3's blackout (D-146), "Stone hands close on your
+    helmet." A diver outside the chapel is nobody's quarry.
+  - The server decides, each frame before the walking agent moves. Every other peer draws a figure still while it sees
+    a light on it itself, and shows nothing the server changes before it has tested the figure that frame, so a crewmate
+    never sees stone move in their own beam while their look is on its way. A crewmate's look is replicated whole and
+    held to what their body could be doing.
+- **Waking (D-149, D-154).** The live figures wake when the time on site would make the Stir Uneasy (6.25 minutes at the
+  chapel on Diver), counted from the first mooring until the boat is home, and the fallen bell in the crypt tolls once.
+- **Flares (D-145, D-153).** A Flare Bundle ($35) puts six in the boat's stores; each diver's belt pouch takes four
+  whenever they are dry in good air; F strikes one and tosses it ahead. It burns 60 s in a deep red and holds what its
+  light reaches; the spent stick marks a room until the boat is home. A pouch's flares always end up back in the stores.
+- **Sound.** Stone grinding while a figure moves, cut off dead when a light finds it; the take in the helmet; the flare's
+  strike and burn; the bell's toll; and the diver's breathing quickening when a figure nothing holds moves within 7 m.
+- **Balance** (`BalanceSimulation.Report_CongregationCost`). The figures wake halfway into a 12.1-minute chapel dive. The
+  intended crew keeps every target. Solo, the chapel-only Q3 falls from 7% to 0–1% (its target is at most 10%); with the
+  foundry refit Q3 holds at 100% until takes are frequent, and is 84% at the worst corner.
+- **The passes.**
+  - Pass 1 found four MAJORs and fixed them:
+    - the rood screen's collider closed its tracery, so the light test saw a wall;
+    - a crewmate who left took their pouch's flares;
+    - an unlit figure could shove a held one along;
+    - the figures woke the moment a diver stepped into the porch.
+    - It also replicated a crewmate's whole look, and added the edge-case scenario `congregationedge`. Its retest found a
+      Netcode bug: the host could keep a crewmate where a long jump's slide stopped, 271 m from where they stood. A
+      diver's transform is resent after any jump now.
+  - Pass 2's new reviewer found that some of pass 1's fixes didn't do what they said, and that three new checks couldn't
+    fail. It:
+    - held the look to the body;
+    - kept the wake's clock running with the anchor up;
+    - had every peer test a figure before showing any change from the server;
+    - made the screen, shove and co-op checks real, and checked the fear breathing;
+    - measured the server's step with every figure awake;
+    - resends a diver's transform once they stop.
+  - A third reviewer then read pass 2's own fixes and found six MINORs and four POLISH items, nine fixed: a slow turn
+    that slipped past the client's test, the rest resend going out mid-turn, a look slack that clipped honest fast turns
+    (now 90°), and three checks that claimed or shared more than they should. The tenth is Netcode's own partial-axis
+    fill, which leaves an axis short on other machines while a diver moves on; it waits for milestone 6.
+  - The final run found two more: the shove check asked the back figure to stay unlit, where it edged into the lamp's
+    reach and was held, which is the rule; and since pass 1 the pouch's top-up had made a closure every half second. Both
+    fixed, then everything ran again.
+- **Records.** FixLog 163–194, DecisionLog D-143–D-156, `Milestones/M4_Pass_1_Critique.md` and `M4_Pass_2_Critique.md`,
+  screenshots in `Milestones/M4_Screenshots/`. `GameplayLoop.md` §7, §9, §12, §13 and §14 are updated. PerfReport has the
+  first version's capture, pass 1's and the final one ("Milestone 4").
+- **Verification, on the final code.**
+  - Compile 0 errors.
+  - EditMode 117/117 (103 before the milestone), plus 6 explicit sweeps.
+  - PlayMode 18/18 (16 before). The Congregation's test, the one §14 asks for, drives a dive on real input: the lamp
+    holds the figure, looked away from it comes, a flare holds it, the take, the tow. The edge-case test plays the screen,
+    the shove, a flare's last half second, the pouch and a quit with flares at sea.
+  - All 18 bots pass with 0 failures and 0 errors: `congregation`, `congregationedge`, `coop` and `cooplag` (the
+    remote's machine checks the rule on its own copy, by the playtests' own light test, through a relay with 40 ms each
+    way), and the 14 older scenarios with the Congregation asleep (D-147). The `diver` bot needed a second run: in the
+    full run one of its frame-timing gates caught a single frame at the turn in place (one foot contact drifted 2.4 cm,
+    the gate is 2), and alone on the idle machine its worst contact was 0.8 cm.
+  - Perf: frame times within 0.11 ms of pass 1 in every view; 254 B/frame on Low, none of it the milestone's; the
+    server's step 0.046 ms a frame with every figure awake, a peer's drawing test 0.001 ms (PerfReport, "Milestone 4").
+- **Open.**
+  - The figures' stone is the walls' masonry, courses and all (P2-6): a carved-stone scan would be a new CC0 download,
+    the owner's call.
+  - Netcode's partial-axis fill (R2-11) goes with milestone 6's two real machines.
+  - Milestone 5: the Stir's "Stirred" speeding them, and lamp cells (D-148). Milestone 7: the body a take leaves.
+
+## 2026-12-07 — The diver's manual (`feature/congregation`)
+
+The owner asked for an in-game book that teaches the game: an instructions book the player opens and pages through,
+styled after a reference picture of an antique open book (tooled leather, pewter corners, parchment, a ribbon, justified
+serif text on the left page and a sepia ink plate on the right). The art, the text and the plates are original, and all
+of it is made by script; nothing was downloaded.
+
+- **Finding it (D-157).** The book lies open on an iron lectern on the port deck, ahead and to the left of the spawn
+  points and facing them, clear of the walk to the gangway and of the launch checklist. Interact there opens it ("Read
+  the diver's manual"). The pause plate's new MANUAL row (after SETTINGS) opens it anywhere, and shutting it from there
+  goes back to the plate.
+- **Reading it.** Nine spreads: a title page with the contents, then one chapter per spread, each with its text on the
+  left and its plate on the right.
+  - The chapters: I The Station, II The Boat (the helm and the seven-step launch checklist), III Diving and the Air
+    Banks, IV Salvage and Selling, V The Quota, VI The Sunken Chapel (the figures, the lamp and flares), VII Diving
+    Together, VIII Keys at a Glance.
+  - A/D, the arrows, Page Up/Down, the mouse wheel and a click on either page turn a leaf, and so do the d-pad and the
+    shoulders on a pad. Home goes back to the contents, and the contents page's links open their chapter. Esc, E or the
+    pad's B shuts it.
+  - The leaf folds over the spine with a shade across the page it uncovers, to the sound of a page turning; the boards
+    knock open and shut. The three sounds are synthesized by `make_audio.py manual`.
+- **Solo and crew (D-158).** Solo, the open book stops the world like the pause plate (time and the listener; the
+  book's own sounds play through). In a crew it stops nothing: each diver has their own copy, their diver stands still
+  while they read, and the dive goes on.
+- **The keys are the bindings (D-160).** The text names actions, not keys, and every page writes the names of the device
+  last used (E or X, SPACE/CTRL or A/B), redrawn when the player picks up the other one. Nothing in the prose is typed
+  by hand, and the EditMode tests hold it to that.
+- **The facts.** Every fact was taken from the code, the bindings and `GameplayLoop.md`. Where they disagree the book
+  says what the code does (D-161). For the owner, the disagreements found on the way:
+  - a flare holds figures within 8 m, not D-145's 6 m;
+  - a tow from a dry tank or a downed crew keeps the hold (GameplayLoop §3 and §6.6 say it is forfeit; only a breach
+    empties it);
+  - patch kits apply themselves below 30% hull (GameplayLoop says by hand);
+  - the board shows the chapel at 140 m, while the collar is about 100 m down;
+  - the code's defaults for starting fuel and quota growth (35%, ×1.5) differ from the shipped data (70%, ×1.8), and the
+    roles table's crew multipliers (×0.6, ×0.85) from the data's ×0.65;
+  - the chalkboard says the Foundry is open, with nothing to dive there;
+  - ALARM CAPTIONS saves but nothing reads it, and the pick-up prompt always says "G to drop", even on a pad.
+- **The art (D-159).**
+  - `make_manual.py` paints the open book at 2964 × 2212 with its page rectangles (`T_Manual_Book.layout.json`), the
+    two turning leaves, a vignette and the ornamental divider.
+  - `build_manual_plates.py` renders each chapter's plate in Blender from the game's own models and inks it in sepia
+    line and hatching, in a double-rule frame with an "S3" monogram: the hangar with the boat in her cradle; the
+    station's pump, a terminal and the stores; the boat at the gangway with the checklist board; a diver on the chapel
+    quay reading the wrist gauge; the eight salvage pieces on Marta's counter; the expedition board and its notices; the
+    hooded figures among the pews with a burning flare; two divers at the hatch; and a diver's portrait. Some scenes are
+    rearranged for the picture (01's stores are brought forward, 06's bell is moved up from the crypt).
+  - `build_manual_lectern.py` builds the lectern (`SM_Prop_Manual`, 900 triangles, one texture set) with the open book
+    on it: the left page greeked, the right one a plate. `SceneBuilder.UpgradeManualLectern` places it in the scene
+    without a full rebuild.
+  - `ManualBuilder` (run by `ContentPipeline`) imports the art and fills `Resources/ManualAssets`.
+- **The type.** EB Garamond Regular and Bold (SIL OFL 1.1), as TextCore font assets made by `FontBuilder` like the UI's
+  other two faces. It came from the HyperFrames plugin's `code-editorial` frame preset on this machine, as WOFF2, which
+  `Art/FontSource/woff2_to_ttf.cjs` decodes to TTF. The body is 0.017 of the book's height, and every other size and
+  space on a page follows it; a page sets smaller only as far as it must to clear its folio.
+- **Tests.**
+  - EditMode `ManualContentTests` (6): every key placeholder is an action bound on the keyboard and on a pad, no key is
+    written into the prose, every link leads to a spread, the contents lists every chapter in order, the chapters are
+    numbered, and every spread has its plate and the book its art.
+  - The `book` bot and its PlayMode test drive it on real input: the lectern's prompt and E, the solo pause and the
+    frozen diver, every spread read for missing key names, type running into the folio and the right plate, every
+    turning key, the wheel, clicks, a second press or wheel tick while a leaf turns, a contents link, Esc and E, the
+    pause row, and the pad's buttons and names. It takes the screenshots in `Docs/Screenshots/Manual/`.
+  - The `coopbook` bot opens the book on the host with the player build as a second diver: the world doesn't stop, the
+    crewmate still moves on the host's screen, and the book turns.
+- **Records.** DecisionLog D-157–D-161, FixLog 195–200, Credits (EB Garamond), `GameplayLoop.md` §12 (teaching the
+  loop), screenshots in `Docs/Screenshots/Manual/`.
+- **Verification.**
+  - Compile 0 errors (its three warnings are in other files).
+  - EditMode 123/123 on the final code (117 before; the 6 new are `ManualContentTests`), plus 6 explicit sweeps.
+  - PlayMode 19/19 (18 before), on the code before FixLog 199 (`run_235506_612`, 57 minutes), and the manual's test
+    again alone on the final code.
+  - Bots: `book` (97 checks) and `coopbook` pass on the final code; `book`'s two checks for a second turn fail with the
+    old turn and pass with the new. Of the 22 older scenarios, the 13 with a PlayMode test passed in it, and the other
+    9 (`ui`, `station`, `edge`, `views`, `hero`, `wrist`, `diver`, `coop` and `cooplag`) as bots with 0 failures and 0
+    errors. Run one after another, `ui`, `station` and `cooplag` each first failed two checks that read the ledger the
+    run before had left (a full tank, the test scrap sold, an audit day), and passed from a new ledger.
+- **Open.**
+  - The pause plate's TEXT SIZE doesn't scale the book: a page is a fixed layout, and its type follows the book's size.
+  - The disagreements above are the owner's to settle; the book follows the code.

@@ -96,6 +96,7 @@ namespace SubGame.EditorTools
             yield return Pbr("M_Env_Silt", "Silt", 8.0f, 2.0f, 0.9f, new Color(0.55f, 0.52f, 0.48f));
             yield return Lit("M_Prop_Signs", "Props/T_Prop_Signs");
             yield return Lit("M_Prop_Notices", "Props/T_Prop_Notices");
+            yield return Lit("M_Prop_Manual", "Props/T_Prop_Manual");   // the manual on its lectern (D-157)
         }
 
         public static string BuildAll()

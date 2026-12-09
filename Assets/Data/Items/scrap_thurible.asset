@@ -21,5 +21,7 @@ MonoBehaviour:
   buyPrice: 0
   weightKg: 2.5
   twoHanded: 0
+  unitsPerPurchase: 1
+  unitLabel: 
   icon: {fileID: 0}
   worldPrefab: {fileID: 4753597692891491045, guid: ea2bfe51e3ffd98449fb6f2798834387, type: 3}

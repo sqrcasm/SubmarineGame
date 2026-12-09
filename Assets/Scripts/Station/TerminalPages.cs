@@ -176,8 +176,14 @@ namespace SubGame
                 ItemDefinition item = stock[i];
                 if (item == null) continue;
                 int owned = session.State.GetStoreCount(item.Id);
+                // The flares already in the divers' pouches are still the crew's (milestone 4).
+                if (item.Id == FlareModel.ItemId) owned += DiverFlares.TotalPouched();
                 ItemDefinition captured = item;
-                page.AddOption(key++, item.DisplayName.ToUpperInvariant() + " (" + owned + ")", CrtPage.Money(item.BuyPrice),
+                // A pack counts what is aboard in its own units: "FLARE BUNDLE (12 FLARES)" (milestone 4).
+                string unit = item.UnitLabel ?? string.Empty;
+                if (owned == 1 && unit.EndsWith("s")) unit = unit.Substring(0, unit.Length - 1);
+                string count = item.UnitsPerPurchase > 1 && unit.Length > 0 ? owned + " " + unit.ToUpperInvariant() : owned.ToString();
+                page.AddOption(key++, item.DisplayName.ToUpperInvariant() + " (" + count + ")", CrtPage.Money(item.BuyPrice),
                     () => session.RequestBuySupply(captured), item.BuyPrice <= session.Money, item.Description);
             }
         }

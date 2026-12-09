@@ -150,6 +150,8 @@ namespace SubGame
             {
                 new PlateMenu.ActionRow { Label = "RESUME", OnSelect = Close },
                 new PlateMenu.ActionRow { Label = "SETTINGS", OnSelect = () => ShowPage(Page.Settings) },
+                // The diver's manual opens over the plate; closing it comes back here (D-157).
+                new PlateMenu.ActionRow { Label = "MANUAL", OnSelect = () => { if (GameUI.Instance != null) GameUI.Instance.OpenBook(); } },
                 new PlateMenu.ActionRow
                 {
                     Label = confirmReset ? "CONFIRM: WIPE THE LEDGER" : "NEW EXPEDITION", Enabled = () => host,
@@ -172,7 +174,7 @@ namespace SubGame
                     },
                 },
                 new PlateMenu.ActionRow { Label = "QUIT TO DESKTOP", OnSelect = Quit },
-            }, confirmReset ? 2 : 0);
+            }, confirmReset ? 3 : 0);
         }
 
         private void SetTab(int index)
